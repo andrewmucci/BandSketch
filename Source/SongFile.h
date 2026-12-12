@@ -33,6 +33,7 @@ struct SongState
     float pianoVolume = 0.8f;
     std::vector<Track> tracks;
     std::vector<MidiRegion> pianoRegions;
+    juce::String pianoInstrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
 };
 
 namespace SongFile
@@ -44,6 +45,14 @@ namespace SongFile
 
     // Where takes go while a song has never been saved: Documents\BandSketch\Recordings
     juce::File getRecordingsFolder();
+
+    // Where SFZ instruments live: Documents\BandSketch\Instruments
+    juce::File getInstrumentsFolder();
+
+    // Instruments are stored in songs relative to the Instruments folder
+    // ("LivingRoom Upright/Piano.sfz"), so songs still work on another PC.
+    juce::String instrumentToText (const juce::File& sfzFile);
+    juce::File instrumentFromText (const juce::String& text);
 
     // What saving tidied up, so we can tell you.
     struct CleanupReport

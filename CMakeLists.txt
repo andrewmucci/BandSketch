@@ -10,6 +10,18 @@ project(BandSketch VERSION 0.1.0 LANGUAGES C CXX)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
 add_subdirectory(${JUCE_DIR} JUCE)
 
+# sfizz: plays SFZ sampled instruments (the Piano track's real sounds).
+# We build only its core library, as a static library linked into our app.
+set(SFIZZ_DIR "C:/dev/sfizz" CACHE PATH "Path to the sfizz source code")
+set(CPM_SOURCE_CACHE "C:/dev/cpm-cache" CACHE PATH "Where sfizz's helper libraries are downloaded")
+set(SFIZZ_JACK    OFF CACHE BOOL "" FORCE) # no stand-alone sfizz program
+set(SFIZZ_RENDER  OFF CACHE BOOL "" FORCE) # no command-line renderer
+set(SFIZZ_SHARED  OFF CACHE BOOL "" FORCE) # no DLL
+set(SFIZZ_STATIC  ON  CACHE BOOL "" FORCE) # a static library we link in
+set(SFIZZ_INSTALL OFF CACHE BOOL "" FORCE)
+set(ENABLE_LTO    OFF CACHE BOOL "" FORCE) # keeps our Debug builds fast
+add_subdirectory(${SFIZZ_DIR} sfizz EXCLUDE_FROM_ALL)
+
 # Create a desktop GUI application called BandSketch.
 juce_add_gui_app(BandSketch
     PRODUCT_NAME "BandSketch"
@@ -27,7 +39,8 @@ target_sources(BandSketch PRIVATE
     Source/TrackHeaderComponent.cpp
     Source/TracksComponent.cpp
     Source/SongFile.cpp
-    Source/MidiTrack.cpp)
+    Source/MidiTrack.cpp
+    Source/SfzInstrument.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 
@@ -43,6 +56,7 @@ target_link_libraries(BandSketch
     PRIVATE
         juce::juce_gui_extra
         juce::juce_audio_utils
+        sfizz::static
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

@@ -65,6 +65,32 @@ juce::File SongFile::getDefaultSongsFolder()
                .getChildFile ("Songs");
 }
 
+juce::File SongFile::getInstrumentsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("BandSketch")
+               .getChildFile ("Instruments");
+}
+
+juce::String SongFile::instrumentToText (const juce::File& sfzFile)
+{
+    if (sfzFile == juce::File())
+        return {};
+
+    if (sfzFile.isAChildOf (getInstrumentsFolder()))
+        return sfzFile.getRelativePathFrom (getInstrumentsFolder()).replaceCharacter ('\\', '/');
+
+    return sfzFile.getFullPathName(); // somewhere else on this PC
+}
+
+juce::File SongFile::instrumentFromText (const juce::String& text)
+{
+    if (text.isEmpty())
+        return {};
+
+    return juce::File::isAbsolutePath (text) ? juce::File (text) : getInstrumentsFolder().getChildFile (text);
+}
+
 juce::File SongFile::getRecordingsFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
@@ -104,6 +130,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
     root.setAttribute ("pianoVolume", song.pianoVolume);
+    root.setAttribute ("pianoInstrument", song.pianoInstrument);
 
     for (const auto& track : song.tracks)
     {
@@ -187,6 +214,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.timeSigNumerator = root->getIntAttribute ("timeSigNumerator", 4);
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
     song.pianoVolume = (float) root->getDoubleAttribute ("pianoVolume", 0.8);
+    song.pianoInstrument = root->getStringAttribute ("pianoInstrument"); // (older songs: Simple Keys)
 
     // Several regions can play the same WAV (after a split). Load each file only
     // once, so they share one clip in memory, just like before saving.

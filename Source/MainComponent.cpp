@@ -1,5 +1,13 @@
 #include "MainComponent.h"
 
+namespace
+{
+    // Instrument menu item IDs
+    constexpr int simpleKeysItemId = 1;
+    constexpr int firstInstrumentItemId = 2;   // the .sfz files: 2, 3, 4...
+    constexpr int openFolderItemId = 10000;
+}
+
 MainComponent::MainComponent()
 {
     addAndMakeVisible (settingsButton);
@@ -100,6 +108,7 @@ MainComponent::MainComponent()
     pianoVolume.onValueChange = [this, &pianoVolume]
     {
         pianoSynth.setVolume ((float) pianoVolume.getValue());
+        sfzPiano.volume = (float) pianoVolume.getValue();
         markSongChanged();
     };
 
@@ -150,8 +159,29 @@ MainComponent::MainComponent()
 
     // Reopen the song you had open last time (if it's still there).
     const juce::File lastSong (appSettings->getValue ("lastSongFile"));
+    refreshInstrumentMenu();
+    auto& instrumentMenu = tracksBody.getPianoHeader().instrumentMenu;
+    tracksBody.getPianoHeader().setShowsInstrumentMenu (true);
+    instrumentMenu.onChange = [this, &instrumentMenu]
+    {
+        const int id = instrumentMenu.getSelectedId();
+
+        if (id == openFolderItemId)
+        {
+            // Open the Instruments folder in File Explorer, so you can add more.
+            SongFile::getInstrumentsFolder().createDirectory();
+            SongFile::getInstrumentsFolder().startAsProcess();
+            refreshInstrumentMenu(); // (puts the menu back on the current instrument)
+            return;
+        }
+
+        choosePianoInstrument (id == simpleKeysItemId ? juce::File() : instrumentFiles[id - firstInstrumentItemId], true);
+    };
+
     if (appSettings->getValue ("lastSongFile").isNotEmpty() && lastSong.existsAsFile())
         loadSongFrom (lastSong);
+    else
+        choosePianoInstrument (SongFile::instrumentFromText (appSettings->getValue ("defaultPianoInstrument")), false);
 
     startTimerHz (30);
 }
@@ -179,6 +209,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     juce::ignoreUnused (samplesPerBlockExpected);
 
     recorder.prepare (sampleRate); // reserves memory for up to 5 minutes of recording
+    sfzPiano.prepare (sampleRate, samplesPerBlockExpected);
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -293,7 +324,16 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         pianoTrack.addPlayback (liveMidiBlock, numSamples, songPositionInBeats, samplesPerBeat,
                                 recordingPiano ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
 
-    pianoSynth.renderNextBlock (buffer, liveMidiBlock, startSample, numSamples);
+    // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
+    const bool usingSfz = sfzPiano.render (buffer, startSample, numSamples, liveMidiBlock);
+    if (! usingSfz)
+        pianoSynth.renderNextBlock (buffer, liveMidiBlock, startSample, numSamples);
+
+    if (usingSfz != wasUsingSfz)
+    {
+        pianoSynth.allNotesOff (0, false); // switched instruments: silence any notes left on Simple Keys
+        wasUsingSfz = usingSfz;
+    }
 
     if (! playing)
     {
@@ -566,7 +606,9 @@ void MainComponent::newSong()
             togglePlay();
 
         currentSongFile = juce::File();
-        applySong (SongState { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } });
+        SongState song { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } };
+        song.pianoInstrument = appSettings->getValue ("defaultPianoInstrument"); // the instrument you last picked
+        applySong (song);
         rememberLastSong(); // (an empty path: next time, start with a new song too)
     });
 }
@@ -583,6 +625,7 @@ void MainComponent::applySong (const SongState& song)
     tracksBody.getPianoHeader().volumeSlider.setValue (song.pianoVolume, juce::sendNotificationSync);
 
     tracksBody.setSongTracks (song.tracks, song.pianoRegions);
+    choosePianoInstrument (SongFile::instrumentFromText (song.pianoInstrument), false);
 
     // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
     takeNumber = 0;
@@ -710,6 +753,7 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
     song.pianoRegions = pianoTrack.getRegions();
+    song.pianoInstrument = SongFile::instrumentToText (sfzPiano.getFile());
 
     SongFile::CleanupReport cleanup;
     const auto result = SongFile::save (song, songFile, cleanup);
@@ -785,6 +829,8 @@ void MainComponent::timerCallback()
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
     addFinishedMidiTakeToTimeline();
+    sfzPiano.collectGarbage();
+    updatePianoHeader();
     updateQuantizeControls();
 
     // Redraw the timeline (zoom, playhead, live waveform).
@@ -816,6 +862,66 @@ void MainComponent::timerCallback()
         midiLabel.setText ("Note: " + noteName + "   velocity " + juce::String (lastVelocity.load()),
                            juce::dontSendNotification);
     }
+}
+
+//==============================================================================
+// Piano instrument
+
+void MainComponent::refreshInstrumentMenu()
+{
+    // List every .sfz file in Documents\BandSketch\Instruments (and its folders).
+    auto& menu = tracksBody.getPianoHeader().instrumentMenu;
+    menu.clear (juce::dontSendNotification);
+
+    instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
+    instrumentFiles.sort();
+
+    menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
+    menu.addSeparator();
+    for (int i = 0; i < instrumentFiles.size(); ++i)
+        menu.addItem (instrumentFiles[i].getFileNameWithoutExtension(), firstInstrumentItemId + i);
+    menu.addSeparator();
+    menu.addItem ("Open Instruments folder...", openFolderItemId);
+
+    // Show what's playing now.
+    const int index = instrumentFiles.indexOf (sfzPiano.getFile());
+    menu.setSelectedId (index >= 0 ? firstInstrumentItemId + index : simpleKeysItemId, juce::dontSendNotification);
+}
+
+void MainComponent::choosePianoInstrument (const juce::File& sfzFile, bool chosenByYou)
+{
+    if (sfzFile == sfzPiano.getFile() && sfzPiano.getState() != SfzInstrument::State::failed)
+        return; // already playing (or loading) it
+
+    if (sfzFile.existsAsFile())
+        sfzPiano.load (sfzFile);   // loads in the background; Simple Keys plays until it's ready
+    else
+        sfzPiano.unload();         // Simple Keys (or the file has gone missing)
+
+    if (chosenByYou)
+    {
+        // Remember it as the instrument for new songs, and mark the song as changed.
+        appSettings->setValue ("defaultPianoInstrument", SongFile::instrumentToText (sfzFile));
+        appSettings->saveIfNeeded();
+        markSongChanged();
+    }
+
+    refreshInstrumentMenu();
+    updatePianoHeader();
+}
+
+void MainComponent::updatePianoHeader()
+{
+    // Show "loading..." while the samples load (it can take a few seconds).
+    const auto state = sfzPiano.getState();
+    if (state == shownInstrumentState)
+        return;
+
+    shownInstrumentState = state;
+    const juce::String name = state == SfzInstrument::State::loading ? "Piano  (loading...)"
+                            : state == SfzInstrument::State::failed  ? "Piano  (couldn't load)"
+                                                                     : "Piano";
+    tracksBody.getPianoHeader().setTrack (name, {}, juce::Colour (0xff5c9ded));
 }
 
 //==============================================================================

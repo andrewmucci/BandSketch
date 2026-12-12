@@ -7,6 +7,9 @@ TrackHeaderComponent::TrackHeaderComponent()
     volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
     volumeSlider.setRange (0.0, 1.0);
     volumeSlider.setWantsKeyboardFocus (false); // keep the keyboard shortcuts working
+
+    addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
+    instrumentMenu.setWantsKeyboardFocus (false);
 }
 
 void TrackHeaderComponent::setTrack (const juce::String& newName, const juce::String& newDescription,
@@ -65,7 +68,8 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
     g.setFont (juce::FontOptions (13.0f));
-    g.drawText (description, text.removeFromTop (18), juce::Justification::centredLeft);
+    if (! instrumentMenu.isVisible())
+        g.drawText (description, text.removeFromTop (18), juce::Justification::centredLeft);
 
     const auto sliderBounds = volumeSlider.getBounds();
     g.drawText ("Vol", sliderBounds.withX (sliderBounds.getX() - 40).withWidth (34), juce::Justification::centredRight);
@@ -91,6 +95,7 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
 void TrackHeaderComponent::resized()
 {
     volumeSlider.setBounds (getLocalBounds().reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40));
+    instrumentMenu.setBounds (20, 31, getWidth() - 70, 20); // the description's line
 }
 
 void TrackHeaderComponent::mouseDown (const juce::MouseEvent&)

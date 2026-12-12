@@ -13,6 +13,7 @@
 #include "AudioTrack.h"
 #include "AudioRecorder.h"
 #include "MidiTrack.h"
+#include "SfzInstrument.h"
 #include "TimelineView.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
@@ -68,6 +69,13 @@ private:
     void addFinishedTakeToTimeline();
     void addFinishedMidiTakeToTimeline();
 
+    // Piano instrument
+    void refreshInstrumentMenu();
+    void choosePianoInstrument (const juce::File& sfzFile, bool chosenByYou); // empty file = Simple Keys
+    void updatePianoHeader();
+    juce::Array<juce::File> instrumentFiles;  // the .sfz files listed in the menu
+    SfzInstrument::State shownInstrumentState = SfzInstrument::State::none;
+
     // Songs
     void newSong();
     void openSong();
@@ -99,6 +107,7 @@ private:
     double currentSampleRate = 48000.0;
     double songPositionInBeats = 0.0;
     bool wasPlaying = false;
+    bool wasUsingSfz = false;
 
     Metronome metronome;
 
@@ -111,6 +120,7 @@ private:
     SimpleKeysSynth pianoSynth;
     MidiTrack pianoTrack;       // the Piano track's recorded regions
     MidiRecorder midiRecorder;  // catches your keys while recording on the Piano track
+    SfzInstrument sfzPiano;     // a sampled instrument (when one is chosen; otherwise Simple Keys plays)
     std::atomic<int> midiRecordLatencySamples { 0 };
 
     // --- Audio tracks and recording ---

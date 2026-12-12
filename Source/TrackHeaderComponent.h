@@ -22,6 +22,8 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
 
     juce::Slider volumeSlider;
+    juce::ComboBox instrumentMenu; // only shown on the Piano track (in place of the description)
+    void setShowsInstrumentMenu (bool shouldShow) { instrumentMenu.setVisible (shouldShow); repaint(); }
     std::function<void()> onClick; // set by the owner
 
 private:
