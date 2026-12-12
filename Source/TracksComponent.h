@@ -121,7 +121,7 @@ private:
     static constexpr size_t maxUndoSteps = 200;
 
     // What a mouse drag on a region is doing.
-    enum class DragMode { none, move, trimStart, trimEnd };
+    enum class DragMode { none, move, trimStart, trimEnd, loop }; // loop = the top-right corner: repeat the region
 
     // "The region under the mouse, and which track it's on."
     struct RegionHit
@@ -184,6 +184,12 @@ private:
     MidiRegion midiRegionBeforeDrag;     // (the same, when dragging a Piano region)
     Snapshot snapshotBeforeDrag;         // saved to the undo history only if the drag changes something
     bool dragChangedSomething = false;
+
+    // Loop-dragging: where the repeats would end (shown as outlines until you let go).
+    std::optional<double> loopEndBeat;
+    double getDraggedRegionLengthInBeats() const;
+    double getDraggedRegionEndBeat() const;
+    void placeLoopRepeats();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TracksComponent)
 };

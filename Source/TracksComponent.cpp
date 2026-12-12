@@ -520,6 +520,10 @@ TracksComponent::DragMode TracksComponent::getDragModeAt (juce::Rectangle<float>
     const float edgeZone = juce::jmin (6.0f, box.getWidth() / 4.0f);
     const auto x = (float) position.x;
 
+    // The top-right corner (like GarageBand): drag it to loop the region.
+    if (x > box.getRight() - juce::jmax (edgeZone, 10.0f) && (float) position.y < box.getY() + 14.0f)
+        return DragMode::loop;
+
     if (x < box.getX() + edgeZone)     return DragMode::trimStart;
     if (x > box.getRight() - edgeZone) return DragMode::trimEnd;
     return DragMode::move;
@@ -584,6 +588,25 @@ void TracksComponent::paint (juce::Graphics& g)
     // The take being recorded, drawn on top.
     if (recorder.isRecording())
         drawRecordingRegion (g);
+
+    // Loop-dragging: outlines where the repeats will go.
+    if (loopEndBeat)
+    {
+        const int row = draggingTrack == TrackLayout::pianoTrack ? 0 : draggingTrack + 1;
+        const auto lane = getLaneArea (row).toFloat().reduced (0.0f, 4.0f);
+        const double length = getDraggedRegionLengthInBeats();
+        const auto colour = draggingTrack == TrackLayout::pianoTrack ? midiTrackColour : audioTrackColour;
+
+        for (double start = getDraggedRegionEndBeat(); start < *loopEndBeat - 1.0e-6 && length > 0.0; start += length)
+        {
+            const float left = beatToX (start), right = beatToX (juce::jmin (start + length, *loopEndBeat));
+            const auto box = juce::Rectangle<float> (left, lane.getY(), right - left, lane.getHeight()).reduced (1.0f, 0.0f);
+            g.setColour (colour.withAlpha (0.15f));
+            g.fillRoundedRectangle (box, 6.0f);
+            g.setColour (colour.withAlpha (0.8f));
+            g.drawRoundedRectangle (box, 6.0f, 1.5f);
+        }
+    }
 
     // Dragging files over the tracks: show where they'd land.
     if (dropHighlight)
@@ -731,6 +754,23 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
     if (! isDraggingRegion)
         return;
 
+    if (dragMode == DragMode::loop)
+    {
+        // Don't change anything yet: just show where the repeats would go.
+        const double dragBeats = event.getDistanceFromDragStartX() / view.pixelsPerBeat;
+        double end = getDraggedRegionEndBeat() + dragBeats;
+        if (! event.mods.isAltDown())
+            end = transport.snapToGrid (end);
+
+        if (end > getDraggedRegionEndBeat() + 1.0e-6)
+            loopEndBeat = end;
+        else
+            loopEndBeat.reset();
+
+        repaint();
+        return;
+    }
+
     if (draggingTrack == TrackLayout::pianoTrack)
         dragMidiRegion (event);
     else
@@ -847,6 +887,10 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
 
 void TracksComponent::mouseUp (const juce::MouseEvent&)
 {
+    if (isDraggingRegion && dragMode == DragMode::loop && loopEndBeat)
+        placeLoopRepeats();
+    loopEndBeat.reset();
+
     if (isDraggingRegion && dragChangedSomething)
     {
         // 1. Remember how things were before the drag, so Ctrl+Z can undo it.
@@ -883,6 +927,60 @@ void TracksComponent::mouseUp (const juce::MouseEvent&)
     repaint();
 }
 
+//==============================================================================
+// Loop-dragging (the top-right corner of a region)
+
+double TracksComponent::getDraggedRegionLengthInBeats() const
+{
+    if (draggingTrack == TrackLayout::pianoTrack)
+        return midiRegionBeforeDrag.length;
+
+    return (double) regionBeforeDrag.length / transport.getSamplesPerBeat (regionBeforeDrag.clip->sampleRate);
+}
+
+double TracksComponent::getDraggedRegionEndBeat() const
+{
+    if (draggingTrack == TrackLayout::pianoTrack)
+        return midiRegionBeforeDrag.getEndBeat();
+
+    return regionBeforeDrag.getEndBeat (transport.getSamplesPerBeat (regionBeforeDrag.clip->sampleRate));
+}
+
+void TracksComponent::placeLoopRepeats()
+{
+    // The repeats are ordinary copies placed back to back (they share the
+    // original's audio or notes, so they cost nothing). The last one is cut
+    // short where you let go. One Ctrl+Z removes them all.
+    const double length = getDraggedRegionLengthInBeats();
+    if (length <= 0.0)
+        return;
+
+    saveUndoState();
+
+    for (double start = getDraggedRegionEndBeat(); start < *loopEndBeat - 1.0e-6; start += length)
+    {
+        const double thisLength = juce::jmin (length, *loopEndBeat - start);
+
+        if (draggingTrack == TrackLayout::pianoTrack)
+        {
+            auto copy = midiRegionBeforeDrag;
+            copy.id = AudioRegion::makeNewId();
+            copy.startBeat = start;
+            copy.length = thisLength;
+            pianoTrack.addRegionOnTop (copy);
+        }
+        else
+        {
+            auto copy = regionBeforeDrag;
+            copy.id = AudioRegion::makeNewId();
+            copy.startBeat = start;
+            copy.length = juce::jmin (regionBeforeDrag.length,
+                                      (juce::int64) std::llround (thisLength * transport.getSamplesPerBeat (copy.clip->sampleRate)));
+            audioTracks[draggingTrack].addRegionOnTop (copy, transport.bpm);
+        }
+    }
+}
+
 void TracksComponent::mouseMove (const juce::MouseEvent& event)
 {
     // The pointer shows what a drag will do: <-> at the edges (trim), a hand in the middle (move).
@@ -896,9 +994,12 @@ void TracksComponent::mouseMove (const juce::MouseEvent& event)
         box = getRegionBounds (hit->track, hit->region);
 
     if (box)
-        pointer = getDragModeAt (*box, event.getPosition()) == DragMode::move
-                      ? juce::MouseCursor::DraggingHandCursor
-                      : juce::MouseCursor::LeftRightResizeCursor;
+    {
+        const auto mode = getDragModeAt (*box, event.getPosition());
+        pointer = mode == DragMode::move ? juce::MouseCursor::DraggingHandCursor
+                : mode == DragMode::loop ? juce::MouseCursor::CopyingCursor // the "+" pointer: repeat it
+                                         : juce::MouseCursor::LeftRightResizeCursor;
+    }
 
     setMouseCursor (pointer);
 }
