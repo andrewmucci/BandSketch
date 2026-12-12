@@ -4,7 +4,7 @@
 # ---------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.22)
 
-project(BandSketch VERSION 0.1.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.0.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -25,7 +25,8 @@ add_subdirectory(${SFIZZ_DIR} sfizz EXCLUDE_FROM_ALL)
 # Create a desktop GUI application called BandSketch.
 juce_add_gui_app(BandSketch
     PRODUCT_NAME "BandSketch"
-    COMPANY_NAME "BandSketch")
+    COMPANY_NAME "BandSketch"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/BandSketch.png") # the app icon (taskbar, title bar, the .exe)
 
 # Our own source files.
 target_sources(BandSketch PRIVATE
