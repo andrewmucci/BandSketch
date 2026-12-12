@@ -336,6 +336,7 @@ void MainComponent::addFinishedTakeToTimeline()
     region.clip = clip;
     region.startBeat = transport.recordStartPosition;
     region.length = clip->getLength();
+    tracksBody.saveUndoState(); // so Ctrl+Z can take the recording back off the timeline
     audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 
     // Also save it to a WAV file, so it's never lost.
@@ -360,6 +361,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
          || key == juce::KeyPress ('s'))          { tracksBody.splitAtPlayhead();      return true; }
     if (key == juce::KeyPress::deleteKey
          || key == juce::KeyPress::backspaceKey)  { tracksBody.deleteSelectedRegion(); return true; }
+
+    // Undo / redo.
+    const auto ctrl = juce::ModifierKeys::ctrlModifier;
+    const auto ctrlShift = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
+    if (key == juce::KeyPress ('z', ctrl, 0))     { tracksBody.undo(); return true; }
+    if (key == juce::KeyPress ('y', ctrl, 0)
+         || key == juce::KeyPress ('z', ctrlShift, 0)) { tracksBody.redo(); return true; }
 
     return false;
 }

@@ -62,6 +62,11 @@ public:
     // you can trim them back out later.)
     void addRegionOnTop (const AudioRegion& newRegion, double bpm);
 
+    // The same idea as a plain function on a list: returns `existing` with
+    // `topRegion` added on top and anything underneath it trimmed or split away.
+    static std::vector<AudioRegion> placeOnTop (const std::vector<AudioRegion>& existing,
+                                                const AudioRegion& topRegion, double bpm);
+
     std::atomic<float> volume { 1.0f };
     juce::String name; // e.g. "Audio 2" (used by the UI thread only)
 

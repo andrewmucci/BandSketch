@@ -40,7 +40,28 @@ public:
     void deleteSelectedRegion(); // Delete / Backspace
     bool isDragging() const { return draggingTrack >= 0; } // the zoom holds still while you drag
 
+    // Undo / redo
+    void saveUndoState(); // call this just BEFORE making a change
+    void undo();          // Ctrl+Z
+    void redo();          // Ctrl+Y
+
 private:
+    // A snapshot of every track's regions: everything undo needs to put things back.
+    // It's cheap: regions only point at clips (shared_ptr), so no audio is copied.
+    struct Snapshot
+    {
+        int numTracks = 0;
+        std::array<std::vector<AudioRegion>, AudioTrackList::maxTracks> regions;
+    };
+
+    Snapshot takeSnapshot() const;
+    void restoreSnapshot (const Snapshot& snapshot);
+    void pushUndoSnapshot (Snapshot snapshot);
+    void refreshTrackHeaders(); // show/hide headers to match the number of tracks
+
+    std::vector<Snapshot> undoStack, redoStack;
+    static constexpr size_t maxUndoSteps = 200;
+
     // What a mouse drag on a region is doing.
     enum class DragMode { none, move, trimStart, trimEnd };
 
@@ -79,6 +100,8 @@ private:
     int draggingRegionId = 0;
     DragMode dragMode = DragMode::none;
     AudioRegion regionBeforeDrag;        // the region as it was when the drag began
+    Snapshot snapshotBeforeDrag;         // saved to the undo history only if the drag changes something
+    bool dragChangedSomething = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TracksComponent)
 };

@@ -95,6 +95,12 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
 
 void AudioTrack::addRegionOnTop (const AudioRegion& newRegion, double bpm)
 {
+    setRegions (placeOnTop (getRegions(), newRegion, bpm));
+}
+
+std::vector<AudioRegion> AudioTrack::placeOnTop (const std::vector<AudioRegion>& existing,
+                                                 const AudioRegion& newRegion, double bpm)
+{
     const auto samplesPerBeatFor = [bpm] (const AudioRegion& region) { return region.clip->sampleRate * 60.0 / bpm; };
 
     const double newStart = newRegion.startBeat;
@@ -102,8 +108,11 @@ void AudioTrack::addRegionOnTop (const AudioRegion& newRegion, double bpm)
 
     std::vector<AudioRegion> result;
 
-    for (const auto& old : getRegions())
+    for (const auto& old : existing)
     {
+        if (old.id == newRegion.id)
+            continue; // (if the region is already in the list, e.g. it was just moved, skip its old copy)
+
         const double samplesPerBeat = samplesPerBeatFor (old);
         const double oldStart = old.startBeat;
         const double oldEnd = old.getEndBeat (samplesPerBeat);
@@ -142,7 +151,7 @@ void AudioTrack::addRegionOnTop (const AudioRegion& newRegion, double bpm)
     }
 
     result.push_back (newRegion);
-    setRegions (std::move (result));
+    return result;
 }
 
 std::vector<AudioRegion> AudioTrack::getRegions() const

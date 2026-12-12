@@ -35,7 +35,8 @@ public:
     void resized() override;
 
     // Space = play/stop, R = record, Enter = go to start,
-    // Ctrl+T or S = split at playhead, Delete = delete selected region
+    // Ctrl+T or S = split at playhead, Delete = delete selected region,
+    // Ctrl+Z = undo, Ctrl+Y or Ctrl+Shift+Z = redo
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:

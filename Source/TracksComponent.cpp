@@ -28,7 +28,11 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
 
     addAndMakeVisible (addTrackButton);
     addTrackButton.setWantsKeyboardFocus (false);
-    addTrackButton.onClick = [this] { addAudioTrack(); };
+    addTrackButton.onClick = [this]
+    {
+        saveUndoState(); // so Ctrl+Z can remove the track again
+        addAudioTrack();
+    };
 
     addAudioTrack(); // start with one audio track
 }
@@ -72,6 +76,89 @@ void TracksComponent::setRecordTrack (int audioTrackIndex)
         audioHeaders[(size_t) i].setRecordTarget (i == recordTrackIndex);
 
     repaint();
+}
+
+void TracksComponent::refreshTrackHeaders()
+{
+    for (int i = 0; i < AudioTrackList::maxTracks; ++i)
+        audioHeaders[(size_t) i].setVisible (i < audioTracks.size());
+
+    // If the record track was removed (by undo), pick the last track instead.
+    if (recordTrackIndex >= audioTracks.size())
+        setRecordTrack (audioTracks.size() - 1);
+
+    addTrackButton.setEnabled (audioTracks.size() < AudioTrackList::maxTracks);
+    updateLayout();
+}
+
+//==============================================================================
+// Undo / redo
+//
+// Before each change we save a snapshot of all the tracks onto the "undo stack".
+// Undo puts the current state on the "redo stack" and restores the latest
+// snapshot. Redo does the opposite. Making a NEW change clears the redo stack
+// (you can't redo something after you've gone a different way).
+
+TracksComponent::Snapshot TracksComponent::takeSnapshot() const
+{
+    Snapshot snapshot;
+    snapshot.numTracks = audioTracks.size();
+
+    for (int track = 0; track < snapshot.numTracks; ++track)
+        snapshot.regions[(size_t) track] = audioTracks[track].getRegions();
+
+    return snapshot;
+}
+
+void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
+{
+    // Tracks that exist in the snapshot get their regions back...
+    for (int track = 0; track < snapshot.numTracks; ++track)
+        audioTracks[track].setRegions (snapshot.regions[(size_t) track]);
+
+    // ...and the track count goes back to what it was (undoing "+ Audio Track").
+    // A removed track is emptied first, so it's silent if it comes back.
+    for (int track = snapshot.numTracks; track < audioTracks.size(); ++track)
+        audioTracks[track].setRegions ({});
+    audioTracks.count = snapshot.numTracks;
+
+    selectedRegionId = 0;
+    refreshTrackHeaders();
+    repaint();
+}
+
+void TracksComponent::saveUndoState()
+{
+    pushUndoSnapshot (takeSnapshot());
+}
+
+void TracksComponent::pushUndoSnapshot (Snapshot snapshot)
+{
+    undoStack.push_back (std::move (snapshot));
+    redoStack.clear();
+
+    if (undoStack.size() > maxUndoSteps)
+        undoStack.erase (undoStack.begin()); // forget the oldest step
+}
+
+void TracksComponent::undo()
+{
+    if (transport.isRecording || undoStack.empty())
+        return;
+
+    redoStack.push_back (takeSnapshot());
+    restoreSnapshot (undoStack.back());
+    undoStack.pop_back();
+}
+
+void TracksComponent::redo()
+{
+    if (transport.isRecording || redoStack.empty())
+        return;
+
+    undoStack.push_back (takeSnapshot());
+    restoreSnapshot (redoStack.back());
+    redoStack.pop_back();
 }
 
 int TracksComponent::getRequiredHeight() const
@@ -296,6 +383,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         draggingRegionId = hit->region.id;
         dragMode = getDragModeAt (hit->track, hit->region, event.getPosition());
         regionBeforeDrag = hit->region;
+        snapshotBeforeDrag = takeSnapshot(); // kept for undo, in case this click turns into a drag
+        dragChangedSomething = false;
         setRecordTrack (hit->track);
     }
     else
@@ -364,6 +453,9 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
         changed.length = before.length - shift;
     }
 
+    if (changed.startBeat != before.startBeat || changed.clipOffset != before.clipOffset || changed.length != before.length)
+        dragChangedSomething = true;
+
     // Put the changed region back on its track. (The audio thread hears it on its next block.)
     auto regions = audioTracks[draggingTrack].getRegions();
     for (auto& region : regions)
@@ -376,9 +468,28 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
 
 void TracksComponent::mouseUp (const juce::MouseEvent&)
 {
+    if (draggingTrack >= 0 && dragChangedSomething)
+    {
+        // 1. Remember how things were before the drag, so Ctrl+Z can undo it.
+        pushUndoSnapshot (snapshotBeforeDrag);
+
+        // 2. Like a new recording, the region you dropped wins: any region it now
+        //    overlaps is trimmed or split around it, so they never play at once.
+        auto& track = audioTracks[draggingTrack];
+        const auto regions = track.getRegions();
+
+        for (const auto& region : regions)
+            if (region.id == draggingRegionId)
+            {
+                track.setRegions (AudioTrack::placeOnTop (regions, region, transport.bpm));
+                break;
+            }
+    }
+
     draggingTrack = -1; // drag finished; the zoom can adjust again
     draggingRegionId = 0;
     dragMode = DragMode::none;
+    dragChangedSomething = false;
     repaint();
 }
 
@@ -440,6 +551,8 @@ void TracksComponent::splitAtPlayhead()
     if (cut <= 0 || cut >= region.length)
         return;
 
+    saveUndoState();
+
     // The right-hand piece: a NEW region playing the same clip, from the cut onwards.
     AudioRegion rightPiece = region;
     rightPiece.id = AudioRegion::makeNewId();
@@ -461,6 +574,8 @@ void TracksComponent::deleteSelectedRegion()
 {
     if (transport.isRecording || selectedRegionId == 0)
         return;
+
+    saveUndoState();
 
     for (int track = 0; track < audioTracks.size(); ++track)
     {
