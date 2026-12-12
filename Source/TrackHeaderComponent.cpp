@@ -1,0 +1,100 @@
+#include "TrackHeaderComponent.h"
+
+TrackHeaderComponent::TrackHeaderComponent()
+{
+    addAndMakeVisible (volumeSlider);
+    volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    volumeSlider.setRange (0.0, 1.0);
+    volumeSlider.setWantsKeyboardFocus (false); // keep the keyboard shortcuts working
+}
+
+void TrackHeaderComponent::setTrack (const juce::String& newName, const juce::String& newDescription,
+                                     juce::Colour newStripeColour)
+{
+    name = newName;
+    description = newDescription;
+    stripeColour = newStripeColour;
+    repaint();
+}
+
+void TrackHeaderComponent::setDescription (const juce::String& newDescription)
+{
+    description = newDescription;
+    repaint();
+}
+
+void TrackHeaderComponent::setRecordTarget (bool shouldBeRecordTarget)
+{
+    isRecordTarget = shouldBeRecordTarget;
+    repaint();
+}
+
+void TrackHeaderComponent::setMeterLevel (float newLevel)
+{
+    if (isRecordTarget && std::abs (newLevel - meterLevel) > 0.001f)
+    {
+        meterLevel = newLevel;
+        repaint();
+    }
+}
+
+void TrackHeaderComponent::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const juce::Colour recordRed (0xffe53935);
+
+    // Panel + colour stripe.
+    g.setColour (juce::Colour (0xff2b2d33));
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (stripeColour);
+    g.fillRoundedRectangle (bounds.withWidth (8.0f), 4.0f);
+
+    // The record track gets a red outline and a red dot.
+    if (isRecordTarget)
+    {
+        g.setColour (recordRed);
+        g.drawRoundedRectangle (bounds.reduced (1.0f), 8.0f, 2.0f);
+        g.fillEllipse ((float) getWidth() - 38.0f, 12.0f, 10.0f, 10.0f);
+    }
+
+    // Name and description.
+    auto text = getLocalBounds().reduced (20, 8);
+    g.setColour (juce::Colours::white);
+    g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+    g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft);
+    g.setColour (juce::Colours::grey);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText (description, text.removeFromTop (18), juce::Justification::centredLeft);
+
+    const auto sliderBounds = volumeSlider.getBounds();
+    g.drawText ("Vol", sliderBounds.withX (sliderBounds.getX() - 40).withWidth (34), juce::Justification::centredRight);
+
+    // Mic level meter (record track only): green normally, red when close to clipping.
+    if (isRecordTarget)
+    {
+        const auto meter = juce::Rectangle<float> ((float) getWidth() - 16.0f, 10.0f, 8.0f, (float) getHeight() - 20.0f);
+        g.setColour (juce::Colour (0xff17181b));
+        g.fillRoundedRectangle (meter, 3.0f);
+
+        const float level = juce::jlimit (0.0f, 1.0f, meterLevel);
+        if (level > 0.001f)
+        {
+            // Shown in decibels (-60 dB to 0 dB), which matches how loud things feel.
+            const float proportion = juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (level) / 60.0f);
+            g.setColour (level > 0.9f ? juce::Colours::red : juce::Colours::limegreen);
+            g.fillRoundedRectangle (meter.withTrimmedTop (meter.getHeight() * (1.0f - proportion)), 3.0f);
+        }
+    }
+}
+
+void TrackHeaderComponent::resized()
+{
+    volumeSlider.setBounds (getLocalBounds().reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40));
+}
+
+void TrackHeaderComponent::mouseDown (const juce::MouseEvent&)
+{
+    if (onClick)
+        onClick();
+}

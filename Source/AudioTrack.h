@@ -6,6 +6,7 @@
 //                 Several regions can share one clip, which will make splitting easy later.
 //   AudioTrack  = one row of the timeline: a list of regions plus a volume.
 
+#include <array>
 #include <limits>
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -62,6 +63,7 @@ public:
     void addRegionOnTop (const AudioRegion& newRegion, double bpm);
 
     std::atomic<float> volume { 1.0f };
+    juce::String name; // e.g. "Audio 2" (used by the UI thread only)
 
 private:
     // The UI edits the region list while the audio thread plays it. The lock makes
@@ -70,4 +72,23 @@ private:
     // on the audio thread causes dropouts).
     mutable juce::SpinLock lock;
     std::vector<AudioRegion> regions;
+};
+
+// All the audio tracks in the song.
+//
+// It's a FIXED-size array with a counter, rather than a list that grows. Why?
+// The audio thread loops over the tracks hundreds of times a second. If the UI
+// added a track to a growing list, the list could move to a new place in memory
+// while the audio thread was reading it, and crash. With a fixed array, "adding"
+// a track just means setting it up and then increasing `count`.
+struct AudioTrackList
+{
+    static constexpr int maxTracks = 8;
+
+    int size() const                              { return count.load(); }
+    AudioTrack& operator[] (int index)             { return tracks[(size_t) index]; }
+    const AudioTrack& operator[] (int index) const { return tracks[(size_t) index]; }
+
+    std::array<AudioTrack, maxTracks> tracks;
+    std::atomic<int> count { 0 };
 };

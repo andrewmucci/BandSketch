@@ -23,7 +23,9 @@ target_sources(BandSketch PRIVATE
     Source/SimpleKeysSynth.cpp
     Source/AudioRecorder.cpp
     Source/AudioTrack.cpp
-    Source/TimelineComponent.cpp)
+    Source/RulerComponent.cpp
+    Source/TrackHeaderComponent.cpp
+    Source/TracksComponent.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 

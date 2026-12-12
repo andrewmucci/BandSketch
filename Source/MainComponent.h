@@ -1,9 +1,10 @@
 #pragma once
 // MainComponent.h - the contents of the main window.
 //
-// It owns the audio device, the instruments and tracks, the transport controls
-// and the track headers. The timeline (ruler, lanes, regions, playhead) is
-// drawn by its child, TimelineComponent.
+// It owns the audio device, the instruments and tracks, and the transport
+// controls. The timeline is drawn by two children:
+//   RulerComponent  - the bar ruler (click to move the playhead)
+//   TracksComponent - the track rows (headers + lanes), inside a scrolling Viewport
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Transport.h"
@@ -11,7 +12,9 @@
 #include "SimpleKeysSynth.h"
 #include "AudioTrack.h"
 #include "AudioRecorder.h"
-#include "TimelineComponent.h"
+#include "TimelineView.h"
+#include "RulerComponent.h"
+#include "TracksComponent.h"
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
                       private juce::MidiInputCallback,  // lets us receive MIDI messages
@@ -30,6 +33,7 @@ public:
     // --- Drawing, layout and keys ---
     void paint (juce::Graphics& g) override;
     void resized() override;
+
     // Space = play/stop, R = record, Enter = go to start,
     // Ctrl+T or S = split at playhead, Delete = delete selected region
     bool keyPressed (const juce::KeyPress& key) override;
@@ -54,9 +58,9 @@ private:
     void updateTransportButtons();
     void addFinishedTakeToTimeline();
 
-    // Drawing
+    // Timeline
+    void updateZoom();
     void drawBeatIndicator (juce::Graphics& g);
-    void drawMicMeter (juce::Graphics& g);
 
     //==============================================================================
     Transport transport; // play/record/tempo/position, shared with the timeline and the audio thread
@@ -68,7 +72,7 @@ private:
 
     Metronome metronome;
 
-    // --- Track 1: Piano (MIDI) ---
+    // --- The Piano (MIDI) track ---
     // The collector is a safe "mailbox" between threads: the MIDI thread drops
     // messages in, and the audio thread picks them up once per block, each one
     // stamped with the exact sample where it should sound.
@@ -76,17 +80,20 @@ private:
     juce::MidiBuffer liveMidiBlock; // reused every block (no memory allocation on the audio thread)
     SimpleKeysSynth pianoSynth;
 
-    // --- Track 2: Microphone (audio) ---
+    // --- Audio tracks and recording ---
+    AudioTrackList audioTracks;
     AudioRecorder recorder;
-    AudioTrack micTrack;
+    std::atomic<int> recordingTrackIndex { 0 }; // which audio track the current take goes on
     std::atomic<int> recordLatencySamples { 0 };
-    std::atomic<float> micInputLevel { 0.0f }; // loudest sample in the latest block (for the meter)
-    float shownMicLevel = 0.0f;                 // the meter's displayed level (falls smoothly)
-    juce::String lastSavedTakeName;
-    int takeNumber = 0; // counts takes this session: "Take 1", "Take 2"...
+    std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
+    float shownMicLevel = 0.0f;                  // the meter's displayed level (falls smoothly)
+    int takeNumber = 0;                          // "Take 1", "Take 2"...
 
     // --- UI ---
-    TimelineComponent timeline { transport, micTrack, recorder };
+    TimelineView timelineView; // the zoom level, shared by the ruler and the tracks
+    RulerComponent ruler { transport, timelineView };
+    TracksComponent tracksBody { transport, timelineView, audioTracks, recorder };
+    juce::Viewport tracksViewport; // scrolls tracksBody up and down
 
     juce::TextButton playButton { "Play" };
     juce::TextButton recordButton { "Record" };
@@ -95,9 +102,6 @@ private:
     juce::ToggleButton clickToggle { "Click" };
     juce::Rectangle<int> beatIndicatorArea;
     int lastShownClick = 0;
-
-    juce::Slider pianoVolumeSlider, micVolumeSlider;
-    juce::Rectangle<int> pianoHeaderArea, micHeaderArea, micMeterArea;
 
     juce::TextButton settingsButton { "Audio Settings..." };
     juce::Label statusLabel;

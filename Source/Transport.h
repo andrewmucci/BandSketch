@@ -9,6 +9,7 @@
 //   0.0 = the start of bar 1. In 4/4, bar 2 starts at 4.0. In 3/4, at 3.0.
 
 #include <atomic>
+#include <cmath>
 
 struct Transport
 {
@@ -28,4 +29,11 @@ struct Transport
     double getQuarterNotesPerBar() const   { return timeSigNumerator.load() * 4.0 / timeSigDenominator.load(); }
     double getQuarterNotesPerClick() const { return 4.0 / timeSigDenominator.load(); }
     double getSamplesPerBeat (double sampleRate) const { return sampleRate * 60.0 / bpm.load(); }
+
+    // Round a position to the nearest beat (click): quarter notes in x/4, eighth notes in x/8.
+    double snapToGrid (double beat) const
+    {
+        const double beatsPerClick = getQuarterNotesPerClick();
+        return std::round (beat / beatsPerClick) * beatsPerClick;
+    }
 };

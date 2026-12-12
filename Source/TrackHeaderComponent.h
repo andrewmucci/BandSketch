@@ -1,0 +1,33 @@
+#pragma once
+// TrackHeaderComponent.h - the panel on the left of each track row:
+// colour stripe, name, description, volume slider. For audio tracks, clicking
+// it makes it the RECORD track (red outline + dot, plus the mic level meter).
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_basics/juce_audio_basics.h> // for juce::Decibels (the meter)
+
+class TrackHeaderComponent : public juce::Component
+{
+public:
+    TrackHeaderComponent();
+
+    void setTrack (const juce::String& newName, const juce::String& newDescription, juce::Colour newStripeColour);
+    void setDescription (const juce::String& newDescription);
+    void setRecordTarget (bool shouldBeRecordTarget);
+    void setMeterLevel (float newLevel); // 0.0 to 1.0, shown only on the record track
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent& event) override;
+
+    juce::Slider volumeSlider;
+    std::function<void()> onClick; // set by the owner
+
+private:
+    juce::String name, description;
+    juce::Colour stripeColour;
+    bool isRecordTarget = false;
+    float meterLevel = 0.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackHeaderComponent)
+};

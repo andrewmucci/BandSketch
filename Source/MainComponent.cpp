@@ -1,51 +1,5 @@
 #include "MainComponent.h"
 
-namespace
-{
-    const juce::Colour backgroundColour { 0xff1e1f22 };
-    const juce::Colour panelColour      { 0xff2b2d33 };
-    const juce::Colour laneColour       { 0xff17181b };
-    const juce::Colour midiTrackColour  { 0xff5c9ded }; // blue = MIDI track
-    const juce::Colour audioTrackColour { 0xffe0a030 }; // amber = audio track
-
-    void setUpVolumeSlider (juce::Slider& slider, double defaultValue)
-    {
-        slider.setSliderStyle (juce::Slider::LinearHorizontal);
-        slider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        slider.setRange (0.0, 1.0);
-        slider.setValue (defaultValue, juce::dontSendNotification);
-        slider.setDoubleClickReturnValue (true, defaultValue); // double-click resets it
-        slider.setWantsKeyboardFocus (false);
-    }
-
-    juce::Rectangle<int> getVolumeSliderBounds (juce::Rectangle<int> header)
-    {
-        return header.reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40);
-    }
-
-    // Draws a track header: colour stripe, name, description, "Vol" label.
-    void drawTrackHeader (juce::Graphics& g, juce::Rectangle<int> header, juce::Colour stripeColour,
-                          const juce::String& name, const juce::String& description)
-    {
-        g.setColour (panelColour);
-        g.fillRoundedRectangle (header.toFloat(), 8.0f);
-        g.setColour (stripeColour);
-        g.fillRoundedRectangle (header.withWidth (8).toFloat(), 4.0f);
-
-        auto text = header.reduced (20, 8);
-        g.setColour (juce::Colours::white);
-        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-        g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft);
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (13.0f));
-        g.drawText (description, text.removeFromTop (18), juce::Justification::centredLeft);
-
-        const auto volumeBounds = getVolumeSliderBounds (header);
-        g.drawText ("Vol", volumeBounds.withX (volumeBounds.getX() - 40).withWidth (34),
-                    juce::Justification::centredRight);
-    }
-}
-
 MainComponent::MainComponent()
 {
     addAndMakeVisible (settingsButton);
@@ -93,32 +47,33 @@ MainComponent::MainComponent()
     clickToggle.setWantsKeyboardFocus (false);
     clickToggle.onClick = [this] { transport.clickEnabled = clickToggle.getToggleState(); };
 
-    // --- Tracks ---
-    addAndMakeVisible (timeline);
+    // --- Timeline: the ruler, and the tracks inside a scrolling viewport ---
+    addAndMakeVisible (ruler);
+    addAndMakeVisible (tracksViewport);
+    tracksViewport.setViewedComponent (&tracksBody, false); // false = we own tracksBody, not the viewport
+    tracksViewport.setScrollBarsShown (true, false);         // vertical scrolling only
+    tracksViewport.setWantsKeyboardFocus (false);            // keep keyboard shortcuts going to MainComponent
 
-    addAndMakeVisible (pianoVolumeSlider);
-    setUpVolumeSlider (pianoVolumeSlider, 0.8);
-    pianoVolumeSlider.onValueChange = [this] { pianoSynth.setVolume ((float) pianoVolumeSlider.getValue()); };
-
-    addAndMakeVisible (micVolumeSlider);
-    setUpVolumeSlider (micVolumeSlider, 1.0);
-    micVolumeSlider.onValueChange = [this] { micTrack.volume = (float) micVolumeSlider.getValue(); };
+    auto& pianoVolume = tracksBody.getPianoHeader().volumeSlider;
+    pianoVolume.setValue (0.8, juce::dontSendNotification);
+    pianoVolume.setDoubleClickReturnValue (true, 0.8);
+    pianoVolume.onValueChange = [this, &pianoVolume] { pianoSynth.setVolume ((float) pianoVolume.getValue()); };
 
     // --- Status ---
-    statusLabel.setFont (juce::FontOptions (14.0f));
-    statusLabel.setJustificationType (juce::Justification::topLeft);
+    statusLabel.setFont (juce::FontOptions (13.0f));
+    statusLabel.setJustificationType (juce::Justification::centredLeft);
     statusLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
     addAndMakeVisible (statusLabel);
 
-    midiLabel.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    midiLabel.setJustificationType (juce::Justification::centred);
+    midiLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    midiLabel.setJustificationType (juce::Justification::centredRight);
     midiLabel.setText ("Play a key on your MIDI keyboard...", juce::dontSendNotification);
     addAndMakeVisible (midiLabel);
 
     midiCollector.reset (48000.0); // a safe default; updated with the real rate in prepareToPlay()
 
     setWantsKeyboardFocus (true);
-    setSize (1100, 720);
+    setSize (1100, 760);
 
     // Load our settings file (it's created automatically the first time).
     juce::PropertiesFile::Options options;
@@ -255,11 +210,16 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
                           transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
 
-    // --- 4. The microphone track's regions ---
-    // While recording, you hear earlier takes up to where the new take starts
-    // (handy during the count-in), then they go quiet so you're not recording over a duplicate.
-    micTrack.addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat,
-                          recording ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
+    // --- 4. Every audio track's regions ---
+    // While recording, the track being recorded on plays only up to where the new
+    // take starts (handy during the count-in). The OTHER tracks play normally, so
+    // you can record along with them.
+    const int recordTrack = recordingTrackIndex;
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+        audioTracks[track].addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat,
+                                        (recording && track == recordTrack) ? transport.recordStartPosition.load()
+                                                                            : std::numeric_limits<double>::max());
 
     // Move the song forward by the length of this block.
     songPositionInBeats += beatsPerSample * numSamples;
@@ -301,17 +261,8 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mid
 
 void MainComponent::togglePlay()
 {
-    if (transport.isPlaying)
-    {
-        transport.isRecording = false;
-        transport.isPlaying = false;
-    }
-    else
-    {
-        transport.isRecording = false;
-        transport.isPlaying = true;
-    }
-
+    transport.isRecording = false;
+    transport.isPlaying = ! transport.isPlaying;
     updateTransportButtons();
 }
 
@@ -327,7 +278,8 @@ void MainComponent::toggleRecord()
     if (auto* device = deviceManager.getCurrentAudioDevice())
         recordLatencySamples = device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
 
-    // The take starts where the playhead is.
+    // The take goes on the highlighted (record) track, starting where the playhead is.
+    recordingTrackIndex = tracksBody.getRecordTrackIndex();
     transport.recordStartPosition = transport.startPosition.load();
 
     // Order matters: set isRecording BEFORE isPlaying, so the audio thread never
@@ -375,14 +327,16 @@ void MainComponent::addFinishedTakeToTimeline()
     if (clip == nullptr)
         return;
 
-    // Put the new take on the timeline as a region, where the recording started.
+    // Put the new take on its track as a region, where the recording started.
     // Older takes underneath it get trimmed or split around it.
+    const int trackIndex = recordingTrackIndex;
+
     AudioRegion region;
     region.name = "Take " + juce::String (++takeNumber);
     region.clip = clip;
     region.startBeat = transport.recordStartPosition;
     region.length = clip->getLength();
-    micTrack.addRegionOnTop (region, transport.bpm);
+    audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 
     // Also save it to a WAV file, so it's never lost.
     const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
@@ -390,8 +344,8 @@ void MainComponent::addFinishedTakeToTimeline()
                             .getChildFile ("Recordings");
     const auto file = clip->saveToWavFile (folder);
 
-    lastSavedTakeName = file.existsAsFile() ? "Saved " + file.getFileName() : "Couldn't save the WAV file";
-    repaint (micHeaderArea);
+    tracksBody.getAudioHeader (trackIndex)
+        .setDescription (file.existsAsFile() ? "Saved " + file.getFileName() : "Couldn't save the WAV file");
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -403,9 +357,9 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     // Editing the timeline.
     if (key == juce::KeyPress ('t', juce::ModifierKeys::ctrlModifier, 0)
-         || key == juce::KeyPress ('s'))          { timeline.splitAtPlayhead();      return true; }
+         || key == juce::KeyPress ('s'))          { tracksBody.splitAtPlayhead();      return true; }
     if (key == juce::KeyPress::deleteKey
-         || key == juce::KeyPress::backspaceKey)  { timeline.deleteSelectedRegion(); return true; }
+         || key == juce::KeyPress::backspaceKey)  { tracksBody.deleteSelectedRegion(); return true; }
 
     return false;
 }
@@ -418,8 +372,10 @@ void MainComponent::timerCallback()
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
 
-    // Redraw the timeline (playhead, live waveform).
-    timeline.repaint();
+    // Redraw the timeline (zoom, playhead, live waveform).
+    updateZoom();
+    ruler.repaint();
+    tracksBody.repaint();
 
     // Redraw the beat lights only when the click actually changes.
     const int currentClick = (int) std::floor (transport.currentPosition.load() / transport.getQuarterNotesPerClick());
@@ -429,9 +385,9 @@ void MainComponent::timerCallback()
         repaint (beatIndicatorArea);
     }
 
-    // Mic meter: jump up instantly, fall back down smoothly (like a real meter).
+    // Mic meter on the record track: jump up instantly, fall back down smoothly.
     shownMicLevel = juce::jmax (micInputLevel.load(), shownMicLevel * 0.85f);
-    repaint (micMeterArea);
+    tracksBody.getAudioHeader (tracksBody.getRecordTrackIndex()).setMeterLevel (shownMicLevel);
 
     // Last note played.
     const auto count = noteOnCount.load();
@@ -441,9 +397,33 @@ void MainComponent::timerCallback()
 
         // Octave 3 for middle C, the same numbering GarageBand uses.
         const auto noteName = juce::MidiMessage::getMidiNoteName (lastNoteNumber.load(), true, true, 3);
-        midiLabel.setText ("Note: " + noteName + "     velocity " + juce::String (lastVelocity.load()),
+        midiLabel.setText ("Note: " + noteName + "   velocity " + juce::String (lastVelocity.load()),
                            juce::dontSendNotification);
     }
+}
+
+void MainComponent::updateZoom()
+{
+    // Auto-zoom: show at least 8 bars, and zoom out as the song gets longer, so
+    // everything always fits. (While you drag a region, the zoom holds still,
+    // otherwise the timeline would shift under your mouse.)
+    if (tracksBody.isDragging())
+        return;
+
+    const double samplesPerBeat = transport.getSamplesPerBeat (recorder.getSampleRate());
+    double songEnd = transport.currentPosition.load();
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            songEnd = juce::jmax (songEnd, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
+
+    if (recorder.isRecording())
+        songEnd = juce::jmax (songEnd, transport.recordStartPosition.load() + recorder.getLengthInSamples() / samplesPerBeat);
+
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    const double visibleBars = juce::jmax (8.0, std::ceil (songEnd / beatsPerBar) + 2.0);
+
+    timelineView.pixelsPerBeat = juce::jmax (1, ruler.getWidth()) / (visibleBars * beatsPerBar);
 }
 
 //==============================================================================
@@ -500,6 +480,7 @@ void MainComponent::reconnectPreferredAudioDevice()
 
 void MainComponent::updateStatusText()
 {
+    // Two compact lines: the audio device, and the MIDI inputs.
     juce::String text;
 
     if (auto* device = deviceManager.getCurrentAudioDevice())
@@ -508,27 +489,22 @@ void MainComponent::updateStatusText()
         const auto sampleRate = device->getCurrentSampleRate();
         const auto bufferSize = device->getCurrentBufferSizeSamples();
 
-        text << "AUDIO  (" << device->getTypeName() << ")\n"
-             << "    Output:  " << setup.outputDeviceName << "\n"
-             << "    Input:     " << setup.inputDeviceName << "\n"
-             << "    " << juce::String (juce::roundToInt (sampleRate)) << " Hz,  buffer "
-             << bufferSize << " samples  (" << juce::String (1000.0 * bufferSize / sampleRate, 1) << " ms)\n";
+        text << "Audio: " << setup.inputDeviceName << "  ->  " << setup.outputDeviceName
+             << "   (" << device->getTypeName() << ", " << juce::String (juce::roundToInt (sampleRate)) << " Hz, "
+             << juce::String (1000.0 * bufferSize / sampleRate, 1) << " ms)\n";
     }
     else
     {
-        text << "AUDIO:  no device open! Click Audio Settings.\n";
+        text << "Audio: no device open! Click Audio Settings.\n";
     }
 
-    text << "\nMIDI INPUTS\n";
-    const auto midiDevices = juce::MidiInput::getAvailableDevices();
+    juce::StringArray listening;
+    for (const auto& device : juce::MidiInput::getAvailableDevices())
+        if (deviceManager.isMidiInputDeviceEnabled (device.identifier))
+            listening.add (device.name);
 
-    if (midiDevices.isEmpty())
-        text << "    (none found - plug in a keyboard)\n";
-
-    for (const auto& device : midiDevices)
-        text << "    " << device.name
-             << (deviceManager.isMidiInputDeviceEnabled (device.identifier) ? "    [listening]" : "    [off]")
-             << "\n";
+    text << "MIDI: " << (listening.isEmpty() ? juce::String ("no keyboard found - plug one in")
+                                             : "listening to " + listening.joinIntoString (", "));
 
     statusLabel.setText (text, juce::dontSendNotification);
 }
@@ -575,7 +551,7 @@ void MainComponent::showAudioSettings()
 
 void MainComponent::paint (juce::Graphics& g)
 {
-    g.fillAll (backgroundColour);
+    g.fillAll (juce::Colour (0xff1e1f22));
 
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
@@ -583,11 +559,6 @@ void MainComponent::paint (juce::Graphics& g)
                 juce::Justification::centredLeft);
 
     drawBeatIndicator (g);
-
-    drawTrackHeader (g, pianoHeaderArea, midiTrackColour, "Piano", "Simple Keys  -  MIDI track");
-    drawTrackHeader (g, micHeaderArea, audioTrackColour, "Microphone",
-                     lastSavedTakeName.isNotEmpty() ? lastSavedTakeName : "Audio track  -  press R to record");
-    drawMicMeter (g);
 }
 
 void MainComponent::drawBeatIndicator (juce::Graphics& g)
@@ -621,22 +592,6 @@ void MainComponent::drawBeatIndicator (juce::Graphics& g)
                 area, juce::Justification::centredLeft);
 }
 
-void MainComponent::drawMicMeter (juce::Graphics& g)
-{
-    // A vertical bar. Green normally, red when it's close to clipping.
-    g.setColour (laneColour);
-    g.fillRoundedRectangle (micMeterArea.toFloat(), 3.0f);
-
-    const float level = juce::jlimit (0.0f, 1.0f, shownMicLevel);
-    if (level > 0.001f)
-    {
-        // Show it in decibels (-60 dB to 0 dB), which matches how loud things feel.
-        const float proportion = juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (level) / 60.0f);
-        g.setColour (level > 0.9f ? juce::Colours::red : juce::Colours::limegreen);
-        g.fillRoundedRectangle (micMeterArea.toFloat().withTrimmedTop (micMeterArea.getHeight() * (1.0f - proportion)), 3.0f);
-    }
-}
-
 void MainComponent::resized()
 {
     auto area = getLocalBounds().reduced (20);
@@ -659,23 +614,21 @@ void MainComponent::resized()
     transportRow.removeFromLeft (16);
     beatIndicatorArea = transportRow.removeFromLeft (360); // room for up to 7 lights + "Bar N"
 
-    // Tracks: headers on the left, the timeline (ruler + lanes) on the right.
-    area.removeFromTop (20);
-    auto tracksArea = area.removeFromTop (TrackLayout::totalHeight);
-    timeline.setBounds (tracksArea.withTrimmedLeft (TrackLayout::headerWidth + 8));
+    // Status bar along the bottom: device info on the left, last note on the right.
+    auto statusRow = area.removeFromBottom (40);
+    midiLabel.setBounds (statusRow.removeFromRight (320));
+    statusLabel.setBounds (statusRow);
+    area.removeFromBottom (12);
 
-    const auto headerFor = [&] (int trackIndex)
-    {
-        return juce::Rectangle<int> (tracksArea.getX(), tracksArea.getY() + TrackLayout::getTrackTop (trackIndex),
-                                     TrackLayout::headerWidth, TrackLayout::trackHeight);
-    };
-    pianoHeaderArea = headerFor (0);
-    micHeaderArea = headerFor (1);
-    pianoVolumeSlider.setBounds (getVolumeSliderBounds (pianoHeaderArea));
-    micVolumeSlider.setBounds (getVolumeSliderBounds (micHeaderArea));
-    micMeterArea = micHeaderArea.withX (micHeaderArea.getX() + 284).withWidth (8).reduced (0, 10);
-
+    // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.
     area.removeFromTop (20);
-    statusLabel.setBounds (area.removeFromTop (130));
-    midiLabel.setBounds (area);
+    const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
+    ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
+                         .withTrimmedLeft (TrackLayout::laneLeft)
+                         .withWidth (tracksWidth - TrackLayout::laneLeft));
+    area.removeFromTop (8);
+    tracksViewport.setBounds (area);
+    tracksBody.setSize (tracksWidth, tracksBody.getRequiredHeight());
+
+    updateZoom();
 }
