@@ -67,6 +67,8 @@ class MidiTrack
 public:
     MidiTrack() { keyUpAt.fill (notHeld); }
 
+    std::atomic<bool> muted { false }, soloed { false }; // the Piano header's M and S buttons
+
     // --- Audio thread ---
     // Adds this block's "key down" and "key up" messages to `output`. Notes from
     // muteFromBeat onwards stay silent (used while recording over a part).

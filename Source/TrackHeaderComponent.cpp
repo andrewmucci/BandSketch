@@ -8,6 +8,20 @@ TrackHeaderComponent::TrackHeaderComponent()
     volumeSlider.setRange (0.0, 1.0);
     volumeSlider.setWantsKeyboardFocus (false); // keep the keyboard shortcuts working
 
+    // Mute (blue when on) and Solo (yellow when on), like most DAWs.
+    for (auto* button : { &muteButton, &soloButton })
+    {
+        addAndMakeVisible (button);
+        button->setClickingTogglesState (true);
+        button->setWantsKeyboardFocus (false);
+        button->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        button->onStateChange = [this] { repaint(); }; // (the name dims while muted)
+    }
+    muteButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff42a5f5));
+    soloButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffca28));
+    muteButton.setTooltip ("Mute: silence this track");
+    soloButton.setTooltip ("Solo: hear only this track (and other soloed ones)");
+
     addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
     instrumentMenu.setWantsKeyboardFocus (false);
 }
@@ -35,7 +49,7 @@ void TrackHeaderComponent::setRecordTarget (bool shouldBeRecordTarget)
 
 void TrackHeaderComponent::setMeterLevel (float newLevel)
 {
-    if (isRecordTarget && std::abs (newLevel - meterLevel) > 0.001f)
+    if (std::abs (newLevel - meterLevel) > 0.001f)
     {
         meterLevel = newLevel;
         repaint();
@@ -63,7 +77,7 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
 
     // Name and description.
     auto text = getLocalBounds().reduced (20, 8);
-    g.setColour (juce::Colours::white);
+    g.setColour (muteButton.getToggleState() ? juce::Colours::grey : juce::Colours::white);
     g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
     g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft);
     g.setColour (juce::Colours::grey);
@@ -74,8 +88,8 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     const auto sliderBounds = volumeSlider.getBounds();
     g.drawText ("Vol", sliderBounds.withX (sliderBounds.getX() - 40).withWidth (34), juce::Justification::centredRight);
 
-    // Mic level meter (record track only): green normally, red when close to clipping.
-    if (isRecordTarget && showsMeter)
+    // Level meter: green normally, red when close to clipping.
+    if (showsMeter)
     {
         const auto meter = juce::Rectangle<float> ((float) getWidth() - 16.0f, 10.0f, 8.0f, (float) getHeight() - 20.0f);
         g.setColour (juce::Colour (0xff17181b));
@@ -94,12 +108,20 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
 
 void TrackHeaderComponent::resized()
 {
-    volumeSlider.setBounds (getLocalBounds().reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40));
+    auto bottomRow = getLocalBounds().reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40);
+    soloButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
+    bottomRow.removeFromRight (4);
+    muteButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
+    bottomRow.removeFromRight (8);
+    volumeSlider.setBounds (bottomRow);
     instrumentMenu.setBounds (20, 31, getWidth() - 70, 20); // the description's line
 }
 
-void TrackHeaderComponent::mouseDown (const juce::MouseEvent&)
+void TrackHeaderComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (onClick)
         onClick();
+
+    if (event.mods.isPopupMenu() && onRightClick) // right-click
+        onRightClick();
 }

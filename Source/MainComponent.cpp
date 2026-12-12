@@ -117,11 +117,7 @@ MainComponent::MainComponent()
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
-    tracksBody.onAudioTrackAdded = [this] (int index)
-    {
-        audioEffects[(size_t) index].setAllKnobs (TrackEffects::getDefaults()); // a new track starts with no effects
-        shownSmartControlsTrack = -2;
-    };
+    tracksBody.onTracksRearranged = [this] { shownSmartControlsTrack = -2; }; // show the right track's knobs
 
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (13.0f));
@@ -224,8 +220,8 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     const int maxBlock = juce::jmax (samplesPerBlockExpected * 2, 4096);
     trackBuffer.setSize (2, maxBlock);
     pianoEffects.prepare (sampleRate, maxBlock);
-    for (auto& effects : audioEffects)
-        effects.prepare (sampleRate, maxBlock);
+    for (auto& track : audioTracks.tracks)
+        track.effects.prepare (sampleRate, maxBlock);
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -351,6 +347,14 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     if (numSamples > trackBuffer.getNumSamples())
         return; // (never happens: the scratch buffer is made bigger than any block)
 
+    // Mute and Solo: if ANY track is soloed, only soloed tracks are heard.
+    // A muted track still runs (so it's ready the moment you unmute); we just don't add it to the mix.
+    bool anySolo = pianoTrack.soloed.load();
+    for (int track = 0; track < audioTracks.size(); ++track)
+        anySolo = anySolo || audioTracks[track].soloed.load();
+
+    const auto isHeard = [anySolo] (bool muted, bool soloed) { return ! muted && (soloed || ! anySolo); };
+
     // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
     trackBuffer.clear (0, numSamples);
     const bool usingSfz = sfzPiano.render (trackBuffer, 0, numSamples, liveMidiBlock);
@@ -364,7 +368,15 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     }
 
     pianoEffects.process (trackBuffer, numSamples, samplesPerBeat);
-    mixTrackIntoOutput();
+    if (isHeard (pianoTrack.muted, pianoTrack.soloed))
+    {
+        mixTrackIntoOutput();
+        pianoOutputLevel = trackBuffer.getMagnitude (0, numSamples);
+    }
+    else
+    {
+        pianoOutputLevel = 0.0f;
+    }
 
     // --- 3. Every audio track's regions ---
     // While recording, the track being recorded on plays only up to where the new
@@ -380,8 +392,17 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
                                             (recordingAudio && track == recordTrack) ? transport.recordStartPosition.load()
                                                                                      : std::numeric_limits<double>::max());
 
-        audioEffects[(size_t) track].process (trackBuffer, numSamples, samplesPerBeat);
-        mixTrackIntoOutput();
+        auto& audioTrack = audioTracks[track];
+        audioTrack.effects.process (trackBuffer, numSamples, samplesPerBeat);
+        if (isHeard (audioTrack.muted, audioTrack.soloed))
+        {
+            mixTrackIntoOutput();
+            audioTrack.outputLevel = trackBuffer.getMagnitude (0, numSamples);
+        }
+        else
+        {
+            audioTrack.outputLevel = 0.0f;
+        }
     }
 
     if (! playing)
@@ -664,14 +685,11 @@ void MainComponent::applySong (const SongState& song)
     timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
     tracksBody.getPianoHeader().volumeSlider.setValue (song.pianoVolume, juce::sendNotificationSync);
 
-    tracksBody.setSongTracks (song.tracks, song.pianoRegions);
+    tracksBody.setSongTracks (song); // audio tracks (with their knobs), Piano regions, mute and solo
     choosePianoInstrument (SongFile::instrumentFromText (song.pianoInstrument), false);
 
-    // Each track's Smart Controls.
     pianoEffects.setAllKnobs (song.pianoSmartControls);
-    for (size_t i = 0; i < audioEffects.size(); ++i)
-        audioEffects[i].setAllKnobs (i < song.tracks.size() ? song.tracks[i].smartControls : TrackEffects::getDefaults());
-    shownSmartControlsTrack = -2; // refresh the panel
+    shownSmartControlsTrack = -2; // refresh the Smart Controls panel
 
     // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
     takeNumber = 0;
@@ -798,9 +816,9 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.timeSigDenominator = transport.timeSigDenominator;
     song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
-    for (size_t i = 0; i < song.tracks.size(); ++i)
-        song.tracks[i].smartControls = audioEffects[i].getAllKnobs();
     song.pianoSmartControls = pianoEffects.getAllKnobs();
+    song.pianoMuted = pianoTrack.muted;
+    song.pianoSoloed = pianoTrack.soloed;
     song.pianoRegions = pianoTrack.getRegions();
     song.pianoInstrument = SongFile::instrumentToText (sfzPiano.getFile());
 
@@ -896,10 +914,22 @@ void MainComponent::timerCallback()
         repaint (beatIndicatorArea);
     }
 
-    // Mic meter on the record track: jump up instantly, fall back down smoothly.
-    shownMicLevel = juce::jmax (micInputLevel.load(), shownMicLevel * 0.85f);
-    if (tracksBody.getRecordTrackIndex() != TrackLayout::pianoTrack)
-        tracksBody.getAudioHeader (tracksBody.getRecordTrackIndex()).setMeterLevel (shownMicLevel);
+    // Track meters: jump up instantly, fall back down smoothly. The record
+    // track's meter also shows the mic, so you can check it before recording.
+    const auto smooth = [] (float& shown, float latest) { shown = juce::jmax (latest, shown * 0.85f); };
+
+    smooth (shownPianoLevel, pianoOutputLevel.load());
+    tracksBody.getPianoHeader().setMeterLevel (shownPianoLevel);
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+    {
+        float level = audioTracks[track].outputLevel.load();
+        if (track == tracksBody.getRecordTrackIndex())
+            level = juce::jmax (level, micInputLevel.load());
+
+        smooth (shownTrackLevels[(size_t) track], level);
+        tracksBody.getAudioHeader (track).setMeterLevel (shownTrackLevels[(size_t) track]);
+    }
 
     // Last note played.
     const auto count = noteOnCount.load();
@@ -989,7 +1019,7 @@ void MainComponent::updateSmartControls()
     if (track == TrackLayout::pianoTrack)
         smartControls.showTrack ("Piano", juce::Colour (0xff5c9ded), &pianoEffects);
     else if (track >= 0 && track < audioTracks.size())
-        smartControls.showTrack (audioTracks[track].name, juce::Colour (0xffe0a030), &audioEffects[(size_t) track]);
+        smartControls.showTrack (audioTracks[track].name, juce::Colour (0xffe0a030), &audioTracks[track].effects);
     else
         smartControls.showTrack ({}, juce::Colours::grey, nullptr);
 }

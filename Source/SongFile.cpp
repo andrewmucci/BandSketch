@@ -150,6 +150,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("pianoVolume", song.pianoVolume);
     root.setAttribute ("pianoInstrument", song.pianoInstrument);
     root.setAttribute ("pianoSmartControls", knobsToText (song.pianoSmartControls));
+    root.setAttribute ("pianoMuted", song.pianoMuted);
+    root.setAttribute ("pianoSoloed", song.pianoSoloed);
 
     for (const auto& track : song.tracks)
     {
@@ -157,6 +159,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
+        trackXml->setAttribute ("muted", track.muted);
+        trackXml->setAttribute ("soloed", track.soloed);
 
         for (const auto& region : track.regions)
         {
@@ -236,6 +240,8 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.pianoVolume = (float) root->getDoubleAttribute ("pianoVolume", 0.8);
     song.pianoInstrument = root->getStringAttribute ("pianoInstrument"); // (older songs: Simple Keys)
     song.pianoSmartControls = knobsFromText (root->getStringAttribute ("pianoSmartControls"));
+    song.pianoMuted = root->getBoolAttribute ("pianoMuted");
+    song.pianoSoloed = root->getBoolAttribute ("pianoSoloed");
 
     // Several regions can play the same WAV (after a split). Load each file only
     // once, so they share one clip in memory, just like before saving.
@@ -251,6 +257,8 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.name = trackXml->getStringAttribute ("name", "Audio " + juce::String (song.tracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 1.0);
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
+        track.muted = trackXml->getBoolAttribute ("muted");
+        track.soloed = trackXml->getBoolAttribute ("soloed");
 
         for (auto* regionXml : trackXml->getChildWithTagNameIterator ("Region"))
         {

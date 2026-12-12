@@ -27,6 +27,7 @@ struct SongState
         float volume = 1.0f;
         std::vector<AudioRegion> regions;
         TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
+        bool muted = false, soloed = false;
     };
 
     double bpm = 120.0;
@@ -37,6 +38,7 @@ struct SongState
     std::vector<MidiRegion> pianoRegions;
     juce::String pianoInstrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
     TrackEffects::KnobValues pianoSmartControls = TrackEffects::getDefaults();
+    bool pianoMuted = false, pianoSoloed = false;
 };
 
 namespace SongFile

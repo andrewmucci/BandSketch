@@ -22,6 +22,8 @@ public:
 private:
     std::array<juce::Slider, TrackEffects::numKnobs> knobs;
     juce::TextButton resetButton { "Reset" };
+    juce::ComboBox presetMenu;
+    void setAllKnobs (const TrackEffects::KnobValues& values); // turns the knobs (the track's effects follow)
 
     juce::String trackName;
     juce::Colour trackColour { juce::Colours::grey };

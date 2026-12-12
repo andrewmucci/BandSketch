@@ -9,6 +9,7 @@
 #include <array>
 #include <limits>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "TrackEffects.h"
 
 struct AudioClip
 {
@@ -78,7 +79,12 @@ public:
                                                 const AudioRegion& topRegion, double bpm);
 
     std::atomic<float> volume { 1.0f };
+    std::atomic<bool> muted { false }, soloed { false };
+    std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
+    TrackEffects effects; // this track's Smart Controls
+
     juce::String name; // e.g. "Audio 2" (used by the UI thread only)
+    int id = 0;        // tells tracks apart, even after one is deleted and the rest move up (UI thread only)
 
 private:
     // The UI edits the region list while the audio thread plays it. The lock makes

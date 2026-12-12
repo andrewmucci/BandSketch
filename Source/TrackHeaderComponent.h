@@ -14,7 +14,7 @@ public:
     void setTrack (const juce::String& newName, const juce::String& newDescription, juce::Colour newStripeColour);
     void setDescription (const juce::String& newDescription);
     void setRecordTarget (bool shouldBeRecordTarget);
-    void setMeterLevel (float newLevel); // 0.0 to 1.0, shown only on the record track
+    void setMeterLevel (float newLevel); // 0.0 to 1.0: what the track is playing (or the mic, when armed)
     void setShowsMeter (bool shouldShow) { showsMeter = shouldShow; repaint(); } // false for MIDI tracks (no mic)
 
     void paint (juce::Graphics& g) override;
@@ -22,6 +22,8 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
 
     juce::Slider volumeSlider;
+    juce::TextButton muteButton { "M" }, soloButton { "S" }; // toggle on/off when clicked
+    std::function<void()> onRightClick; // e.g. to show "Delete Track"
     juce::ComboBox instrumentMenu; // only shown on the Piano track (in place of the description)
     void setShowsInstrumentMenu (bool shouldShow) { instrumentMenu.setVisible (shouldShow); repaint(); }
     std::function<void()> onClick; // set by the owner

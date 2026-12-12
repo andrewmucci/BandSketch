@@ -3,7 +3,34 @@
 namespace
 {
     constexpr int titleWidth = 300;   // lines up with the track headers above
-    constexpr int knobWidth = 110;
+
+    // Starting points. Knob order: Warmth, Brightness, Punch, Drive, Echo, Space.
+    // (Warmth and Brightness: 0.5 = no change.)
+    struct Preset
+    {
+        const char* name;
+        TrackEffects::KnobValues knobs;
+    };
+
+    const Preset vocalPresets[] =
+    {
+        { "Clean Vocal",   { 0.45f, 0.60f, 0.35f, 0.00f, 0.00f, 0.15f } },
+        { "Warm Vocal",    { 0.65f, 0.45f, 0.40f, 0.10f, 0.00f, 0.20f } },
+        { "Radio Voice",   { 0.20f, 0.75f, 0.60f, 0.35f, 0.00f, 0.00f } },
+        { "Echo Vocal",    { 0.50f, 0.60f, 0.35f, 0.00f, 0.45f, 0.25f } },
+        { "Big Hall",      { 0.50f, 0.55f, 0.30f, 0.00f, 0.10f, 0.65f } },
+    };
+
+    const Preset instrumentPresets[] =
+    {
+        { "Intimate Piano",     { 0.60f, 0.40f, 0.20f, 0.00f, 0.00f, 0.15f } },
+        { "Concert Hall Piano", { 0.50f, 0.55f, 0.15f, 0.00f, 0.00f, 0.55f } },
+        { "Lo-fi Keys",         { 0.70f, 0.15f, 0.40f, 0.45f, 0.15f, 0.20f } },
+        { "Gritty Guitar",      { 0.55f, 0.60f, 0.50f, 0.60f, 0.10f, 0.15f } },
+        { "Punchy Drums",       { 0.55f, 0.60f, 0.80f, 0.15f, 0.00f, 0.10f } },
+    };
+
+    constexpr int numVocalPresets = (int) std::size (vocalPresets);
 }
 
 SmartControlsPanel::SmartControlsPanel()
@@ -33,11 +60,38 @@ SmartControlsPanel::SmartControlsPanel()
 
     addAndMakeVisible (resetButton);
     resetButton.setWantsKeyboardFocus (false);
-    resetButton.onClick = [this, defaults]
+    resetButton.onClick = [this] { setAllKnobs (TrackEffects::getDefaults()); };
+
+    // The preset menu. Item IDs: 1, 2, 3... in the order below (0 means "nothing chosen").
+    addAndMakeVisible (presetMenu);
+    presetMenu.setWantsKeyboardFocus (false);
+    presetMenu.setTextWhenNothingSelected ("Presets...");
+    presetMenu.addSectionHeading ("Vocals");
+    for (int i = 0; i < numVocalPresets; ++i)
+        presetMenu.addItem (vocalPresets[i].name, 1 + i);
+    presetMenu.addSectionHeading ("Instruments");
+    for (int i = 0; i < (int) std::size (instrumentPresets); ++i)
+        presetMenu.addItem (instrumentPresets[i].name, 1 + numVocalPresets + i);
+
+    presetMenu.onChange = [this]
     {
-        for (int i = 0; i < TrackEffects::numKnobs; ++i)
-            knobs[(size_t) i].setValue (defaults[(size_t) i]); // (each one notifies, so the effects follow)
+        const int index = presetMenu.getSelectedId() - 1;
+        if (index < 0)
+            return;
+
+        setAllKnobs (index < numVocalPresets ? vocalPresets[index].knobs
+                                             : instrumentPresets[index - numVocalPresets].knobs);
+
+        // A preset is just a starting point: the menu goes back to "Presets..."
+        // so it doesn't look stuck on a name after you've turned a knob.
+        presetMenu.setSelectedId (0, juce::dontSendNotification);
     };
+}
+
+void SmartControlsPanel::setAllKnobs (const TrackEffects::KnobValues& values)
+{
+    for (int i = 0; i < TrackEffects::numKnobs; ++i)
+        knobs[(size_t) i].setValue (values[(size_t) i]); // (each one notifies, so the effects follow)
 }
 
 void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects)
@@ -58,6 +112,7 @@ void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colo
     }
 
     resetButton.setEnabled (effects != nullptr);
+    presetMenu.setEnabled (effects != nullptr);
     repaint();
 }
 
@@ -94,9 +149,12 @@ void SmartControlsPanel::resized()
 {
     auto area = getLocalBounds().reduced (0, 10);
     area.removeFromLeft (titleWidth);
-    resetButton.setBounds (area.removeFromRight (90).withSizeKeepingCentre (70, 28));
+    auto buttons = area.removeFromRight (190).reduced (12, 0);
+    presetMenu.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).withSizeKeepingCentre (buttons.getWidth(), 28));
+    resetButton.setBounds (buttons.withSizeKeepingCentre (80, 28));
 
     area.removeFromBottom (20); // room for the knob names
+    const int knobWidth = juce::jmin (110, area.getWidth() / TrackEffects::numKnobs);
     for (auto& knob : knobs)
-        knob.setBounds (area.removeFromLeft (knobWidth).reduced (14, 0));
+        knob.setBounds (area.removeFromLeft (knobWidth).reduced (12, 0));
 }

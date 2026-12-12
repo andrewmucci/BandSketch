@@ -126,7 +126,6 @@ private:
 
     // --- Effects (the Smart Controls), one set per track ---
     TrackEffects pianoEffects;
-    std::array<TrackEffects, AudioTrackList::maxTracks> audioEffects;
     juce::AudioBuffer<float> trackBuffer; // scratch space each track is made in (audio thread)
     SmartControlsPanel smartControls;     // the knobs for the selected track
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
@@ -139,7 +138,9 @@ private:
     std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (TrackLayout::pianoTrack = Piano)
     std::atomic<int> recordLatencySamples { 0 };
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
-    float shownMicLevel = 0.0f;                  // the meter's displayed level (falls smoothly)
+    std::atomic<float> pianoOutputLevel { 0.0f }; // what the Piano track is playing (for its meter)
+    float shownPianoLevel = 0.0f;
+    std::array<float, AudioTrackList::maxTracks> shownTrackLevels {};
     int takeNumber = 0;                          // "Take 1", "Take 2"...
 
     // --- UI ---

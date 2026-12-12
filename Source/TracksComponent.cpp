@@ -18,16 +18,36 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
     addAndMakeVisible (pianoHeader);
     pianoHeader.setTrack ("Piano", "Simple Keys  -  MIDI track", midiTrackColour);
     pianoHeader.onClick = [this] { setRecordTrack (TrackLayout::pianoTrack); };
-    pianoHeader.setShowsMeter (false); // the Piano records your keyboard, not the mic
+    pianoHeader.muteButton.onClick = [this] { pianoTrack.muted = pianoHeader.muteButton.getToggleState(); notifySongChanged(); };
+    pianoHeader.soloButton.onClick = [this] { pianoTrack.soloed = pianoHeader.soloButton.getToggleState(); notifySongChanged(); };
 
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
     {
-        addChildComponent (audioHeaders[(size_t) i]); // hidden until the track exists
-        audioHeaders[(size_t) i].onClick = [this, i] { setRecordTrack (i); };
-        audioHeaders[(size_t) i].volumeSlider.onValueChange = [this, i]
+        auto& header = audioHeaders[(size_t) i];
+        addChildComponent (header); // hidden until the track exists
+        header.onClick = [this, i] { setRecordTrack (i); };
+        header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
+        header.volumeSlider.onValueChange = [this, i]
         {
             audioTracks[i].volume = (float) audioHeaders[(size_t) i].volumeSlider.getValue();
             notifySongChanged();
+        };
+        header.muteButton.onClick = [this, i]
+        {
+            audioTracks[i].muted = audioHeaders[(size_t) i].muteButton.getToggleState();
+            notifySongChanged();
+        };
+        header.soloButton.onClick = [this, i]
+        {
+            audioTracks[i].soloed = audioHeaders[(size_t) i].soloButton.getToggleState();
+            notifySongChanged();
+        };
+        header.onRightClick = [this, i]
+        {
+            juce::PopupMenu menu;
+            menu.addItem ("Delete Track", audioTracks.size() > 1 && ! transport.isRecording,
+                          false, [this, i] { deleteAudioTrack (i); });
+            menu.showMenuAsync (juce::PopupMenu::Options());
         };
     }
 
@@ -51,25 +71,101 @@ void TracksComponent::addAudioTrack()
     if (index >= AudioTrackList::maxTracks)
         return;
 
+    TrackState fresh; // volume 1, not muted, knobs at normal, no regions
+    fresh.id = nextTrackId++;
+    fresh.name = makeNewTrackName();
+
     // Set the track up FIRST, then increase the count, so the audio thread
     // never sees a half-ready track.
-    auto& track = audioTracks[index];
-    track.name = "Audio " + juce::String (index + 1);
-    track.volume = 1.0f;
-    track.setRegions ({});
+    setTrackState (index, fresh);
     audioTracks.count = index + 1;
-    if (onAudioTrackAdded)
-        onAudioTrackAdded (index);
-
-    auto& header = audioHeaders[(size_t) index];
-    header.setTrack (track.name, "Audio track  -  click to record here", audioTrackColour);
-    header.volumeSlider.setValue (1.0, juce::dontSendNotification);
-    header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
-    header.setVisible (true);
+    audioHeaders[(size_t) index].setVisible (true);
 
     setRecordTrack (index); // a new track is usually where you want to record next
-    addTrackButton.setEnabled (audioTracks.size() < AudioTrackList::maxTracks);
-    updateLayout();
+    refreshTrackHeaders();
+}
+
+void TracksComponent::deleteAudioTrack (int trackIndex)
+{
+    if (transport.isRecording || audioTracks.size() <= 1 || trackIndex < 0 || trackIndex >= audioTracks.size())
+        return;
+
+    saveUndoState(); // Ctrl+Z brings the track back, regions, knobs and all
+
+    auto tracks = takeSnapshot().tracks;
+    tracks.erase (tracks.begin() + trackIndex);
+    setAllTracks (tracks); // the tracks below move up one row
+
+    // Keep the same track selected (it may have moved up a row). If the deleted
+    // track was the selected one, the track that took its place is selected.
+    if (recordTrackIndex != TrackLayout::pianoTrack)
+    {
+        if (recordTrackIndex > trackIndex || recordTrackIndex >= audioTracks.size())
+            --recordTrackIndex;
+        setRecordTrack (juce::jmax (0, recordTrackIndex));
+    }
+
+    selectedRegionId = 0;
+    refreshTrackHeaders();
+    repaint();
+}
+
+juce::String TracksComponent::makeNewTrackName() const
+{
+    // The lowest number that isn't used yet: delete "Audio 2", and the next new track is "Audio 2" again.
+    for (int number = 1;; ++number)
+    {
+        const auto name = "Audio " + juce::String (number);
+        bool used = false;
+        for (int i = 0; i < audioTracks.size(); ++i)
+            used = used || audioTracks[i].name == name;
+        if (! used)
+            return name;
+    }
+}
+
+TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) const
+{
+    const auto& track = audioTracks[trackIndex];
+    return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
+             track.effects.getAllKnobs(), track.getRegions() };
+}
+
+void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
+{
+    auto& track = audioTracks[trackIndex];
+    track.id = state.id;
+    track.name = state.name;
+    track.volume = state.volume;
+    track.muted = state.muted;
+    track.soloed = state.soloed;
+    track.effects.setAllKnobs (state.knobs);
+    track.setRegions (state.regions);
+
+    // dontSendNotification: we're SHOWING the settings, not changing them.
+    auto& header = audioHeaders[(size_t) trackIndex];
+    header.setTrack (state.name, "Audio track  -  click to record here", audioTrackColour);
+    header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
+    header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
+    header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
+}
+
+void TracksComponent::setAllTracks (const std::vector<TrackState>& tracks)
+{
+    // Hide the tracks from the audio thread while they're rearranged, so it never
+    // plays a track that's half moved. (At most one block of the tracks is skipped.)
+    audioTracks.count = 0;
+
+    const int numTracks = juce::jmin ((int) tracks.size(), (int) AudioTrackList::maxTracks);
+    for (int i = 0; i < numTracks; ++i)
+        setTrackState (i, tracks[(size_t) i]);
+    for (int i = numTracks; i < AudioTrackList::maxTracks; ++i)
+        audioTracks[i].setRegions ({}); // an unused slot stays silent
+
+    audioTracks.count = numTracks;
+
+    if (onTracksRearranged)
+        onTracksRearranged();
 }
 
 void TracksComponent::setRecordTrack (int trackIndex)
@@ -107,43 +203,32 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     std::vector<SongState::Track> tracks;
 
     for (int i = 0; i < audioTracks.size(); ++i)
-        tracks.push_back ({ audioTracks[i].name, audioTracks[i].volume.load(), audioTracks[i].getRegions() });
+    {
+        const auto state = getTrackState (i);
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed });
+    }
 
     return tracks;
 }
 
-void TracksComponent::setSongTracks (const std::vector<SongState::Track>& tracks, const std::vector<MidiRegion>& pianoRegions)
+void TracksComponent::setSongTracks (const SongState& song)
 {
-    pianoTrack.setRegions (pianoRegions);
+    pianoTrack.setRegions (song.pianoRegions);
+    pianoTrack.muted = song.pianoMuted;
+    pianoTrack.soloed = song.pianoSoloed;
+    pianoHeader.muteButton.setToggleState (song.pianoMuted, juce::dontSendNotification);
+    pianoHeader.soloButton.setToggleState (song.pianoSoloed, juce::dontSendNotification);
 
-    const int numTracks = juce::jlimit (1, (int) AudioTrackList::maxTracks, (int) tracks.size());
+    std::vector<TrackState> tracks;
+    nextTrackId = 1;
+    for (const auto& loaded : song.tracks)
+        tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
+                            loaded.smartControls, loaded.regions });
 
-    // Hide all tracks from the audio thread while we swap them out.
-    audioTracks.count = 0;
+    if (tracks.empty()) // (a song always has at least one audio track)
+        tracks.push_back ({ nextTrackId++, "Audio 1" });
 
-    for (int i = 0; i < AudioTrackList::maxTracks; ++i)
-    {
-        auto& track = audioTracks[i];
-        auto& header = audioHeaders[(size_t) i];
-
-        if (i < numTracks)
-        {
-            const auto& loaded = tracks[(size_t) i];
-            track.name = loaded.name;
-            track.volume = loaded.volume;
-            track.setRegions (loaded.regions);
-
-            header.setTrack (track.name, "Audio track  -  click to record here", audioTrackColour);
-            header.volumeSlider.setValue (loaded.volume, juce::dontSendNotification);
-            header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
-        }
-        else
-        {
-            track.setRegions ({});
-        }
-    }
-
-    audioTracks.count = numTracks;
+    setAllTracks (tracks);
 
     // A different song: the old undo history doesn't apply to it any more.
     undoStack.clear();
@@ -165,10 +250,8 @@ void TracksComponent::setSongTracks (const std::vector<SongState::Track>& tracks
 TracksComponent::Snapshot TracksComponent::takeSnapshot() const
 {
     Snapshot snapshot;
-    snapshot.numTracks = audioTracks.size();
-
-    for (int track = 0; track < snapshot.numTracks; ++track)
-        snapshot.regions[(size_t) track] = audioTracks[track].getRegions();
+    for (int track = 0; track < audioTracks.size(); ++track)
+        snapshot.tracks.push_back (getTrackState (track));
 
     snapshot.pianoRegions = pianoTrack.getRegions();
     return snapshot;
@@ -176,15 +259,23 @@ TracksComponent::Snapshot TracksComponent::takeSnapshot() const
 
 void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
 {
-    // Tracks that exist in the snapshot get their regions back...
-    for (int track = 0; track < snapshot.numTracks; ++track)
-        audioTracks[track].setRegions (snapshot.regions[(size_t) track]);
+    // Undo is for EDITS: regions, and adding or deleting tracks. Knobs, volume,
+    // mute and solo aren't undo steps, so a track that still exists keeps its
+    // current settings. Only a track that comes BACK (undoing a delete) gets the
+    // settings it had in the snapshot.
+    const auto current = takeSnapshot().tracks;
+    auto tracks = snapshot.tracks;
 
-    // ...and the track count goes back to what it was (undoing "+ Audio Track").
-    // A removed track is emptied first, so it's silent if it comes back.
-    for (int track = snapshot.numTracks; track < audioTracks.size(); ++track)
-        audioTracks[track].setRegions ({});
-    audioTracks.count = snapshot.numTracks;
+    for (auto& track : tracks)
+        for (const auto& now : current)
+            if (now.id == track.id)
+            {
+                auto regions = std::move (track.regions);
+                track = now;
+                track.regions = std::move (regions);
+            }
+
+    setAllTracks (tracks);
     pianoTrack.setRegions (snapshot.pianoRegions);
 
     selectedRegionId = 0;

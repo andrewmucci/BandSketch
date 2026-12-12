@@ -33,6 +33,7 @@ public:
 
     // Tracks
     void addAudioTrack();
+    void deleteAudioTrack (int trackIndex); // undoable (right-click a track header)
     int getRecordTrackIndex() const { return recordTrackIndex; }
     void setRecordTrack (int trackIndex); // an audio track, or TrackLayout::pianoTrack
     int getRequiredHeight() const;
@@ -49,15 +50,16 @@ public:
     void setSelectedRegionQuantize (double grid, float strength); // undoable
 
     // Songs: read out every track, or replace them all (after New or Open).
+    // (Also the Piano's regions, mute and solo.)
     std::vector<SongState::Track> getSongTracks() const;
-    void setSongTracks (const std::vector<SongState::Track>& tracks, const std::vector<MidiRegion>& pianoRegions);
+    void setSongTracks (const SongState& song);
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
     // so MainComponent can show the "unsaved changes" dot.
     std::function<void()> onSongChanged;
 
-    // Called when "+ Audio Track" sets up a track, so its effects can start fresh.
-    std::function<void (int trackIndex)> onAudioTrackAdded;
+    // Called when tracks are added, deleted or moved (so the Smart Controls can follow).
+    std::function<void()> onTracksRearranged;
 
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change
@@ -65,14 +67,28 @@ public:
     void redo();          // Ctrl+Y
 
 private:
-    // A snapshot of every track's regions: everything undo needs to put things back.
+    // A snapshot of every track: everything undo needs to put things back.
     // It's cheap: regions only point at clips (shared_ptr), so no audio is copied.
+    struct TrackState
+    {
+        int id = 0;
+        juce::String name;
+        float volume = 1.0f;
+        bool muted = false, soloed = false;
+        TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
+        std::vector<AudioRegion> regions;
+    };
+
     struct Snapshot
     {
-        int numTracks = 0;
-        std::array<std::vector<AudioRegion>, AudioTrackList::maxTracks> regions;
+        std::vector<TrackState> tracks;
         std::vector<MidiRegion> pianoRegions;
     };
+
+    TrackState getTrackState (int trackIndex) const;
+    void setTrackState (int trackIndex, const TrackState& state); // also updates the header
+    void setAllTracks (const std::vector<TrackState>& tracks);
+    juce::String makeNewTrackName() const; // "Audio 3", or whichever number is free
 
     Snapshot takeSnapshot() const;
     void restoreSnapshot (const Snapshot& snapshot);
@@ -125,6 +141,7 @@ private:
     std::array<TrackHeaderComponent, AudioTrackList::maxTracks> audioHeaders;
     juce::TextButton addTrackButton { "+ Audio Track" };
     int recordTrackIndex = 0;
+    int nextTrackId = 1;
 
     // Selecting and dragging regions
     int selectedRegionId = 0;            // 0 = none
