@@ -102,6 +102,8 @@ void RulerComponent::mouseDrag (const juce::MouseEvent& event)
     transport.cycleEnd = end;
     transport.cycleEnabled = true;
     repaint();
+    if (onCycleChanged)
+        onCycleChanged();
 }
 
 void RulerComponent::mouseUp (const juce::MouseEvent& event)
@@ -111,6 +113,8 @@ void RulerComponent::mouseUp (const juce::MouseEvent& event)
     {
         transport.cycleEnabled = ! transport.cycleEnabled;
         repaint();
+        if (onCycleChanged)
+            onCycleChanged();
     }
     draggingCycle = false;
 }

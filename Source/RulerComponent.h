@@ -16,6 +16,8 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
 
+    std::function<void()> onCycleChanged; // so the song shows "unsaved changes"
+
 private:
     void movePlayheadTo (float x);
 

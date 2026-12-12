@@ -115,6 +115,7 @@ MainComponent::MainComponent()
     };
 
     tracksBody.onSongChanged = [this] { markSongChanged(); };
+    ruler.onCycleChanged = [this] { markSongChanged(); };
 
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
@@ -930,6 +931,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (transport.cycleEnd > transport.cycleStart)
             transport.cycleEnabled = ! transport.cycleEnabled;
         ruler.repaint();
+        markSongChanged();
         return true;
     }
     if (key == juce::KeyPress::returnKey
