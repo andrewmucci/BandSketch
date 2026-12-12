@@ -16,6 +16,7 @@
 #include "AudioTrack.h"
 #include "MidiTrack.h"
 #include "TrackEffects.h"
+#include "InstrumentTrack.h"
 
 // Everything in a song, in plain form. MainComponent fills one of these in to
 // save, and reads one back after opening.
@@ -33,12 +34,19 @@ struct SongState
     double bpm = 120.0;
     int timeSigNumerator = 4;
     int timeSigDenominator = 4;
-    float pianoVolume = 0.8f;
     std::vector<Track> tracks;
-    std::vector<MidiRegion> pianoRegions;
-    juce::String pianoInstrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
-    TrackEffects::KnobValues pianoSmartControls = TrackEffects::getDefaults();
-    bool pianoMuted = false, pianoSoloed = false;
+
+    // Instrument (MIDI) tracks: Piano, drums, 808...
+    struct InstrumentTrack
+    {
+        juce::String name = "Piano";
+        float volume = 0.8f;
+        juce::String instrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
+        std::vector<MidiRegion> regions;
+        TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
+        bool muted = false, soloed = false;
+    };
+    std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;
     double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
 };

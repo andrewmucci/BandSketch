@@ -4,8 +4,8 @@
 // It sits inside a Viewport (in MainComponent), so it scrolls up and down when
 // there are more tracks than fit in the window.
 //
-// Row 0 is the Piano (MIDI) track. Rows 1, 2, 3... are audio tracks 0, 1, 2...
-// (In code, the Piano track's number is TrackLayout::pianoTrack.)
+// The instrument (MIDI) tracks come first, then the audio tracks.
+// (See TrackLayout in TimelineView.h for how tracks are numbered.)
 
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -17,6 +17,7 @@
 #include "TrackHeaderComponent.h"
 #include "SongFile.h"
 #include "AudioImport.h"
+#include "InstrumentTrack.h"
 
 class TracksComponent : public juce::Component,
                         public juce::FileDragAndDropTarget // audio files can be dropped onto the tracks
@@ -24,7 +25,7 @@ class TracksComponent : public juce::Component,
 public:
     TracksComponent (Transport& transportToUse, const TimelineView& viewToUse,
                      AudioTrackList& audioTracksToUse, AudioRecorder& recorderToUse,
-                     MidiTrack& pianoTrackToUse, MidiRecorder& midiRecorderToUse);
+                     InstrumentTrackList& instrumentTracksToUse, MidiRecorder& midiRecorderToUse);
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -52,10 +53,13 @@ public:
     // Tracks
     void addAudioTrack();
     void deleteAudioTrack (int trackIndex); // undoable (right-click a track header)
+    void addInstrumentTrack();
+    void deleteInstrumentTrack (int index); // undoable (right-click a track header)
+    int getLiveInstrumentIndex() const { return liveInstrumentIndex; } // the track your keyboard plays
     int getRecordTrackIndex() const { return recordTrackIndex; }
     void setRecordTrack (int trackIndex); // an audio track, or TrackLayout::pianoTrack
     int getRequiredHeight() const;
-    TrackHeaderComponent& getPianoHeader()                 { return pianoHeader; }
+    TrackHeaderComponent& getInstrumentHeader (int index)  { return instrumentHeaders[(size_t) index]; }
     TrackHeaderComponent& getAudioHeader (int trackIndex)  { return audioHeaders[(size_t) trackIndex]; }
 
     // Editing (called by MainComponent's keyboard shortcuts)
@@ -73,7 +77,15 @@ public:
     // Songs: read out every track, or replace them all (after New or Open).
     // (Also the Piano's regions, mute and solo.)
     std::vector<SongState::Track> getSongTracks() const;
+    std::vector<SongState::InstrumentTrack> getSongInstrumentTracks() const;
     void setSongTracks (const SongState& song);
+
+    // Instruments: each instrument track's header has a menu of every .sfz file
+    // in Documents\BandSketch\Instruments.
+    void refreshInstrumentMenus();
+    void chooseInstrument (int index, const juce::File& sfzFile, bool chosenByYou); // empty file = Simple Keys
+    void updateInstrumentHeaders(); // shows "(loading...)" while samples load: call it regularly
+    std::function<void (const juce::File& sfzFile)> onInstrumentChosen; // you picked one from a menu
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
     // so MainComponent can show the "unsaved changes" dot.
@@ -100,11 +112,28 @@ private:
         std::vector<AudioRegion> regions;
     };
 
+    struct InstrumentState
+    {
+        int id = 0;
+        juce::String name;
+        float volume = 0.8f;
+        bool muted = false, soloed = false;
+        TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
+        juce::File instrument; // empty = Simple Keys
+        std::vector<MidiRegion> regions;
+    };
+
     struct Snapshot
     {
         std::vector<TrackState> tracks;
-        std::vector<MidiRegion> pianoRegions;
+        std::vector<InstrumentState> instruments;
     };
+
+    InstrumentState getInstrumentState (int index) const;
+    void setInstrumentState (int index, const InstrumentState& state); // also updates the header
+    void setAllInstrumentTracks (const std::vector<InstrumentState>& tracks);
+    juce::String makeNewInstrumentName() const;
+    MidiTrack& midiOf (int index) { return instrumentTracks[index].midi; }
 
     TrackState getTrackState (int trackIndex) const;
     void setTrackState (int trackIndex, const TrackState& state); // also updates the header
@@ -131,13 +160,23 @@ private:
     };
 
     juce::Rectangle<int> getLaneArea (int row) const;
+    int getRowOf (int track) const; // which row a track is on (instrument tracks first)
+    int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
+    int getInstrumentTrackAt (int y) const; // its index, or -1 if not over an instrument lane
     float beatToX (double beat) const { return (float) TrackLayout::laneLeft + view.beatToX (beat); }
     int getAudioTrackAt (int y) const; // -1 if not over an audio lane
 
     juce::Rectangle<float> getRegionBounds (int track, const AudioRegion& region) const;
-    juce::Rectangle<float> getMidiRegionBounds (const MidiRegion& region) const;
+    struct MidiRegionHit
+    {
+        int index; // which instrument track
+        MidiRegion region;
+    };
+
+    juce::Rectangle<float> getMidiRegionBounds (int index, const MidiRegion& region) const;
     std::optional<RegionHit> findRegionAt (juce::Point<int> position) const;
-    std::optional<MidiRegion> findMidiRegionAt (juce::Point<int> position) const;
+    std::optional<MidiRegionHit> findMidiRegionAt (juce::Point<int> position) const;
+    std::optional<MidiRegionHit> findSelectedMidiRegion() const;
     DragMode getDragModeAt (juce::Rectangle<float> regionBox, juce::Point<int> position) const;
 
     void dragAudioRegion (const juce::MouseEvent& event);
@@ -146,7 +185,7 @@ private:
 
     void drawAudioRegion (juce::Graphics& g, int track, const AudioRegion& region);
     void drawRecordingRegion (juce::Graphics& g);
-    void drawMidiRegion (juce::Graphics& g, const MidiRegion& region);
+    void drawMidiRegion (juce::Graphics& g, int index, const MidiRegion& region);
     void drawMidiRecording (juce::Graphics& g);
     void drawNotes (juce::Graphics& g, juce::Rectangle<float> box, const MidiRegion& region, juce::Colour colour);
     void updateLayout();
@@ -155,12 +194,17 @@ private:
     const TimelineView& view;
     AudioTrackList& audioTracks;
     AudioRecorder& recorder;
-    MidiTrack& pianoTrack;
+    InstrumentTrackList& instrumentTracks;
     MidiRecorder& midiRecorder;
 
-    TrackHeaderComponent pianoHeader;
+    std::array<TrackHeaderComponent, InstrumentTrackList::maxTracks> instrumentHeaders;
     std::array<TrackHeaderComponent, AudioTrackList::maxTracks> audioHeaders;
     juce::TextButton addTrackButton { "+ Audio Track" };
+    juce::TextButton addInstrumentButton { "+ Instrument Track" };
+    int liveInstrumentIndex = 0; // the instrument track your keyboard plays (the last one you selected)
+
+    juce::Array<juce::File> instrumentFiles; // the .sfz files listed in the menus
+    std::array<SfzInstrument::State, InstrumentTrackList::maxTracks> shownInstrumentStates {};
     int recordTrackIndex = 0;
     int nextTrackId = 1;
 
@@ -177,7 +221,7 @@ private:
     // Selecting and dragging regions
     int selectedRegionId = 0;            // 0 = none
     bool isDraggingRegion = false;
-    int draggingTrack = 0;               // an audio track, or TrackLayout::pianoTrack
+    int draggingTrack = 0;               // an audio track, or an instrument track (negative, see TrackLayout)
     int draggingRegionId = 0;
     DragMode dragMode = DragMode::none;
     AudioRegion regionBeforeDrag;        // the region as it was when the drag began

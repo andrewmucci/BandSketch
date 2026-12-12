@@ -1,13 +1,5 @@
 #include "MainComponent.h"
 
-namespace
-{
-    // Instrument menu item IDs
-    constexpr int simpleKeysItemId = 1;
-    constexpr int firstInstrumentItemId = 2;   // the .sfz files: 2, 3, 4...
-    constexpr int openFolderItemId = 10000;
-}
-
 MainComponent::MainComponent()
 {
     addAndMakeVisible (settingsButton);
@@ -104,16 +96,6 @@ MainComponent::MainComponent()
     tracksViewport.setScrollBarsShown (true, false);         // vertical scrolling only
     tracksViewport.setWantsKeyboardFocus (false);            // keep keyboard shortcuts going to MainComponent
 
-    auto& pianoVolume = tracksBody.getPianoHeader().volumeSlider;
-    pianoVolume.setValue (0.8, juce::dontSendNotification);
-    pianoVolume.setDoubleClickReturnValue (true, 0.8);
-    pianoVolume.onValueChange = [this, &pianoVolume]
-    {
-        pianoSynth.setVolume ((float) pianoVolume.getValue());
-        sfzPiano.volume = (float) pianoVolume.getValue();
-        markSongChanged();
-    };
-
     tracksBody.onSongChanged = [this] { markSongChanged(); };
     ruler.onCycleChanged = [this] { markSongChanged(); };
 
@@ -168,29 +150,17 @@ MainComponent::MainComponent()
 
     // Reopen the song you had open last time (if it's still there).
     const juce::File lastSong (appSettings->getValue ("lastSongFile"));
-    refreshInstrumentMenu();
-    auto& instrumentMenu = tracksBody.getPianoHeader().instrumentMenu;
-    tracksBody.getPianoHeader().setShowsInstrumentMenu (true);
-    instrumentMenu.onChange = [this, &instrumentMenu]
+    // The instrument you pick from a track's menu becomes the Piano for new songs.
+    tracksBody.onInstrumentChosen = [this] (const juce::File& sfzFile)
     {
-        const int id = instrumentMenu.getSelectedId();
-
-        if (id == openFolderItemId)
-        {
-            // Open the Instruments folder in File Explorer, so you can add more.
-            SongFile::getInstrumentsFolder().createDirectory();
-            SongFile::getInstrumentsFolder().startAsProcess();
-            refreshInstrumentMenu(); // (puts the menu back on the current instrument)
-            return;
-        }
-
-        choosePianoInstrument (id == simpleKeysItemId ? juce::File() : instrumentFiles[id - firstInstrumentItemId], true);
+        appSettings->setValue ("defaultPianoInstrument", SongFile::instrumentToText (sfzFile));
+        appSettings->saveIfNeeded();
     };
 
     if (appSettings->getValue ("lastSongFile").isNotEmpty() && lastSong.existsAsFile())
         loadSongFrom (lastSong);
     else
-        choosePianoInstrument (SongFile::instrumentFromText (appSettings->getValue ("defaultPianoInstrument")), false);
+        tracksBody.chooseInstrument (0, SongFile::instrumentFromText (appSettings->getValue ("defaultPianoInstrument")), false);
 
     startTimerHz (30);
 }
@@ -213,17 +183,21 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     metronome.prepare (sampleRate);
 
     midiCollector.reset (sampleRate);
-    pianoSynth.setCurrentPlaybackSampleRate (sampleRate);
     liveMidiBlock.ensureSize (2048); // reserve space up front
+    trackMidi.ensureSize (4096);
     juce::ignoreUnused (samplesPerBlockExpected);
 
     recorder.prepare (sampleRate); // reserves memory for up to 5 minutes of recording
-    sfzPiano.prepare (sampleRate, samplesPerBlockExpected);
 
     // A stereo scratch buffer each track is made in, then the track effects.
     const int maxBlock = juce::jmax (samplesPerBlockExpected * 2, 4096);
     trackBuffer.setSize (2, maxBlock);
-    pianoEffects.prepare (sampleRate, maxBlock);
+    for (auto& track : instrumentTracks.tracks)
+    {
+        track.simpleKeys.setCurrentPlaybackSampleRate (sampleRate);
+        track.sfz.prepare (sampleRate, samplesPerBlockExpected);
+        track.effects.prepare (sampleRate, maxBlock);
+    }
     for (auto& track : audioTracks.tracks)
         track.effects.prepare (sampleRate, maxBlock);
 }
@@ -274,7 +248,7 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     const bool playing = transport.isPlaying;
     const bool recording = transport.isRecording;
     const int recordTrack = recordingTrackIndex;
-    const bool recordingPiano = recording && recordTrack == TrackLayout::pianoTrack;
+    const bool recordingPiano = recording && TrackLayout::isInstrumentTrack (recordTrack); // (any instrument track)
     const bool recordingAudio = recording && ! recordingPiano;
 
     // How many samples make one beat, e.g. 120 BPM at 48000 Hz = 24000 samples per beat.
@@ -282,7 +256,7 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     const double beatsPerSample = 1.0 / samplesPerBeat;
 
     // --- Start, stop, or jump ---
-    bool releasePianoNotes = false; // the Piano track must let go of any keys it's holding
+    bool releasePianoNotes = false; // the instrument tracks must let go of any keys they're holding
 
     if (playing && ! wasPlaying)
     {
@@ -370,15 +344,12 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
         midiRecorder.setCurrentBeat (songPositionInBeats + numSamples / samplesPerBeat);
     }
 
-    if (releasePianoNotes)
-        pianoTrack.releaseAllNotes (liveMidiBlock);
+    // Your keyboard plays the selected instrument track (or, while recording, the one being recorded).
+    const int liveInstrument = recordingPiano ? TrackLayout::instrumentIndex (recordTrack) : liveInstrumentIndex.load();
 
-    if (playing)
-        pianoTrack.addPlayback (liveMidiBlock, numSamples, songPositionInBeats, samplesPerBeat,
-                                recordingPiano ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
-
-    mixTracks (buffer, startSample, numSamples, liveMidiBlock, songPositionInBeats, samplesPerBeat, playing,
-               recordingAudio ? recordTrack : noTrack, transport.recordStartPosition.load());
+    mixTracks (buffer, startSample, numSamples, liveMidiBlock, liveInstrument, releasePianoNotes,
+               songPositionInBeats, samplesPerBeat, playing,
+               recording ? recordTrack : noTrack, transport.recordStartPosition.load());
 
     if (! playing)
     {
@@ -404,11 +375,14 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
 // Used by the audio thread, and by Export (which renders the song much faster
 // than real time while the live audio waits).
 //
+// liveMidi goes to instrument track `liveInstrument` only (-1 = none).
+// releaseNotes: let go of every note the tracks are playing (stop, or a jump).
 // silentFromTrack / silentFromBeat: while recording, the track being recorded on
 // plays only up to where the new take starts.
 
 void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
-                               juce::MidiBuffer& pianoMidi, double songPosition, double samplesPerBeat,
+                               const juce::MidiBuffer& liveMidi, int liveInstrument, bool releaseNotes,
+                               double songPosition, double samplesPerBeat,
                                bool playing, int silentFromTrack, double silentFromBeat)
 {
     // Each track is made in its own scratch buffer, sent through that track's
@@ -424,33 +398,86 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
 
     // Mute and Solo: if ANY track is soloed, only soloed tracks are heard.
     // A muted track still runs (so it's ready the moment you unmute); we just don't add it to the mix.
-    bool anySolo = pianoTrack.soloed.load();
+    bool anySolo = false;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        anySolo = anySolo || instrumentTracks[index].midi.soloed.load();
     for (int track = 0; track < audioTracks.size(); ++track)
         anySolo = anySolo || audioTracks[track].soloed.load();
 
     const auto isHeard = [anySolo] (bool muted, bool soloed) { return ! muted && (soloed || ! anySolo); };
 
-    // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
-    trackBuffer.clear (0, numSamples);
-    const bool usingSfz = sfzPiano.render (trackBuffer, 0, numSamples, pianoMidi);
-    if (! usingSfz)
-        pianoSynth.renderNextBlock (trackBuffer, pianoMidi, 0, numSamples);
+    // Instrument tracks.
+    const bool liveSwitched = liveInstrument != lastLiveInstrument;
 
-    if (usingSfz != wasUsingSfz)
+    for (int index = 0; index < instrumentTracks.size(); ++index)
     {
-        pianoSynth.allNotesOff (0, false); // switched instruments: silence any notes left on Simple Keys
-        wasUsingSfz = usingSfz;
+        auto& track = instrumentTracks[index];
+
+        // This track's notes for this block: your keyboard (if it's the live track),
+        // plus its regions on the timeline.
+        trackMidi.clear();
+        if (index == liveInstrument)
+            trackMidi.addEvents (liveMidi, 0, numSamples, 0);
+
+        if (liveSwitched && index == lastLiveInstrument)
+        {
+            // You switched tracks: let go of the keys you were holding on this one.
+            for (int key = 0; key < 128; ++key)
+                if (liveKeysDown[(size_t) key])
+                    trackMidi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+            if (livePedalDown)
+                trackMidi.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
+        }
+
+        if (releaseNotes)
+            track.midi.releaseAllNotes (trackMidi);
+
+        if (playing)
+            track.midi.addPlayback (trackMidi, numSamples, songPosition, samplesPerBeat,
+                                    silentFromTrack == TrackLayout::instrumentTrack (index) ? silentFromBeat
+                                                                                             : std::numeric_limits<double>::max());
+
+        // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
+        trackBuffer.clear (0, numSamples);
+        const bool usingSfz = track.sfz.render (trackBuffer, 0, numSamples, trackMidi);
+        if (! usingSfz)
+            track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
+
+        if (usingSfz != track.wasUsingSfz)
+        {
+            track.simpleKeys.allNotesOff (0, false); // switched instruments: silence any notes left on Simple Keys
+            track.wasUsingSfz = usingSfz;
+        }
+
+        trackBuffer.applyGain (0, numSamples, track.volume.load());
+        track.effects.process (trackBuffer, numSamples, samplesPerBeat);
+
+        if (isHeard (track.midi.muted, track.midi.soloed))
+        {
+            mixTrackIntoOutput();
+            track.outputLevel = trackBuffer.getMagnitude (0, numSamples);
+        }
+        else
+        {
+            track.outputLevel = 0.0f;
+        }
     }
 
-    pianoEffects.process (trackBuffer, numSamples, samplesPerBeat);
-    if (isHeard (pianoTrack.muted, pianoTrack.soloed))
+    // Remember which keys you're holding on the live track.
+    if (liveSwitched)
     {
-        mixTrackIntoOutput();
-        pianoOutputLevel = trackBuffer.getMagnitude (0, numSamples);
+        liveKeysDown.fill (false);
+        livePedalDown = false;
+        lastLiveInstrument = liveInstrument;
     }
-    else
+
+    for (const auto metadata : liveMidi)
     {
-        pianoOutputLevel = 0.0f;
+        const auto message = metadata.getMessage();
+        if (message.isNoteOnOrOff())
+            liveKeysDown[(size_t) message.getNoteNumber()] = message.isNoteOn();
+        else if (message.isSustainPedalOn() || message.isSustainPedalOff())
+            livePedalDown = message.isSustainPedalOn();
     }
 
     // Every audio track's regions.
@@ -620,16 +647,20 @@ void MainComponent::addFinishedMidiTakeToTimeline()
     if (notes.empty())
         return; // you didn't play anything
 
-    // Put the notes on the Piano track as a region, from where the recording
-    // started to where you stopped. Older regions underneath get trimmed.
+    // Put the notes on the instrument track you recorded on, as a region from where
+    // the recording started to where you stopped. Older regions underneath get trimmed.
     MidiRegion region;
     region.name = "Take " + juce::String (++takeNumber);
     region.notes = std::make_shared<const MidiNotes> (std::move (notes));
     region.startBeat = midiRecorder.getStartBeat();
     region.length = juce::jmax (0.25, midiRecorder.getEndBeat() - midiRecorder.getStartBeat());
 
+    const int index = TrackLayout::instrumentIndex (recordingTrackIndex);
+    if (index < 0 || index >= instrumentTracks.size())
+        return;
+
     tracksBody.saveUndoState();
-    pianoTrack.addRegionOnTop (region);
+    instrumentTracks[index].midi.addRegionOnTop (region);
 }
 
 //==============================================================================
@@ -723,8 +754,10 @@ void MainComponent::newSong()
             togglePlay();
 
         currentSongFile = juce::File();
-        SongState song { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } };
-        song.pianoInstrument = appSettings->getValue ("defaultPianoInstrument"); // the instrument you last picked
+        SongState song;
+        song.tracks.push_back ({ "Audio 1", 1.0f, {} });
+        song.instrumentTracks.emplace_back(); // a Piano...
+        song.instrumentTracks[0].instrument = appSettings->getValue ("defaultPianoInstrument"); // ...with the instrument you last picked
         applySong (song);
         rememberLastSong(); // (an empty path: next time, start with a new song too)
     });
@@ -739,12 +772,8 @@ void MainComponent::applySong (const SongState& song)
     // Tempo and time signature: setting the controls WITH notification also updates the transport.
     bpmSlider.setValue (song.bpm, juce::sendNotificationSync);
     timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
-    tracksBody.getPianoHeader().volumeSlider.setValue (song.pianoVolume, juce::sendNotificationSync);
 
-    tracksBody.setSongTracks (song); // audio tracks (with their knobs), Piano regions, mute and solo
-    choosePianoInstrument (SongFile::instrumentFromText (song.pianoInstrument), false);
-
-    pianoEffects.setAllKnobs (song.pianoSmartControls);
+    tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
     transport.cycleEnabled = song.cycleEnabled;
     transport.cycleStart = song.cycleStart;
     transport.cycleEnd = song.cycleEnd;
@@ -763,8 +792,9 @@ void MainComponent::applySong (const SongState& song)
         for (const auto& region : track.regions)
             checkTakeNumber (region.name);
 
-    for (const auto& region : song.pianoRegions)
-        checkTakeNumber (region.name);
+    for (const auto& track : song.instrumentTracks)
+        for (const auto& region : track.regions)
+            checkTakeNumber (region.name);
 
     transport.startPosition = 0.0;
     transport.currentPosition = 0.0;
@@ -874,16 +904,11 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.bpm = transport.bpm;
     song.timeSigNumerator = transport.timeSigNumerator;
     song.timeSigDenominator = transport.timeSigDenominator;
-    song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
-    song.pianoSmartControls = pianoEffects.getAllKnobs();
-    song.pianoMuted = pianoTrack.muted;
+    song.instrumentTracks = tracksBody.getSongInstrumentTracks();
     song.cycleEnabled = transport.cycleEnabled;
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
-    song.pianoSoloed = pianoTrack.soloed;
-    song.pianoRegions = pianoTrack.getRegions();
-    song.pianoInstrument = SongFile::instrumentToText (sfzPiano.getFile());
 
     SongFile::CleanupReport cleanup;
     const auto result = SongFile::save (song, songFile, cleanup);
@@ -973,8 +998,10 @@ void MainComponent::timerCallback()
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
     addFinishedMidiTakeToTimeline();
-    sfzPiano.collectGarbage();
-    updatePianoHeader();
+    for (auto& track : instrumentTracks.tracks)
+        track.sfz.collectGarbage();
+    tracksBody.updateInstrumentHeaders();
+    liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
     updateQuantizeControls();
     updateSmartControls();
 
@@ -995,8 +1022,11 @@ void MainComponent::timerCallback()
     // track's meter also shows the mic, so you can check it before recording.
     const auto smooth = [] (float& shown, float latest) { shown = juce::jmax (latest, shown * 0.85f); };
 
-    smooth (shownPianoLevel, pianoOutputLevel.load());
-    tracksBody.getPianoHeader().setMeterLevel (shownPianoLevel);
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        smooth (shownInstrumentLevels[(size_t) index], instrumentTracks[index].outputLevel.load());
+        tracksBody.getInstrumentHeader (index).setMeterLevel (shownInstrumentLevels[(size_t) index]);
+    }
 
     for (int track = 0; track < audioTracks.size(); ++track)
     {
@@ -1019,66 +1049,6 @@ void MainComponent::timerCallback()
         midiLabel.setText ("Note: " + noteName + "   velocity " + juce::String (lastVelocity.load()),
                            juce::dontSendNotification);
     }
-}
-
-//==============================================================================
-// Piano instrument
-
-void MainComponent::refreshInstrumentMenu()
-{
-    // List every .sfz file in Documents\BandSketch\Instruments (and its folders).
-    auto& menu = tracksBody.getPianoHeader().instrumentMenu;
-    menu.clear (juce::dontSendNotification);
-
-    instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
-    instrumentFiles.sort();
-
-    menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
-    menu.addSeparator();
-    for (int i = 0; i < instrumentFiles.size(); ++i)
-        menu.addItem (instrumentFiles[i].getFileNameWithoutExtension(), firstInstrumentItemId + i);
-    menu.addSeparator();
-    menu.addItem ("Open Instruments folder...", openFolderItemId);
-
-    // Show what's playing now.
-    const int index = instrumentFiles.indexOf (sfzPiano.getFile());
-    menu.setSelectedId (index >= 0 ? firstInstrumentItemId + index : simpleKeysItemId, juce::dontSendNotification);
-}
-
-void MainComponent::choosePianoInstrument (const juce::File& sfzFile, bool chosenByYou)
-{
-    if (sfzFile == sfzPiano.getFile() && sfzPiano.getState() != SfzInstrument::State::failed)
-        return; // already playing (or loading) it
-
-    if (sfzFile.existsAsFile())
-        sfzPiano.load (sfzFile);   // loads in the background; Simple Keys plays until it's ready
-    else
-        sfzPiano.unload();         // Simple Keys (or the file has gone missing)
-
-    if (chosenByYou)
-    {
-        // Remember it as the instrument for new songs, and mark the song as changed.
-        appSettings->setValue ("defaultPianoInstrument", SongFile::instrumentToText (sfzFile));
-        appSettings->saveIfNeeded();
-        markSongChanged();
-    }
-
-    refreshInstrumentMenu();
-    updatePianoHeader();
-}
-
-void MainComponent::updatePianoHeader()
-{
-    // Show "loading..." while the samples load (it can take a few seconds).
-    const auto state = sfzPiano.getState();
-    if (state == shownInstrumentState)
-        return;
-
-    shownInstrumentState = state;
-    const juce::String name = state == SfzInstrument::State::loading ? "Piano  (loading...)"
-                            : state == SfzInstrument::State::failed  ? "Piano  (couldn't load)"
-                                                                     : "Piano";
-    tracksBody.getPianoHeader().setTrack (name, {}, juce::Colour (0xff5c9ded));
 }
 
 //==============================================================================
@@ -1194,8 +1164,9 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     for (int track = 0; track < audioTracks.size(); ++track)
         for (const auto& region : audioTracks[track].getRegions())
             endBeat = juce::jmax (endBeat, region.getEndBeat (samplesPerBeat));
-    for (const auto& region : pianoTrack.getRegions())
-        endBeat = juce::jmax (endBeat, region.getEndBeat());
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : instrumentTracks[index].midi.getRegions())
+            endBeat = juce::jmax (endBeat, region.getEndBeat());
 
     if (endBeat <= 0.0)
     {
@@ -1223,10 +1194,13 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     // Start clean: no leftover notes, echoes or reverb from what you played live.
     const auto clearEverything = [this]
     {
-        juce::MidiBuffer releaseKeys;
-        pianoTrack.releaseAllNotes (releaseKeys);
-        pianoSynth.allNotesOff (0, false);
-        pianoEffects.reset();
+        for (int index = 0; index < instrumentTracks.size(); ++index)
+        {
+            juce::MidiBuffer releaseKeys;
+            instrumentTracks[index].midi.releaseAllNotes (releaseKeys);
+            instrumentTracks[index].simpleKeys.allNotesOff (0, false);
+            instrumentTracks[index].effects.reset();
+        }
         for (int track = 0; track < audioTracks.size(); ++track)
             audioTracks[track].effects.reset();
     };
@@ -1236,7 +1210,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     // just as fast as the computer can go (no click, no microphone).
     constexpr int blockSize = 1024;
     juce::AudioBuffer<float> block (2, blockSize);
-    juce::MidiBuffer pianoMidi;
+    const juce::MidiBuffer noLiveMidi; // (your keyboard isn't part of the export)
     double songPosition = 0.0;
 
     for (juce::int64 done = 0; done < totalSamples; done += blockSize)
@@ -1249,10 +1223,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
 
         const int numSamples = (int) juce::jmin ((juce::int64) blockSize, totalSamples - done);
         block.clear();
-        pianoMidi.clear();
-
-        pianoTrack.addPlayback (pianoMidi, numSamples, songPosition, samplesPerBeat);
-        mixTracks (block, 0, numSamples, pianoMidi, songPosition, samplesPerBeat, true, noTrack, 0.0);
+        mixTracks (block, 0, numSamples, noLiveMidi, -1, done == 0, songPosition, samplesPerBeat, true, noTrack, 0.0);
 
         result.peak = juce::jmax (result.peak, block.getMagnitude (0, numSamples));
         writer->writeFromAudioSampleBuffer (block, 0, numSamples);
@@ -1344,8 +1315,8 @@ void MainComponent::updateSmartControls()
 
     shownSmartControlsTrack = track;
 
-    if (track == TrackLayout::pianoTrack)
-        smartControls.showTrack ("Piano", juce::Colour (0xff5c9ded), &pianoEffects);
+    if (const int index = TrackLayout::instrumentIndex (track); TrackLayout::isInstrumentTrack (track) && index < instrumentTracks.size())
+        smartControls.showTrack (instrumentTracks[index].name, juce::Colour (0xff5c9ded), &instrumentTracks[index].effects);
     else if (track >= 0 && track < audioTracks.size())
         smartControls.showTrack (audioTracks[track].name, juce::Colour (0xffe0a030), &audioTracks[track].effects);
     else
@@ -1420,8 +1391,9 @@ void MainComponent::updateZoom()
         for (const auto& region : audioTracks[track].getRegions())
             songEnd = juce::jmax (songEnd, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
 
-    for (const auto& region : pianoTrack.getRegions())
-        songEnd = juce::jmax (songEnd, region.getEndBeat());
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : instrumentTracks[index].midi.getRegions())
+            songEnd = juce::jmax (songEnd, region.getEndBeat());
 
     if (recorder.isRecording())
         songEnd = juce::jmax (songEnd, transport.recordStartPosition.load() + recorder.getLengthInSamples() / samplesPerBeat);

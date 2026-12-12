@@ -12,8 +12,14 @@ namespace TrackLayout
 
     constexpr int getRowTop (int row) { return row * (trackHeight + trackGap); }
 
-    // Tracks are numbered 0, 1, 2... for the audio tracks. This number means "the Piano track".
-    constexpr int pianoTrack = -1;
+    // How tracks are numbered in the code:
+    //   audio tracks:      0, 1, 2...
+    //   instrument tracks: -1, -2, -3...  (instrument track k is -(k + 1))
+    // So "track < 0" means an instrument track.
+    constexpr bool isInstrumentTrack (int track) { return track < 0; }
+    constexpr int instrumentIndex (int track)    { return -track - 1; } // -1 -> 0, -2 -> 1...
+    constexpr int instrumentTrack (int index)    { return -index - 1; } // 0 -> -1, 1 -> -2...
+    constexpr int pianoTrack = -1;                                      // instrument track 0
 }
 
 // The zoom level: how many pixels wide one beat is. x = 0 is the start of bar 1.

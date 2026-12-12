@@ -72,13 +72,6 @@ private:
     void addFinishedTakeToTimeline();
     void addFinishedMidiTakeToTimeline();
 
-    // Piano instrument
-    void refreshInstrumentMenu();
-    void choosePianoInstrument (const juce::File& sfzFile, bool chosenByYou); // empty file = Simple Keys
-    void updatePianoHeader();
-    juce::Array<juce::File> instrumentFiles;  // the .sfz files listed in the menu
-    SfzInstrument::State shownInstrumentState = SfzInstrument::State::none;
-
     // Songs
     void newSong();
     void openSong();
@@ -110,23 +103,27 @@ private:
     double currentSampleRate = 48000.0;
     double songPositionInBeats = 0.0;
     bool wasPlaying = false;
-    bool wasUsingSfz = false;
 
     Metronome metronome;
 
-    // --- The Piano (MIDI) track ---
+    // --- Instrument (MIDI) tracks ---
     // The collector is a safe "mailbox" between threads: the MIDI thread drops
     // messages in, and the audio thread picks them up once per block, each one
     // stamped with the exact sample where it should sound.
     juce::MidiMessageCollector midiCollector;
-    juce::MidiBuffer liveMidiBlock; // reused every block (no memory allocation on the audio thread)
-    SimpleKeysSynth pianoSynth;
-    MidiTrack pianoTrack;       // the Piano track's recorded regions
-    MidiRecorder midiRecorder;  // catches your keys while recording on the Piano track
-    SfzInstrument sfzPiano;     // a sampled instrument (when one is chosen; otherwise Simple Keys plays)
+    juce::MidiBuffer liveMidiBlock; // your keyboard, this block (reused: no memory allocation on the audio thread)
+    juce::MidiBuffer trackMidi;     // one instrument track's notes, this block (reused the same way)
+    InstrumentTrackList instrumentTracks;
+    MidiRecorder midiRecorder;      // catches your keys while recording on an instrument track
+    std::atomic<int> liveInstrumentIndex { 0 }; // the track your keyboard plays (set by the UI)
 
-    // --- Effects (the Smart Controls), one set per track ---
-    TrackEffects pianoEffects;
+    // The keys you're holding down on the live track (audio thread only). If you
+    // switch tracks while holding a key, the old track gets a "key up" for it.
+    int lastLiveInstrument = -1;
+    std::array<bool, 128> liveKeysDown {};
+    bool livePedalDown = false;
+
+    // --- Effects (the Smart Controls) ---
     juce::AudioBuffer<float> trackBuffer; // scratch space each track is made in (audio thread)
     SmartControlsPanel smartControls;     // the knobs for the selected track
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
@@ -141,25 +138,25 @@ private:
     ExportResult renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job);
     juce::SpinLock engineLock; // Export holds it; the audio thread plays silence meanwhile
     void mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
-                    juce::MidiBuffer& pianoMidi, double songPosition, double samplesPerBeat,
+                    const juce::MidiBuffer& liveMidi, int liveInstrument, bool releaseNotes,
+                    double songPosition, double samplesPerBeat,
                     bool playing, int silentFromTrack, double silentFromBeat);
     std::atomic<int> midiRecordLatencySamples { 0 };
 
     // --- Audio tracks and recording ---
     AudioTrackList audioTracks;
     AudioRecorder recorder;
-    std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (TrackLayout::pianoTrack = Piano)
+    std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (see TrackLayout)
     std::atomic<int> recordLatencySamples { 0 };
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
-    std::atomic<float> pianoOutputLevel { 0.0f }; // what the Piano track is playing (for its meter)
-    float shownPianoLevel = 0.0f;
+    std::array<float, InstrumentTrackList::maxTracks> shownInstrumentLevels {};
     std::array<float, AudioTrackList::maxTracks> shownTrackLevels {};
     int takeNumber = 0;                          // "Take 1", "Take 2"...
 
     // --- UI ---
     TimelineView timelineView; // the zoom level, shared by the ruler and the tracks
     RulerComponent ruler { transport, timelineView };
-    TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, pianoTrack, midiRecorder };
+    TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, instrumentTracks, midiRecorder };
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
 
     juce::TextButton playButton { "Play" };

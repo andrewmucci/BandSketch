@@ -3,17 +3,19 @@
 
 // The file looks like this (you can open it in Notepad):
 //
-// <BandSketchSong version="1" bpm="120" timeSigNumerator="4" timeSigDenominator="4" pianoVolume="0.8">
+// <BandSketchSong version="2" bpm="120" timeSigNumerator="4" timeSigDenominator="4">
 //   <AudioTrack name="Audio 1" volume="1">
 //     <Region name="Take 1" file="Audio/Take 1.wav" startBeat="4" clipOffset="0" length="96000"/>
 //   </AudioTrack>
-//   <PianoTrack>
+//   <InstrumentTrack name="Piano" volume="0.8" instrument="LivingRoom Upright/Piano.sfz">
 //     <Notes id="1">                                   <- a recording's notes (shared by its split pieces)
 //       <Note key="60" velocity="90" start="0" length="0.5"/>    <- key 128 = the sustain pedal
 //     </Notes>
 //     <Region name="Take 2" notes="1" startBeat="8" contentOffset="0" length="16"/>
-//   </PianoTrack>
+//   </InstrumentTrack>
 // </BandSketchSong>
+//
+// (Version 1 songs had a single <PianoTrack>, with its settings on <BandSketchSong>.)
 
 namespace
 {
@@ -35,7 +37,81 @@ namespace
         return values;
     }
 
-    constexpr int currentVersion = 1; // bump this if the format changes, so newer versions can read old songs
+    constexpr int currentVersion = 2; // 2 = several instrument tracks
+
+    // An instrument track's regions. Split pieces share one list of notes, so we
+    // write each list once with an ID number, and the regions point at it by number.
+    void writeMidiRegions (juce::XmlElement& trackXml, const std::vector<MidiRegion>& regions)
+    {
+        std::map<const MidiNotes*, int> notesIds;
+
+        for (const auto& region : regions)
+        {
+            auto [entry, isNew] = notesIds.try_emplace (region.notes.get(), (int) notesIds.size() + 1);
+
+            if (isNew)
+            {
+                auto* notesXml = trackXml.createNewChildElement ("Notes");
+                notesXml->setAttribute ("id", entry->second);
+
+                for (const auto& note : *region.notes)
+                {
+                    auto* noteXml = notesXml->createNewChildElement ("Note");
+                    noteXml->setAttribute ("key", note.noteNumber);
+                    noteXml->setAttribute ("velocity", note.velocity);
+                    noteXml->setAttribute ("start", note.startBeat);
+                    noteXml->setAttribute ("length", note.lengthInBeats);
+                }
+            }
+
+            auto* regionXml = trackXml.createNewChildElement ("Region");
+            regionXml->setAttribute ("name", region.name);
+            regionXml->setAttribute ("notes", entry->second);
+            regionXml->setAttribute ("startBeat", region.startBeat);
+            regionXml->setAttribute ("contentOffset", region.contentOffset);
+            regionXml->setAttribute ("length", region.length);
+            regionXml->setAttribute ("quantizeGrid", region.quantizeGrid);
+            regionXml->setAttribute ("quantizeStrength", region.quantizeStrength);
+        }
+    }
+
+    std::vector<MidiRegion> readMidiRegions (const juce::XmlElement& trackXml)
+    {
+        std::map<int, std::shared_ptr<const MidiNotes>> notesById;
+
+        for (auto* notesXml : trackXml.getChildWithTagNameIterator ("Notes"))
+        {
+            MidiNotes notes;
+            for (auto* noteXml : notesXml->getChildWithTagNameIterator ("Note"))
+                notes.push_back ({ juce::jlimit (0, MidiNote::sustainPedal, noteXml->getIntAttribute ("key", 60)), // 128 = sustain pedal
+                                   juce::jlimit (1, 127, noteXml->getIntAttribute ("velocity", 100)),
+                                   juce::jmax (0.0, noteXml->getDoubleAttribute ("start")),
+                                   juce::jmax (1.0 / 64.0, noteXml->getDoubleAttribute ("length", 0.25)) });
+
+            std::stable_sort (notes.begin(), notes.end(), [] (const MidiNote& a, const MidiNote& b) { return a.startBeat < b.startBeat; });
+            notesById[notesXml->getIntAttribute ("id")] = std::make_shared<const MidiNotes> (std::move (notes));
+        }
+
+        std::vector<MidiRegion> regions;
+        for (auto* regionXml : trackXml.getChildWithTagNameIterator ("Region"))
+        {
+            const auto found = notesById.find (regionXml->getIntAttribute ("notes"));
+            if (found == notesById.end())
+                continue;
+
+            MidiRegion region;
+            region.name = regionXml->getStringAttribute ("name");
+            region.notes = found->second;
+            region.startBeat = juce::jmax (0.0, regionXml->getDoubleAttribute ("startBeat"));
+            region.contentOffset = juce::jmax (0.0, regionXml->getDoubleAttribute ("contentOffset"));
+            region.length = juce::jmax (1.0 / 8.0, regionXml->getDoubleAttribute ("length", 4.0));
+            region.quantizeGrid = juce::jmax (0.0, regionXml->getDoubleAttribute ("quantizeGrid", 0.0)); // (older songs: off)
+            region.quantizeStrength = (float) juce::jlimit (0.0, 1.0, regionXml->getDoubleAttribute ("quantizeStrength", 1.0));
+            regions.push_back (region);
+        }
+
+        return regions;
+    } // bump this if the format changes, so newer versions can read old songs
 
     juce::File getAudioFolder (const juce::File& songFile)
     {
@@ -147,14 +223,9 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("bpm", song.bpm);
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
-    root.setAttribute ("pianoVolume", song.pianoVolume);
-    root.setAttribute ("pianoInstrument", song.pianoInstrument);
-    root.setAttribute ("pianoSmartControls", knobsToText (song.pianoSmartControls));
-    root.setAttribute ("pianoMuted", song.pianoMuted);
     root.setAttribute ("cycleEnabled", song.cycleEnabled);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
-    root.setAttribute ("pianoSoloed", song.pianoSoloed);
 
     for (const auto& track : song.tracks)
     {
@@ -176,38 +247,16 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         }
     }
 
-    // The Piano track. Split pieces share one list of notes, so we write each
-    // list once with an ID number, and the regions point at it by number.
-    auto* pianoXml = root.createNewChildElement ("PianoTrack");
-    std::map<const MidiNotes*, int> notesIds;
-
-    for (const auto& region : song.pianoRegions)
+    for (const auto& track : song.instrumentTracks)
     {
-        auto [entry, isNew] = notesIds.try_emplace (region.notes.get(), (int) notesIds.size() + 1);
-
-        if (isNew)
-        {
-            auto* notesXml = pianoXml->createNewChildElement ("Notes");
-            notesXml->setAttribute ("id", entry->second);
-
-            for (const auto& note : *region.notes)
-            {
-                auto* noteXml = notesXml->createNewChildElement ("Note");
-                noteXml->setAttribute ("key", note.noteNumber);
-                noteXml->setAttribute ("velocity", note.velocity);
-                noteXml->setAttribute ("start", note.startBeat);
-                noteXml->setAttribute ("length", note.lengthInBeats);
-            }
-        }
-
-        auto* regionXml = pianoXml->createNewChildElement ("Region");
-        regionXml->setAttribute ("name", region.name);
-        regionXml->setAttribute ("notes", entry->second);
-        regionXml->setAttribute ("startBeat", region.startBeat);
-        regionXml->setAttribute ("contentOffset", region.contentOffset);
-        regionXml->setAttribute ("length", region.length);
-        regionXml->setAttribute ("quantizeGrid", region.quantizeGrid);
-        regionXml->setAttribute ("quantizeStrength", region.quantizeStrength);
+        auto* trackXml = root.createNewChildElement ("InstrumentTrack");
+        trackXml->setAttribute ("name", track.name);
+        trackXml->setAttribute ("volume", track.volume);
+        trackXml->setAttribute ("instrument", track.instrument);
+        trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
+        trackXml->setAttribute ("muted", track.muted);
+        trackXml->setAttribute ("soloed", track.soloed);
+        writeMidiRegions (*trackXml, track.regions);
     }
 
     if (! root.writeTo (songFile))
@@ -240,14 +289,9 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.bpm = root->getDoubleAttribute ("bpm", 120.0);
     song.timeSigNumerator = root->getIntAttribute ("timeSigNumerator", 4);
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
-    song.pianoVolume = (float) root->getDoubleAttribute ("pianoVolume", 0.8);
-    song.pianoInstrument = root->getStringAttribute ("pianoInstrument"); // (older songs: Simple Keys)
-    song.pianoSmartControls = knobsFromText (root->getStringAttribute ("pianoSmartControls"));
-    song.pianoMuted = root->getBoolAttribute ("pianoMuted");
     song.cycleEnabled = root->getBoolAttribute ("cycleEnabled");
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
-    song.pianoSoloed = root->getBoolAttribute ("pianoSoloed");
 
     // Several regions can play the same WAV (after a split). Load each file only
     // once, so they share one clip in memory, just like before saving.
@@ -300,40 +344,37 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         song.tracks.push_back (std::move (track));
     }
 
-    if (auto* pianoXml = root->getChildByName ("PianoTrack"))
+    for (auto* trackXml : root->getChildWithTagNameIterator ("InstrumentTrack"))
     {
-        std::map<int, std::shared_ptr<const MidiNotes>> notesById;
+        if ((int) song.instrumentTracks.size() >= maxInstrumentTracks)
+            break;
 
-        for (auto* notesXml : pianoXml->getChildWithTagNameIterator ("Notes"))
-        {
-            MidiNotes notes;
-            for (auto* noteXml : notesXml->getChildWithTagNameIterator ("Note"))
-                notes.push_back ({ juce::jlimit (0, MidiNote::sustainPedal, noteXml->getIntAttribute ("key", 60)), // 128 = sustain pedal
-                                   juce::jlimit (1, 127, noteXml->getIntAttribute ("velocity", 100)),
-                                   juce::jmax (0.0, noteXml->getDoubleAttribute ("start")),
-                                   juce::jmax (1.0 / 64.0, noteXml->getDoubleAttribute ("length", 0.25)) });
-
-            std::stable_sort (notes.begin(), notes.end(), [] (const MidiNote& a, const MidiNote& b) { return a.startBeat < b.startBeat; });
-            notesById[notesXml->getIntAttribute ("id")] = std::make_shared<const MidiNotes> (std::move (notes));
-        }
-
-        for (auto* regionXml : pianoXml->getChildWithTagNameIterator ("Region"))
-        {
-            const auto found = notesById.find (regionXml->getIntAttribute ("notes"));
-            if (found == notesById.end())
-                continue;
-
-            MidiRegion region;
-            region.name = regionXml->getStringAttribute ("name");
-            region.notes = found->second;
-            region.startBeat = juce::jmax (0.0, regionXml->getDoubleAttribute ("startBeat"));
-            region.contentOffset = juce::jmax (0.0, regionXml->getDoubleAttribute ("contentOffset"));
-            region.length = juce::jmax (1.0 / 8.0, regionXml->getDoubleAttribute ("length", 4.0));
-            region.quantizeGrid = juce::jmax (0.0, regionXml->getDoubleAttribute ("quantizeGrid", 0.0)); // (older songs: off)
-            region.quantizeStrength = (float) juce::jlimit (0.0, 1.0, regionXml->getDoubleAttribute ("quantizeStrength", 1.0));
-            song.pianoRegions.push_back (region);
-        }
+        SongState::InstrumentTrack track;
+        track.name = trackXml->getStringAttribute ("name", "Instrument " + juce::String (song.instrumentTracks.size() + 1));
+        track.volume = (float) trackXml->getDoubleAttribute ("volume", 0.8);
+        track.instrument = trackXml->getStringAttribute ("instrument");
+        track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
+        track.muted = trackXml->getBoolAttribute ("muted");
+        track.soloed = trackXml->getBoolAttribute ("soloed");
+        track.regions = readMidiRegions (*trackXml);
+        song.instrumentTracks.push_back (std::move (track));
     }
+
+    // A version 1 song: its one Piano track becomes instrument track 1.
+    if (auto* pianoXml = root->getChildByName ("PianoTrack"); pianoXml != nullptr && song.instrumentTracks.empty())
+    {
+        SongState::InstrumentTrack piano;
+        piano.volume = (float) root->getDoubleAttribute ("pianoVolume", 0.8);
+        piano.instrument = root->getStringAttribute ("pianoInstrument");
+        piano.smartControls = knobsFromText (root->getStringAttribute ("pianoSmartControls"));
+        piano.muted = root->getBoolAttribute ("pianoMuted");
+        piano.soloed = root->getBoolAttribute ("pianoSoloed");
+        piano.regions = readMidiRegions (*pianoXml);
+        song.instrumentTracks.push_back (std::move (piano));
+    }
+
+    if (song.instrumentTracks.empty())
+        song.instrumentTracks.emplace_back(); // always at least one instrument track (a Piano)
 
     if (song.tracks.empty())
         song.tracks.push_back ({ "Audio 1", 1.0f, {} }); // always at least one audio track

@@ -7,19 +7,65 @@ namespace
     const juce::Colour midiTrackColour  { 0xff5c9ded }; // blue = MIDI track
     const juce::Colour audioTrackColour { 0xffe0a030 }; // amber = audio track
     const juce::Colour recordingColour  { 0xffe53935 };
+
+    // The instrument menu's item IDs.
+    constexpr int simpleKeysItemId = 1;
+    constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
+    constexpr int openFolderItemId = 10000;
 }
 
 TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView& viewToUse,
                                   AudioTrackList& audioTracksToUse, AudioRecorder& recorderToUse,
-                                  MidiTrack& pianoTrackToUse, MidiRecorder& midiRecorderToUse)
+                                  InstrumentTrackList& instrumentTracksToUse, MidiRecorder& midiRecorderToUse)
     : transport (transportToUse), view (viewToUse), audioTracks (audioTracksToUse), recorder (recorderToUse),
-      pianoTrack (pianoTrackToUse), midiRecorder (midiRecorderToUse)
+      instrumentTracks (instrumentTracksToUse), midiRecorder (midiRecorderToUse)
 {
-    addAndMakeVisible (pianoHeader);
-    pianoHeader.setTrack ("Piano", "Simple Keys  -  MIDI track", midiTrackColour);
-    pianoHeader.onClick = [this] { setRecordTrack (TrackLayout::pianoTrack); };
-    pianoHeader.muteButton.onClick = [this] { pianoTrack.muted = pianoHeader.muteButton.getToggleState(); notifySongChanged(); };
-    pianoHeader.soloButton.onClick = [this] { pianoTrack.soloed = pianoHeader.soloButton.getToggleState(); notifySongChanged(); };
+    for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
+    {
+        auto& header = instrumentHeaders[(size_t) i];
+        addChildComponent (header); // hidden until the track exists
+        header.setShowsInstrumentMenu (true);
+        header.onClick = [this, i] { setRecordTrack (TrackLayout::instrumentTrack (i)); };
+        header.volumeSlider.setDoubleClickReturnValue (true, 0.8);
+        header.volumeSlider.onValueChange = [this, i]
+        {
+            instrumentTracks[i].volume = (float) instrumentHeaders[(size_t) i].volumeSlider.getValue();
+            notifySongChanged();
+        };
+        header.muteButton.onClick = [this, i]
+        {
+            midiOf (i).muted = instrumentHeaders[(size_t) i].muteButton.getToggleState();
+            notifySongChanged();
+        };
+        header.soloButton.onClick = [this, i]
+        {
+            midiOf (i).soloed = instrumentHeaders[(size_t) i].soloButton.getToggleState();
+            notifySongChanged();
+        };
+        header.onRightClick = [this, i]
+        {
+            juce::PopupMenu menu;
+            menu.addItem ("Delete Track", instrumentTracks.size() > 1 && ! transport.isRecording,
+                          false, [this, i] { deleteInstrumentTrack (i); });
+            menu.showMenuAsync (juce::PopupMenu::Options());
+        };
+        header.instrumentMenu.onChange = [this, i]
+        {
+            const int id = instrumentHeaders[(size_t) i].instrumentMenu.getSelectedId();
+
+            if (id == openFolderItemId)
+            {
+                // Open the Instruments folder in File Explorer, so you can add more.
+                SongFile::getInstrumentsFolder().createDirectory();
+                SongFile::getInstrumentsFolder().startAsProcess();
+                refreshInstrumentMenus(); // (puts the menu back on the current instrument)
+                return;
+            }
+
+            if (id == simpleKeysItemId || (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size()))
+                chooseInstrument (i, id == simpleKeysItemId ? juce::File() : instrumentFiles[id - firstInstrumentItemId], true);
+        };
+    }
 
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
     {
@@ -59,7 +105,17 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         addAudioTrack();
     };
 
-    addAudioTrack(); // start with one audio track
+    addAndMakeVisible (addInstrumentButton);
+    addInstrumentButton.setWantsKeyboardFocus (false);
+    addInstrumentButton.onClick = [this]
+    {
+        saveUndoState();
+        addInstrumentTrack();
+    };
+
+    refreshInstrumentMenus();
+    addInstrumentTrack(); // start with a Piano...
+    addAudioTrack();      // ...and one audio track
 }
 
 //==============================================================================
@@ -98,7 +154,7 @@ void TracksComponent::deleteAudioTrack (int trackIndex)
 
     // Keep the same track selected (it may have moved up a row). If the deleted
     // track was the selected one, the track that took its place is selected.
-    if (recordTrackIndex != TrackLayout::pianoTrack)
+    if (! TrackLayout::isInstrumentTrack (recordTrackIndex))
     {
         if (recordTrackIndex > trackIndex || recordTrackIndex >= audioTracks.size())
             --recordTrackIndex;
@@ -108,6 +164,182 @@ void TracksComponent::deleteAudioTrack (int trackIndex)
     selectedRegionId = 0;
     refreshTrackHeaders();
     repaint();
+}
+
+//==============================================================================
+// Instrument tracks
+
+void TracksComponent::addInstrumentTrack()
+{
+    const int index = instrumentTracks.size();
+    if (index >= InstrumentTrackList::maxTracks)
+        return;
+
+    InstrumentState fresh; // Simple Keys, volume 0.8, knobs at normal, no regions
+    fresh.id = nextTrackId++;
+    fresh.name = makeNewInstrumentName();
+
+    setInstrumentState (index, fresh);
+    instrumentTracks.count = index + 1;
+    instrumentHeaders[(size_t) index].setVisible (true);
+
+    setRecordTrack (TrackLayout::instrumentTrack (index));
+    refreshTrackHeaders();
+
+    if (onTracksRearranged)
+        onTracksRearranged();
+}
+
+void TracksComponent::deleteInstrumentTrack (int index)
+{
+    if (transport.isRecording || instrumentTracks.size() <= 1 || index < 0 || index >= instrumentTracks.size())
+        return;
+
+    saveUndoState(); // Ctrl+Z brings it back, instrument and all
+
+    auto tracks = takeSnapshot().instruments;
+    tracks.erase (tracks.begin() + index);
+    setAllInstrumentTracks (tracks); // the tracks below move up one row
+
+    if (TrackLayout::isInstrumentTrack (recordTrackIndex))
+    {
+        int selected = TrackLayout::instrumentIndex (recordTrackIndex);
+        if (selected > index || selected >= instrumentTracks.size())
+            --selected;
+        setRecordTrack (TrackLayout::instrumentTrack (juce::jmax (0, selected)));
+    }
+
+    liveInstrumentIndex = juce::jlimit (0, instrumentTracks.size() - 1, liveInstrumentIndex);
+    selectedRegionId = 0;
+    refreshTrackHeaders();
+    repaint();
+}
+
+juce::String TracksComponent::makeNewInstrumentName() const
+{
+    // The first one is the Piano; after that "Instrument 2", "Instrument 3"...
+    for (int number = 1;; ++number)
+    {
+        const auto name = number == 1 ? juce::String ("Piano") : "Instrument " + juce::String (number);
+        bool used = false;
+        for (int i = 0; i < instrumentTracks.size(); ++i)
+            used = used || instrumentTracks[i].name == name;
+        if (! used)
+            return name;
+    }
+}
+
+TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index) const
+{
+    const auto& track = instrumentTracks[index];
+    return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
+             track.effects.getAllKnobs(), track.sfz.getFile(), track.midi.getRegions() };
+}
+
+void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
+{
+    auto& track = instrumentTracks[index];
+    track.id = state.id;
+    track.name = state.name;
+    track.volume = state.volume;
+    track.midi.muted = state.muted;
+    track.midi.soloed = state.soloed;
+    track.effects.setAllKnobs (state.knobs);
+    track.midi.setRegions (state.regions);
+
+    auto& header = instrumentHeaders[(size_t) index];
+    header.setTrack (state.name, {}, midiTrackColour);
+    header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
+    header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
+    header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
+    shownInstrumentStates[(size_t) index] = SfzInstrument::State::none; // (refresh the "loading..." text)
+
+    chooseInstrument (index, state.instrument, false);
+}
+
+void TracksComponent::setAllInstrumentTracks (const std::vector<InstrumentState>& tracks)
+{
+    // Hidden from the audio thread while they're rearranged (see setAllTracks).
+    instrumentTracks.count = 0;
+
+    const int numTracks = juce::jlimit (1, (int) InstrumentTrackList::maxTracks, (int) tracks.size());
+    for (int i = 0; i < numTracks; ++i)
+        setInstrumentState (i, i < (int) tracks.size() ? tracks[(size_t) i] : InstrumentState { nextTrackId++, "Piano" });
+
+    for (int i = numTracks; i < InstrumentTrackList::maxTracks; ++i)
+    {
+        midiOf (i).setRegions ({});         // an unused slot stays silent...
+        instrumentTracks[i].sfz.unload();   // ...and frees its samples
+    }
+
+    instrumentTracks.count = numTracks;
+
+    if (onTracksRearranged)
+        onTracksRearranged();
+}
+
+void TracksComponent::refreshInstrumentMenus()
+{
+    // List every .sfz file in Documents\BandSketch\Instruments (and its folders).
+    instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
+    instrumentFiles.sort();
+
+    for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
+    {
+        auto& menu = instrumentHeaders[(size_t) i].instrumentMenu;
+        menu.clear (juce::dontSendNotification);
+        menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
+        menu.addSeparator();
+        for (int f = 0; f < instrumentFiles.size(); ++f)
+            menu.addItem (instrumentFiles[f].getFileNameWithoutExtension(), firstInstrumentItemId + f);
+        menu.addSeparator();
+        menu.addItem ("Open Instruments folder...", openFolderItemId);
+
+        // Show what's playing now.
+        const int index = instrumentFiles.indexOf (instrumentTracks[i].sfz.getFile());
+        menu.setSelectedId (index >= 0 ? firstInstrumentItemId + index : simpleKeysItemId, juce::dontSendNotification);
+    }
+}
+
+void TracksComponent::chooseInstrument (int index, const juce::File& sfzFile, bool chosenByYou)
+{
+    auto& sfz = instrumentTracks[index].sfz;
+
+    if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)
+    {
+        if (sfzFile.existsAsFile())
+            sfz.load (sfzFile);   // loads in the background; Simple Keys plays until it's ready
+        else
+            sfz.unload();         // Simple Keys (or the file has gone missing)
+    }
+
+    if (chosenByYou)
+    {
+        notifySongChanged();
+        if (onInstrumentChosen)
+            onInstrumentChosen (sfzFile);
+    }
+
+    refreshInstrumentMenus();
+    updateInstrumentHeaders();
+}
+
+void TracksComponent::updateInstrumentHeaders()
+{
+    // Show "loading..." while the samples load (it can take a few seconds).
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+    {
+        const auto state = instrumentTracks[i].sfz.getState();
+        if (state == shownInstrumentStates[(size_t) i])
+            continue;
+
+        shownInstrumentStates[(size_t) i] = state;
+        const auto& name = instrumentTracks[i].name;
+        instrumentHeaders[(size_t) i].setTrack (state == SfzInstrument::State::loading ? name + "  (loading...)"
+                                                : state == SfzInstrument::State::failed  ? name + "  (couldn't load)"
+                                                                                         : name,
+                                                {}, midiTrackColour);
+    }
 }
 
 juce::String TracksComponent::makeNewTrackName() const
@@ -174,8 +406,11 @@ void TracksComponent::setRecordTrack (int trackIndex)
         return; // can't switch tracks in the middle of a recording
 
     recordTrackIndex = trackIndex;
+    if (TrackLayout::isInstrumentTrack (trackIndex))
+        liveInstrumentIndex = TrackLayout::instrumentIndex (trackIndex); // your keyboard now plays this track
 
-    pianoHeader.setRecordTarget (recordTrackIndex == TrackLayout::pianoTrack);
+    for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
+        instrumentHeaders[(size_t) i].setRecordTarget (TrackLayout::instrumentTrack (i) == recordTrackIndex);
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
         audioHeaders[(size_t) i].setRecordTarget (i == recordTrackIndex);
 
@@ -186,12 +421,19 @@ void TracksComponent::refreshTrackHeaders()
 {
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
         audioHeaders[(size_t) i].setVisible (i < audioTracks.size());
+    for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
+        instrumentHeaders[(size_t) i].setVisible (i < instrumentTracks.size());
 
-    // If the record track was removed (by undo), pick the last track instead.
+    // If the record track was removed (by undo), pick the last track of that kind instead.
     if (recordTrackIndex >= audioTracks.size())
         setRecordTrack (audioTracks.size() - 1);
+    else if (TrackLayout::isInstrumentTrack (recordTrackIndex)
+              && TrackLayout::instrumentIndex (recordTrackIndex) >= instrumentTracks.size())
+        setRecordTrack (TrackLayout::instrumentTrack (instrumentTracks.size() - 1));
 
+    liveInstrumentIndex = juce::jlimit (0, juce::jmax (0, instrumentTracks.size() - 1), liveInstrumentIndex);
     addTrackButton.setEnabled (audioTracks.size() < AudioTrackList::maxTracks);
+    addInstrumentButton.setEnabled (instrumentTracks.size() < InstrumentTrackList::maxTracks);
     updateLayout();
 }
 
@@ -211,16 +453,31 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     return tracks;
 }
 
+std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks() const
+{
+    std::vector<SongState::InstrumentTrack> tracks;
+
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+    {
+        const auto state = getInstrumentState (i);
+        tracks.push_back ({ state.name, state.volume, SongFile::instrumentToText (state.instrument),
+                            state.regions, state.knobs, state.muted, state.soloed });
+    }
+
+    return tracks;
+}
+
 void TracksComponent::setSongTracks (const SongState& song)
 {
-    pianoTrack.setRegions (song.pianoRegions);
-    pianoTrack.muted = song.pianoMuted;
-    pianoTrack.soloed = song.pianoSoloed;
-    pianoHeader.muteButton.setToggleState (song.pianoMuted, juce::dontSendNotification);
-    pianoHeader.soloButton.setToggleState (song.pianoSoloed, juce::dontSendNotification);
+    nextTrackId = 1;
+
+    std::vector<InstrumentState> instruments;
+    for (const auto& loaded : song.instrumentTracks)
+        instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
+                                 loaded.smartControls, SongFile::instrumentFromText (loaded.instrument), loaded.regions });
+    setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
-    nextTrackId = 1;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                             loaded.smartControls, loaded.regions });
@@ -234,8 +491,8 @@ void TracksComponent::setSongTracks (const SongState& song)
     undoStack.clear();
     redoStack.clear();
     selectedRegionId = 0;
-    recordTrackIndex = 0;
-    setRecordTrack (0);
+    liveInstrumentIndex = 0;
+    setRecordTrack (TrackLayout::instrumentTrack (0)); // start on the first instrument track
     refreshTrackHeaders();
 }
 
@@ -261,7 +518,7 @@ std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x
 
     // Which track? An audio lane, or anywhere below the last one = a new track.
     int track = getAudioTrackAt (y);
-    if (track < 0 && y >= getLaneArea (audioTracks.size()).getBottom())
+    if (track < 0 && y >= getLaneArea (getRowOf (audioTracks.size() - 1)).getBottom())
         track = audioTracks.size();
     if (track < 0 || track >= AudioTrackList::maxTracks)
         return std::nullopt; // the Piano lane (MIDI only), or no room for another track
@@ -347,7 +604,9 @@ TracksComponent::Snapshot TracksComponent::takeSnapshot() const
     for (int track = 0; track < audioTracks.size(); ++track)
         snapshot.tracks.push_back (getTrackState (track));
 
-    snapshot.pianoRegions = pianoTrack.getRegions();
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        snapshot.instruments.push_back (getInstrumentState (index));
+
     return snapshot;
 }
 
@@ -357,20 +616,26 @@ void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
     // mute and solo aren't undo steps, so a track that still exists keeps its
     // current settings. Only a track that comes BACK (undoing a delete) gets the
     // settings it had in the snapshot.
-    const auto current = takeSnapshot().tracks;
+    const auto current = takeSnapshot();
+    const auto keepCurrentSettings = [] (auto& tracks, const auto& currentTracks)
+    {
+        for (auto& track : tracks)
+            for (const auto& now : currentTracks)
+                if (now.id == track.id)
+                {
+                    auto regions = std::move (track.regions);
+                    track = now;
+                    track.regions = std::move (regions);
+                }
+    };
+
     auto tracks = snapshot.tracks;
-
-    for (auto& track : tracks)
-        for (const auto& now : current)
-            if (now.id == track.id)
-            {
-                auto regions = std::move (track.regions);
-                track = now;
-                track.regions = std::move (regions);
-            }
-
+    keepCurrentSettings (tracks, current.tracks);
     setAllTracks (tracks);
-    pianoTrack.setRegions (snapshot.pianoRegions);
+
+    auto instruments = snapshot.instruments;
+    keepCurrentSettings (instruments, current.instruments);
+    setAllInstrumentTracks (instruments);
 
     selectedRegionId = 0;
     refreshTrackHeaders();
@@ -417,8 +682,8 @@ void TracksComponent::redo()
 
 int TracksComponent::getRequiredHeight() const
 {
-    // All the rows, plus room for the "+ Audio Track" button underneath.
-    return TrackLayout::getRowTop (1 + audioTracks.size()) + 40;
+    // All the rows, plus room for the "+ Track" buttons underneath.
+    return TrackLayout::getRowTop (getNumRows()) + 40;
 }
 
 void TracksComponent::updateLayout()
@@ -434,12 +699,15 @@ void TracksComponent::resized()
         return juce::Rectangle<int> (0, TrackLayout::getRowTop (row), TrackLayout::headerWidth, TrackLayout::trackHeight);
     };
 
-    pianoHeader.setBounds (headerFor (0));
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+        instrumentHeaders[(size_t) i].setBounds (headerFor (getRowOf (TrackLayout::instrumentTrack (i))));
 
     for (int i = 0; i < audioTracks.size(); ++i)
-        audioHeaders[(size_t) i].setBounds (headerFor (i + 1));
+        audioHeaders[(size_t) i].setBounds (headerFor (getRowOf (i)));
 
-    addTrackButton.setBounds (0, TrackLayout::getRowTop (1 + audioTracks.size()), 150, 30);
+    const int buttonsTop = TrackLayout::getRowTop (getNumRows());
+    addInstrumentButton.setBounds (0, buttonsTop, 170, 30);
+    addTrackButton.setBounds (180, buttonsTop, 150, 30);
 }
 
 //==============================================================================
@@ -451,11 +719,29 @@ juce::Rectangle<int> TracksComponent::getLaneArea (int row) const
              getWidth() - TrackLayout::laneLeft, TrackLayout::trackHeight };
 }
 
+int TracksComponent::getRowOf (int track) const
+{
+    return TrackLayout::isInstrumentTrack (track) ? TrackLayout::instrumentIndex (track)
+                                                  : instrumentTracks.size() + track;
+}
+
+int TracksComponent::getInstrumentTrackAt (int y) const
+{
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        const auto lane = getLaneArea (index);
+        if (y >= lane.getY() && y < lane.getBottom())
+            return index;
+    }
+
+    return -1;
+}
+
 int TracksComponent::getAudioTrackAt (int y) const
 {
     for (int track = 0; track < audioTracks.size(); ++track)
     {
-        const auto lane = getLaneArea (track + 1);
+        const auto lane = getLaneArea (getRowOf (track));
         if (y >= lane.getY() && y < lane.getBottom())
             return track;
     }
@@ -465,7 +751,7 @@ int TracksComponent::getAudioTrackAt (int y) const
 
 juce::Rectangle<float> TracksComponent::getRegionBounds (int track, const AudioRegion& region) const
 {
-    const auto lane = getLaneArea (track + 1);
+    const auto lane = getLaneArea (getRowOf (track));
     const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
     const float left = beatToX (region.startBeat);
     const float right = beatToX (region.getEndBeat (samplesPerBeat));
@@ -473,26 +759,36 @@ juce::Rectangle<float> TracksComponent::getRegionBounds (int track, const AudioR
     return { left, (float) lane.getY() + 4.0f, right - left, (float) lane.getHeight() - 8.0f };
 }
 
-juce::Rectangle<float> TracksComponent::getMidiRegionBounds (const MidiRegion& region) const
+juce::Rectangle<float> TracksComponent::getMidiRegionBounds (int index, const MidiRegion& region) const
 {
-    const auto lane = getLaneArea (0); // the Piano track is row 0
+    const auto lane = getLaneArea (index); // instrument track N is row N
     const float left = beatToX (region.startBeat);
     const float right = beatToX (region.getEndBeat());
 
     return { left, (float) lane.getY() + 4.0f, right - left, (float) lane.getHeight() - 8.0f };
 }
 
-std::optional<MidiRegion> TracksComponent::findMidiRegionAt (juce::Point<int> position) const
+std::optional<TracksComponent::MidiRegionHit> TracksComponent::findMidiRegionAt (juce::Point<int> position) const
 {
-    const auto lane = getLaneArea (0);
-    if (position.y < lane.getY() || position.y >= lane.getBottom())
+    const int index = getInstrumentTrackAt (position.y);
+    if (index < 0)
         return std::nullopt;
 
-    const auto regions = pianoTrack.getRegions();
+    const auto regions = instrumentTracks[index].midi.getRegions();
 
     for (auto it = regions.rbegin(); it != regions.rend(); ++it)
-        if (getMidiRegionBounds (*it).contains (position.toFloat()))
-            return *it;
+        if (getMidiRegionBounds (index, *it).contains (position.toFloat()))
+            return MidiRegionHit { index, *it };
+
+    return std::nullopt;
+}
+
+std::optional<TracksComponent::MidiRegionHit> TracksComponent::findSelectedMidiRegion() const
+{
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : instrumentTracks[index].midi.getRegions())
+            if (region.id == selectedRegionId)
+                return MidiRegionHit { index, region };
 
     return std::nullopt;
 }
@@ -535,7 +831,7 @@ TracksComponent::DragMode TracksComponent::getDragModeAt (juce::Rectangle<float>
 void TracksComponent::paint (juce::Graphics& g)
 {
     const double beatsPerBar = transport.getQuarterNotesPerBar();
-    const int numRows = 1 + audioTracks.size();
+    const int numRows = getNumRows();
 
     // Lane backgrounds, with faint bar lines so you can see where bars fall.
     for (int row = 0; row < numRows; ++row)
@@ -549,21 +845,24 @@ void TracksComponent::paint (juce::Graphics& g)
             g.fillRect (beatToX (bar * beatsPerBar), (float) lane.getY(), 1.0f, (float) lane.getHeight());
     }
 
-    // Row 0: the Piano track.
-    const auto pianoRegions = pianoTrack.getRegions();
-
-    if (pianoRegions.empty() && ! midiRecorder.isRecording())
+    // Instrument tracks: their regions.
+    for (int index = 0; index < instrumentTracks.size(); ++index)
     {
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (14.0f));
-        g.drawText (recordTrackIndex == TrackLayout::pianoTrack
-                        ? "Press R to record your keyboard here"
-                        : "Your keyboard plays live  -  click here to record it",
-                    getLaneArea (0).reduced (12, 0), juce::Justification::centredLeft);
-    }
+        const auto regions = instrumentTracks[index].midi.getRegions();
 
-    for (const auto& region : pianoRegions)
-        drawMidiRegion (g, region);
+        if (regions.empty() && ! midiRecorder.isRecording())
+        {
+            g.setColour (juce::Colours::grey);
+            g.setFont (juce::FontOptions (14.0f));
+            g.drawText (recordTrackIndex == TrackLayout::instrumentTrack (index) ? "Press R to record your keyboard here"
+                        : index == liveInstrumentIndex ? "Your keyboard plays this track  -  click here to record it"
+                                                       : "Click here to play this track with your keyboard",
+                        getLaneArea (index).reduced (12, 0), juce::Justification::centredLeft);
+        }
+
+        for (const auto& region : regions)
+            drawMidiRegion (g, index, region);
+    }
 
     if (midiRecorder.isRecording())
         drawMidiRecording (g);
@@ -578,7 +877,7 @@ void TracksComponent::paint (juce::Graphics& g)
             g.setColour (juce::Colours::grey);
             g.setFont (juce::FontOptions (14.0f));
             g.drawText ("Click the ruler to pick a start bar, then press R to record",
-                        getLaneArea (track + 1).reduced (12, 0), juce::Justification::centredLeft);
+                        getLaneArea (getRowOf (track)).reduced (12, 0), juce::Justification::centredLeft);
         }
 
         for (const auto& region : regions)
@@ -592,10 +891,9 @@ void TracksComponent::paint (juce::Graphics& g)
     // Loop-dragging: outlines where the repeats will go.
     if (loopEndBeat)
     {
-        const int row = draggingTrack == TrackLayout::pianoTrack ? 0 : draggingTrack + 1;
-        const auto lane = getLaneArea (row).toFloat().reduced (0.0f, 4.0f);
+        const auto lane = getLaneArea (getRowOf (draggingTrack)).toFloat().reduced (0.0f, 4.0f);
         const double length = getDraggedRegionLengthInBeats();
-        const auto colour = draggingTrack == TrackLayout::pianoTrack ? midiTrackColour : audioTrackColour;
+        const auto colour = TrackLayout::isInstrumentTrack (draggingTrack) ? midiTrackColour : audioTrackColour;
 
         for (double start = getDraggedRegionEndBeat(); start < *loopEndBeat - 1.0e-6 && length > 0.0; start += length)
         {
@@ -611,7 +909,7 @@ void TracksComponent::paint (juce::Graphics& g)
     // Dragging files over the tracks: show where they'd land.
     if (dropHighlight)
     {
-        const auto lane = getLaneArea (dropHighlight->track + 1).toFloat();
+        const auto lane = getLaneArea (getRowOf (dropHighlight->track)).toFloat();
         g.setColour (audioTrackColour.withAlpha (0.25f));
         g.fillRect (lane.withLeft (beatToX (dropHighlight->beat)));
         g.setColour (audioTrackColour);
@@ -670,7 +968,7 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
 
 void TracksComponent::drawRecordingRegion (juce::Graphics& g)
 {
-    const auto lane = getLaneArea (recordTrackIndex + 1);
+    const auto lane = getLaneArea (getRowOf (recordTrackIndex));
     const double samplesPerBeat = transport.getSamplesPerBeat (recorder.getSampleRate());
     const double startBeat = transport.recordStartPosition.load();
     const float left = beatToX (startBeat);
@@ -709,16 +1007,16 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 
     if (const auto midiHit = findMidiRegionAt (event.getPosition()))
     {
-        // Clicked a Piano region: select it, and get ready to move or trim it.
-        selectedRegionId = midiHit->id;
+        // Clicked an instrument region: select it, and get ready to move or trim it.
+        selectedRegionId = midiHit->region.id;
         isDraggingRegion = true;
-        draggingTrack = TrackLayout::pianoTrack;
-        draggingRegionId = midiHit->id;
-        dragMode = getDragModeAt (getMidiRegionBounds (*midiHit), event.getPosition());
-        midiRegionBeforeDrag = *midiHit;
+        draggingTrack = TrackLayout::instrumentTrack (midiHit->index);
+        draggingRegionId = midiHit->region.id;
+        dragMode = getDragModeAt (getMidiRegionBounds (midiHit->index, midiHit->region), event.getPosition());
+        midiRegionBeforeDrag = midiHit->region;
         snapshotBeforeDrag = takeSnapshot(); // kept for undo, in case this click turns into a drag
         dragChangedSomething = false;
-        setRecordTrack (TrackLayout::pianoTrack);
+        setRecordTrack (draggingTrack);
     }
     else if (const auto hit = findRegionAt (event.getPosition()))
     {
@@ -738,12 +1036,11 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         // Clicked an empty spot: clear the selection. Clicking a lane also
         // makes that track the record track.
         selectedRegionId = 0;
-        const auto pianoLane = getLaneArea (0);
 
         if (const int track = getAudioTrackAt (event.y); track >= 0)
             setRecordTrack (track);
-        else if (event.y >= pianoLane.getY() && event.y < pianoLane.getBottom())
-            setRecordTrack (TrackLayout::pianoTrack);
+        else if (const int index = getInstrumentTrackAt (event.y); index >= 0)
+            setRecordTrack (TrackLayout::instrumentTrack (index));
     }
 
     repaint();
@@ -771,7 +1068,7 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
         return;
     }
 
-    if (draggingTrack == TrackLayout::pianoTrack)
+    if (TrackLayout::isInstrumentTrack (draggingTrack))
         dragMidiRegion (event);
     else
         dragAudioRegion (event);
@@ -812,12 +1109,13 @@ void TracksComponent::dragMidiRegion (const juce::MouseEvent& event)
     if (changed.startBeat != before.startBeat || changed.length != before.length)
         dragChangedSomething = true;
 
-    auto regions = pianoTrack.getRegions();
+    auto& midi = midiOf (TrackLayout::instrumentIndex (draggingTrack));
+    auto regions = midi.getRegions();
     for (auto& region : regions)
         if (region.id == draggingRegionId)
             region = changed;
 
-    pianoTrack.setRegions (std::move (regions));
+    midi.setRegions (std::move (regions));
     repaint();
 }
 
@@ -898,16 +1196,17 @@ void TracksComponent::mouseUp (const juce::MouseEvent&)
 
         // 2. Like a new recording, the region you dropped wins: any region it now
         //    overlaps is trimmed or split around it, so they never play at once.
-        if (draggingTrack == TrackLayout::pianoTrack)
+        if (TrackLayout::isInstrumentTrack (draggingTrack))
         {
-            const auto regions = pianoTrack.getRegions();
+            auto& midi = midiOf (TrackLayout::instrumentIndex (draggingTrack));
+            const auto regions = midi.getRegions();
             for (const auto& region : regions)
                 if (region.id == draggingRegionId)
-                    pianoTrack.setRegions (MidiTrack::placeOnTop (regions, region));
+                    midi.setRegions (MidiTrack::placeOnTop (regions, region));
         }
     }
 
-    if (isDraggingRegion && dragChangedSomething && draggingTrack != TrackLayout::pianoTrack)
+    if (isDraggingRegion && dragChangedSomething && ! TrackLayout::isInstrumentTrack (draggingTrack))
     {
         auto& track = audioTracks[draggingTrack];
         const auto regions = track.getRegions();
@@ -932,7 +1231,7 @@ void TracksComponent::mouseUp (const juce::MouseEvent&)
 
 double TracksComponent::getDraggedRegionLengthInBeats() const
 {
-    if (draggingTrack == TrackLayout::pianoTrack)
+    if (TrackLayout::isInstrumentTrack (draggingTrack))
         return midiRegionBeforeDrag.length;
 
     return (double) regionBeforeDrag.length / transport.getSamplesPerBeat (regionBeforeDrag.clip->sampleRate);
@@ -940,7 +1239,7 @@ double TracksComponent::getDraggedRegionLengthInBeats() const
 
 double TracksComponent::getDraggedRegionEndBeat() const
 {
-    if (draggingTrack == TrackLayout::pianoTrack)
+    if (TrackLayout::isInstrumentTrack (draggingTrack))
         return midiRegionBeforeDrag.getEndBeat();
 
     return regionBeforeDrag.getEndBeat (transport.getSamplesPerBeat (regionBeforeDrag.clip->sampleRate));
@@ -961,13 +1260,13 @@ void TracksComponent::placeLoopRepeats()
     {
         const double thisLength = juce::jmin (length, *loopEndBeat - start);
 
-        if (draggingTrack == TrackLayout::pianoTrack)
+        if (TrackLayout::isInstrumentTrack (draggingTrack))
         {
             auto copy = midiRegionBeforeDrag;
             copy.id = AudioRegion::makeNewId();
             copy.startBeat = start;
             copy.length = thisLength;
-            pianoTrack.addRegionOnTop (copy);
+            midiOf (TrackLayout::instrumentIndex (draggingTrack)).addRegionOnTop (copy);
         }
         else
         {
@@ -989,7 +1288,7 @@ void TracksComponent::mouseMove (const juce::MouseEvent& event)
     std::optional<juce::Rectangle<float>> box;
 
     if (const auto midiHit = findMidiRegionAt (event.getPosition()))
-        box = getMidiRegionBounds (*midiHit);
+        box = getMidiRegionBounds (midiHit->index, midiHit->region);
     else if (const auto hit = findRegionAt (event.getPosition()))
         box = getRegionBounds (hit->track, hit->region);
 
@@ -1101,12 +1400,13 @@ void TracksComponent::placeCopy (int track, double startBeat)
 
     saveUndoState();
 
-    if (copiedMidiRegion)
+    if (copiedMidiRegion && TrackLayout::isInstrumentTrack (track)
+         && TrackLayout::instrumentIndex (track) < instrumentTracks.size())
     {
         auto copy = *copiedMidiRegion;
         copy.id = AudioRegion::makeNewId(); // a copy is a new region with its own ID
         copy.startBeat = startBeat;
-        pianoTrack.addRegionOnTop (copy);
+        midiOf (TrackLayout::instrumentIndex (track)).addRegionOnTop (copy);
         selectedRegionId = copy.id;
     }
     else if (copiedAudioRegion && track >= 0 && track < audioTracks.size())
@@ -1126,8 +1426,11 @@ void TracksComponent::pasteAtPlayhead()
     if (! copiedAudioRegion && ! copiedMidiRegion)
         return;
 
-    // Audio goes onto the selected audio track (or track 1 if the Piano is selected).
-    const int track = recordTrackIndex == TrackLayout::pianoTrack ? 0 : recordTrackIndex;
+    // Onto the selected track if it's the right kind: instrument regions onto an
+    // instrument track (or the one your keyboard plays), audio onto an audio track (or Audio 1).
+    const bool instrumentSelected = TrackLayout::isInstrumentTrack (recordTrackIndex);
+    const int track = copiedMidiRegion ? (instrumentSelected ? recordTrackIndex : TrackLayout::instrumentTrack (liveInstrumentIndex))
+                                       : (instrumentSelected ? 0 : recordTrackIndex);
     placeCopy (track, transport.currentPosition.load());
 }
 
@@ -1141,9 +1444,9 @@ void TracksComponent::duplicateSelectedRegion()
     const auto savedMidi = copiedMidiRegion;
     copySelectedRegion();
 
-    if (copiedMidiRegion)
+    if (const auto hit = findSelectedMidiRegion(); copiedMidiRegion && hit)
     {
-        placeCopy (TrackLayout::pianoTrack, copiedMidiRegion->getEndBeat());
+        placeCopy (TrackLayout::instrumentTrack (hit->index), copiedMidiRegion->getEndBeat());
     }
     else if (copiedAudioRegion)
     {
@@ -1169,9 +1472,12 @@ void TracksComponent::deleteSelectedRegion()
 
     saveUndoState();
 
-    auto pianoRegions = pianoTrack.getRegions();
-    if (std::erase_if (pianoRegions, [this] (const MidiRegion& region) { return region.id == selectedRegionId; }) > 0)
-        pianoTrack.setRegions (std::move (pianoRegions));
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        auto regions = midiOf (index).getRegions();
+        if (std::erase_if (regions, [this] (const MidiRegion& region) { return region.id == selectedRegionId; }) > 0)
+            midiOf (index).setRegions (std::move (regions));
+    }
 
     for (int track = 0; track < audioTracks.size(); ++track)
     {
@@ -1188,8 +1494,6 @@ void TracksComponent::deleteSelectedRegion()
 
 bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
 {
-    auto regions = pianoTrack.getRegions();
-
     // If the SELECTED region is an audio region under the playhead, it wins:
     // leave it to the audio code.
     for (int track = 0; track < audioTracks.size(); ++track)
@@ -1198,20 +1502,29 @@ bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
                  && playhead < audioRegion.getEndBeat (transport.getSamplesPerBeat (audioRegion.clip->sampleRate)))
                 return false;
 
-    // Otherwise: the selected Piano region if the playhead crosses it, or else
-    // the first Piano region it crosses.
-    int target = -1;
+    // Otherwise: the selected instrument region if the playhead crosses it, or
+    // else the first instrument region it crosses (top track first).
+    int targetTrack = -1, target = -1;
 
-    for (int i = 0; i < (int) regions.size(); ++i)
+    for (int index = 0; index < instrumentTracks.size(); ++index)
     {
-        const auto& region = regions[(size_t) i];
-        if (region.startBeat < playhead && playhead < region.getEndBeat()
-             && (target < 0 || region.id == selectedRegionId))
-            target = i;
+        const auto trackRegions = midiOf (index).getRegions();
+        for (int i = 0; i < (int) trackRegions.size(); ++i)
+        {
+            const auto& region = trackRegions[(size_t) i];
+            if (region.startBeat < playhead && playhead < region.getEndBeat()
+                 && (targetTrack < 0 || region.id == selectedRegionId))
+            {
+                targetTrack = index;
+                target = i;
+            }
+        }
     }
 
     if (target < 0)
         return false;
+
+    auto regions = midiOf (targetTrack).getRegions();
 
     saveUndoState();
 
@@ -1228,7 +1541,7 @@ bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
     regions.insert (regions.begin() + target + 1, rightPiece);
     selectedRegionId = rightPiece.id;
 
-    pianoTrack.setRegions (std::move (regions));
+    midiOf (targetTrack).setRegions (std::move (regions));
     repaint();
     return true;
 }
@@ -1236,9 +1549,9 @@ bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
 //==============================================================================
 // Drawing MIDI
 
-void TracksComponent::drawMidiRegion (juce::Graphics& g, const MidiRegion& region)
+void TracksComponent::drawMidiRegion (juce::Graphics& g, int index, const MidiRegion& region)
 {
-    const auto box = getMidiRegionBounds (region);
+    const auto box = getMidiRegionBounds (index, region);
     const bool selected = region.id == selectedRegionId;
 
     g.setColour (midiTrackColour.withAlpha (selected ? 0.5f : 0.25f));
@@ -1254,7 +1567,7 @@ void TracksComponent::drawMidiRegion (juce::Graphics& g, const MidiRegion& regio
 
 void TracksComponent::drawMidiRecording (juce::Graphics& g)
 {
-    const auto lane = getLaneArea (0);
+    const auto lane = getLaneArea (getRowOf (recordTrackIndex));
     const double startBeat = midiRecorder.getStartBeat();
     const double endBeat = midiRecorder.getEndBeat();
     const float left = beatToX (startBeat);
@@ -1333,9 +1646,8 @@ void TracksComponent::drawNotes (juce::Graphics& g, juce::Rectangle<float> box, 
 
 std::optional<MidiRegion> TracksComponent::getSelectedMidiRegion() const
 {
-    for (const auto& region : pianoTrack.getRegions())
-        if (region.id == selectedRegionId)
-            return region;
+    if (const auto hit = findSelectedMidiRegion())
+        return hit->region;
 
     return std::nullopt;
 }
@@ -1351,7 +1663,8 @@ void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
 
     // Only the region's SETTINGS change. Its notes stay exactly as you played
     // them, which is why switching from 1/8 to 1/16 (or back to Off) is lossless.
-    auto regions = pianoTrack.getRegions();
+    auto& midi = midiOf (findSelectedMidiRegion()->index);
+    auto regions = midi.getRegions();
     for (auto& region : regions)
         if (region.id == selectedRegionId)
         {
@@ -1359,6 +1672,6 @@ void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
             region.quantizeStrength = strength;
         }
 
-    pianoTrack.setRegions (std::move (regions));
+    midi.setRegions (std::move (regions));
     repaint();
 }
