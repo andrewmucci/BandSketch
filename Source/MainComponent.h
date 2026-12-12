@@ -30,7 +30,9 @@ public:
     // --- Drawing, layout and keys ---
     void paint (juce::Graphics& g) override;
     void resized() override;
-    bool keyPressed (const juce::KeyPress& key) override; // Space = play/stop, R = record, Enter = go to start
+    // Space = play/stop, R = record, Enter = go to start,
+    // Ctrl+T or S = split at playhead, Delete = delete selected region
+    bool keyPressed (const juce::KeyPress& key) override;
 
 private:
     // Called on a background MIDI thread whenever a key/knob/pad sends something.

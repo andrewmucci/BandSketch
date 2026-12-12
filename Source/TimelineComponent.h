@@ -39,7 +39,14 @@ public:
 
     int getSelectedRegionId() const { return selectedRegionId; } // 0 = nothing selected
 
+    // Editing (called by MainComponent's keyboard shortcuts)
+    void splitAtPlayhead();      // Ctrl+T / S
+    void deleteSelectedRegion(); // Delete / Backspace
+
 private:
+    // What a mouse drag on a region is doing.
+    enum class DragMode { none, move, trimStart, trimEnd };
+    DragMode getDragModeAt (const AudioRegion& region, juce::Point<int> position) const;
     // Converting between beats (song position) and pixels (screen position).
     double getPixelsPerBeat() const;
     float beatToX (double beat) const;
@@ -68,9 +75,10 @@ private:
     double pixelsPerBeat = 20.0; // the current zoom level
 
     // Selecting and dragging regions
-    int selectedRegionId = 0;     // 0 = none
-    int draggingRegionId = 0;     // 0 = not dragging
-    double dragStartBeat = 0.0;   // where the region was when the drag began
+    int selectedRegionId = 0;            // 0 = none
+    int draggingRegionId = 0;            // 0 = not dragging
+    DragMode dragMode = DragMode::none;
+    AudioRegion regionBeforeDrag;        // the region as it was when the drag began
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TimelineComponent)
 };

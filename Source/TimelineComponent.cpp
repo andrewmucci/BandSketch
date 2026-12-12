@@ -271,6 +271,19 @@ double TimelineComponent::snapToGrid (double beat) const
 //==============================================================================
 // Mouse
 
+TimelineComponent::DragMode TimelineComponent::getDragModeAt (const AudioRegion& region, juce::Point<int> position) const
+{
+    // Grabbing within a few pixels of an edge trims; anywhere else in the box moves.
+    // (On tiny regions the edge zones shrink, so there's always some middle left to grab.)
+    const auto box = getRegionBounds (region);
+    const float edgeZone = juce::jmin (6.0f, box.getWidth() / 4.0f);
+    const auto x = (float) position.x;
+
+    if (x < box.getX() + edgeZone)     return DragMode::trimStart;
+    if (x > box.getRight() - edgeZone) return DragMode::trimEnd;
+    return DragMode::move;
+}
+
 void TimelineComponent::mouseDown (const juce::MouseEvent& event)
 {
     // Ruler: move the playhead.
@@ -283,13 +296,14 @@ void TimelineComponent::mouseDown (const juce::MouseEvent& event)
     if (transport.isRecording)
         return; // no editing in the middle of a recording
 
-    // Lanes: select the region you clicked on (and get ready to drag it),
+    // Lanes: select the region you clicked on (and get ready to move or trim it),
     // or clear the selection if you clicked an empty spot.
     if (const auto region = findRegionAt (event.getPosition()))
     {
         selectedRegionId = region->id;
         draggingRegionId = region->id;
-        dragStartBeat = region->startBeat;
+        dragMode = getDragModeAt (*region, event.getPosition());
+        regionBeforeDrag = *region;
     }
     else
     {
@@ -311,20 +325,60 @@ void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
     if (draggingRegionId == 0)
         return;
 
+    const auto& before = regionBeforeDrag;
+    const double samplesPerBeat = transport.getSamplesPerBeat (before.clip->sampleRate);
+    const auto minimumLength = (juce::int64) (samplesPerBeat / 8.0); // never shorter than a 32nd note
+    const bool snap = ! event.mods.isAltDown();                       // hold Alt for fine adjustments
+
     // How far has the mouse moved since the click, in beats?
-    double newStart = dragStartBeat + event.getDistanceFromDragStartX() / pixelsPerBeat;
+    const double dragBeats = event.getDistanceFromDragStartX() / pixelsPerBeat;
 
-    // Snap to the beat grid, unless you're holding Alt (for fine adjustments).
-    if (! event.mods.isAltDown())
-        newStart = snapToGrid (newStart);
+    AudioRegion changed = before;
 
-    newStart = juce::jmax (0.0, newStart); // can't go before bar 1
+    if (dragMode == DragMode::move)
+    {
+        double newStart = before.startBeat + dragBeats;
+        if (snap)
+            newStart = snapToGrid (newStart);
 
-    // Update the region on the track. (The audio thread hears the change on its next block.)
+        changed.startBeat = juce::jmax (0.0, newStart); // can't go before bar 1
+    }
+    else if (dragMode == DragMode::trimEnd)
+    {
+        // Move the right edge: just change how much of the clip we play.
+        double newEnd = before.getEndBeat (samplesPerBeat) + dragBeats;
+        if (snap)
+            newEnd = snapToGrid (newEnd);
+
+        const auto newLength = (juce::int64) std::llround ((newEnd - before.startBeat) * samplesPerBeat);
+        const auto longestAllowed = before.clip->getLength() - before.clipOffset; // can't go past the end of the recording
+        changed.length = juce::jlimit (minimumLength, longestAllowed, newLength);
+    }
+    else if (dragMode == DragMode::trimStart)
+    {
+        // Move the left edge. The audio must stay where it is in time, so when the
+        // start moves right by N samples, we also skip N more samples of the clip.
+        double newStart = before.startBeat + dragBeats;
+        if (snap)
+            newStart = snapToGrid (newStart);
+
+        auto shift = (juce::int64) std::llround ((newStart - before.startBeat) * samplesPerBeat);
+
+        const auto mostLeft = -juce::jmin (before.clipOffset,                                          // not before the recording began
+                                           (juce::int64) std::floor (before.startBeat * samplesPerBeat)); // and not before bar 1
+        const auto mostRight = before.length - minimumLength;
+        shift = juce::jlimit (mostLeft, mostRight, shift);
+
+        changed.startBeat = before.startBeat + shift / samplesPerBeat;
+        changed.clipOffset = before.clipOffset + shift;
+        changed.length = before.length - shift;
+    }
+
+    // Put the changed region back on the track. (The audio thread hears it on its next block.)
     auto regions = micTrack.getRegions();
     for (auto& region : regions)
         if (region.id == draggingRegionId)
-            region.startBeat = newStart;
+            region = changed;
 
     micTrack.setRegions (std::move (regions));
     repaint();
@@ -333,14 +387,86 @@ void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
 void TimelineComponent::mouseUp (const juce::MouseEvent&)
 {
     draggingRegionId = 0; // drag finished; the zoom can adjust again
+    dragMode = DragMode::none;
     repaint();
 }
 
 void TimelineComponent::mouseMove (const juce::MouseEvent& event)
 {
-    // A hand over regions tells you "you can drag this".
-    setMouseCursor (findRegionAt (event.getPosition()) ? juce::MouseCursor::DraggingHandCursor
-                                                        : juce::MouseCursor::NormalCursor);
+    // The pointer shows what a drag will do: <-> at the edges (trim), a hand in the middle (move).
+    auto pointer = juce::MouseCursor::NormalCursor;
+
+    if (const auto region = findRegionAt (event.getPosition()))
+        pointer = getDragModeAt (*region, event.getPosition()) == DragMode::move
+                     ? juce::MouseCursor::DraggingHandCursor
+                     : juce::MouseCursor::LeftRightResizeCursor;
+
+    setMouseCursor (pointer);
+}
+
+//==============================================================================
+// Editing
+
+void TimelineComponent::splitAtPlayhead()
+{
+    if (transport.isRecording)
+        return;
+
+    const double playhead = transport.currentPosition.load();
+    auto regions = micTrack.getRegions();
+
+    // Which region do we split? The selected one if the playhead crosses it,
+    // otherwise whichever region the playhead is crossing.
+    int target = -1;
+    for (int i = 0; i < (int) regions.size(); ++i)
+    {
+        const auto& region = regions[(size_t) i];
+        const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
+        const bool crossesPlayhead = region.startBeat < playhead && playhead < region.getEndBeat (samplesPerBeat);
+
+        if (crossesPlayhead && (target < 0 || region.id == selectedRegionId))
+            target = i;
+    }
+
+    if (target < 0)
+        return; // the playhead isn't over any region
+
+    auto& region = regions[(size_t) target];
+    const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
+
+    // Where to cut, in samples from the start of the region.
+    const auto cut = (juce::int64) std::llround ((playhead - region.startBeat) * samplesPerBeat);
+    if (cut <= 0 || cut >= region.length)
+        return;
+
+    // The right-hand piece: a NEW region playing the same clip, from the cut onwards.
+    AudioRegion rightPiece = region;
+    rightPiece.id = AudioRegion::makeNewId();
+    rightPiece.startBeat = region.startBeat + cut / samplesPerBeat;
+    rightPiece.clipOffset = region.clipOffset + cut;
+    rightPiece.length = region.length - cut;
+
+    // The left-hand piece: the original region, made shorter.
+    region.length = cut;
+
+    regions.insert (regions.begin() + target + 1, rightPiece);
+    selectedRegionId = rightPiece.id; // select the right half, ready to move or delete
+
+    micTrack.setRegions (std::move (regions));
+    repaint();
+}
+
+void TimelineComponent::deleteSelectedRegion()
+{
+    if (transport.isRecording || selectedRegionId == 0)
+        return;
+
+    auto regions = micTrack.getRegions();
+    std::erase_if (regions, [this] (const AudioRegion& region) { return region.id == selectedRegionId; });
+
+    micTrack.setRegions (std::move (regions));
+    selectedRegionId = 0;
+    repaint();
 }
 
 void TimelineComponent::movePlayheadTo (float x)

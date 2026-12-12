@@ -398,6 +398,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
+    // Editing the timeline.
+    if (key == juce::KeyPress ('t', juce::ModifierKeys::ctrlModifier, 0)
+         || key == juce::KeyPress ('s'))          { timeline.splitAtPlayhead();      return true; }
+    if (key == juce::KeyPress::deleteKey
+         || key == juce::KeyPress::backspaceKey)  { timeline.deleteSelectedRegion(); return true; }
+
     return false;
 }
 
