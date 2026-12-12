@@ -151,16 +151,16 @@ MainComponent::MainComponent()
     // Reopen the song you had open last time (if it's still there).
     const juce::File lastSong (appSettings->getValue ("lastSongFile"));
     // The instrument you pick from a track's menu becomes the Piano for new songs.
-    tracksBody.onInstrumentChosen = [this] (const juce::File& sfzFile)
+    tracksBody.onInstrumentChosen = [this] (const juce::String& choice)
     {
-        appSettings->setValue ("defaultPianoInstrument", SongFile::instrumentToText (sfzFile));
+        appSettings->setValue ("defaultPianoInstrument", choice);
         appSettings->saveIfNeeded();
     };
 
     if (appSettings->getValue ("lastSongFile").isNotEmpty() && lastSong.existsAsFile())
         loadSongFrom (lastSong);
     else
-        tracksBody.chooseInstrument (0, SongFile::instrumentFromText (appSettings->getValue ("defaultPianoInstrument")), false);
+        tracksBody.chooseInstrument (0, appSettings->getValue ("defaultPianoInstrument"), false);
 
     startTimerHz (30);
 }
@@ -195,6 +195,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     for (auto& track : instrumentTracks.tracks)
     {
         track.simpleKeys.setCurrentPlaybackSampleRate (sampleRate);
+        track.bass808.prepare (sampleRate);
         track.sfz.prepare (sampleRate, samplesPerBlockExpected);
         track.effects.prepare (sampleRate, maxBlock);
     }
@@ -437,16 +438,25 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
                                     silentFromTrack == TrackLayout::instrumentTrack (index) ? silentFromBeat
                                                                                              : std::numeric_limits<double>::max());
 
-        // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
+        // The chosen SFZ instrument plays the notes; if none is loaded, the
+        // built-in sound does (the 808, or Simple Keys).
         trackBuffer.clear (0, numSamples);
-        const bool usingSfz = track.sfz.render (trackBuffer, 0, numSamples, trackMidi);
-        if (! usingSfz)
-            track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
-
-        if (usingSfz != track.wasUsingSfz)
+        int engine = 2;
+        if (! track.sfz.render (trackBuffer, 0, numSamples, trackMidi))
         {
-            track.simpleKeys.allNotesOff (0, false); // switched instruments: silence any notes left on Simple Keys
-            track.wasUsingSfz = usingSfz;
+            engine = track.uses808 ? 1 : 0;
+            if (engine == 1)
+                track.bass808.render (trackBuffer, 0, numSamples, trackMidi);
+            else
+                track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
+        }
+
+        if (engine != track.lastEngine)
+        {
+            // Switched instruments: silence any notes left on the built-in ones.
+            track.simpleKeys.allNotesOff (0, false);
+            track.bass808.allNotesOff();
+            track.lastEngine = engine;
         }
 
         trackBuffer.applyGain (0, numSamples, track.volume.load());
@@ -1199,6 +1209,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
             juce::MidiBuffer releaseKeys;
             instrumentTracks[index].midi.releaseAllNotes (releaseKeys);
             instrumentTracks[index].simpleKeys.allNotesOff (0, false);
+            instrumentTracks[index].bass808.allNotesOff();
             instrumentTracks[index].effects.reset();
         }
         for (int track = 0; track < audioTracks.size(); ++track)

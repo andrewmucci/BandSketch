@@ -83,9 +83,9 @@ public:
     // Instruments: each instrument track's header has a menu of every .sfz file
     // in Documents\BandSketch\Instruments.
     void refreshInstrumentMenus();
-    void chooseInstrument (int index, const juce::File& sfzFile, bool chosenByYou); // empty file = Simple Keys
+    void chooseInstrument (int index, const juce::String& choice, bool chosenByYou); // see InstrumentTrack::instrumentChoice
     void updateInstrumentHeaders(); // shows "(loading...)" while samples load: call it regularly
-    std::function<void (const juce::File& sfzFile)> onInstrumentChosen; // you picked one from a menu
+    std::function<void (const juce::String& choice)> onInstrumentChosen; // you picked one from a menu
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
     // so MainComponent can show the "unsaved changes" dot.
@@ -119,7 +119,7 @@ private:
         float volume = 0.8f;
         bool muted = false, soloed = false;
         TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
-        juce::File instrument; // empty = Simple Keys
+        juce::String instrument; // see InstrumentTrack::instrumentChoice
         std::vector<MidiRegion> regions;
     };
 

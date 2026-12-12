@@ -43,7 +43,8 @@ target_sources(BandSketch PRIVATE
     Source/SfzInstrument.cpp
     Source/TrackEffects.cpp
     Source/SmartControlsPanel.cpp
-    Source/AudioImport.cpp)
+    Source/AudioImport.cpp
+    Source/Bass808.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 

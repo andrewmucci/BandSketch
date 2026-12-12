@@ -10,6 +10,7 @@ namespace
 
     // The instrument menu's item IDs.
     constexpr int simpleKeysItemId = 1;
+    constexpr int bass808ItemId = 9000;
     constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
     constexpr int openFolderItemId = 10000;
 }
@@ -62,8 +63,12 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
                 return;
             }
 
-            if (id == simpleKeysItemId || (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size()))
-                chooseInstrument (i, id == simpleKeysItemId ? juce::File() : instrumentFiles[id - firstInstrumentItemId], true);
+            if (id == simpleKeysItemId)
+                chooseInstrument (i, {}, true);
+            else if (id == bass808ItemId)
+                chooseInstrument (i, InstrumentTrack::builtIn808, true);
+            else if (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size())
+                chooseInstrument (i, SongFile::instrumentToText (instrumentFiles[id - firstInstrumentItemId]), true);
         };
     }
 
@@ -233,7 +238,7 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
 {
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
-             track.effects.getAllKnobs(), track.sfz.getFile(), track.midi.getRegions() };
+             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions() };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -289,35 +294,46 @@ void TracksComponent::refreshInstrumentMenus()
         auto& menu = instrumentHeaders[(size_t) i].instrumentMenu;
         menu.clear (juce::dontSendNotification);
         menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
+        menu.addItem ("808 Bass (built-in)", bass808ItemId);
         menu.addSeparator();
         for (int f = 0; f < instrumentFiles.size(); ++f)
             menu.addItem (instrumentFiles[f].getFileNameWithoutExtension(), firstInstrumentItemId + f);
         menu.addSeparator();
         menu.addItem ("Open Instruments folder...", openFolderItemId);
 
-        // Show what's playing now.
-        const int index = instrumentFiles.indexOf (instrumentTracks[i].sfz.getFile());
-        menu.setSelectedId (index >= 0 ? firstInstrumentItemId + index : simpleKeysItemId, juce::dontSendNotification);
+        // Show what's chosen now.
+        const auto& choice = instrumentTracks[i].instrumentChoice;
+        const int index = instrumentFiles.indexOf (SongFile::instrumentFromText (choice));
+        menu.setSelectedId (choice == InstrumentTrack::builtIn808 ? bass808ItemId
+                            : index >= 0 && choice.isNotEmpty() ? firstInstrumentItemId + index
+                                                                : simpleKeysItemId,
+                            juce::dontSendNotification);
     }
 }
 
-void TracksComponent::chooseInstrument (int index, const juce::File& sfzFile, bool chosenByYou)
+void TracksComponent::chooseInstrument (int index, const juce::String& choice, bool chosenByYou)
 {
-    auto& sfz = instrumentTracks[index].sfz;
+    auto& track = instrumentTracks[index];
+    auto& sfz = track.sfz;
+    track.instrumentChoice = choice;
+    track.uses808 = choice == InstrumentTrack::builtIn808;
+
+    // An .sfz file? (Simple Keys and the 808 are built in: no file.)
+    const auto sfzFile = track.uses808 ? juce::File() : SongFile::instrumentFromText (choice);
 
     if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)
     {
         if (sfzFile.existsAsFile())
-            sfz.load (sfzFile);   // loads in the background; Simple Keys plays until it's ready
+            sfz.load (sfzFile);   // loads in the background; the built-in sound plays until it's ready
         else
-            sfz.unload();         // Simple Keys (or the file has gone missing)
+            sfz.unload();         // a built-in sound (or the file has gone missing)
     }
 
     if (chosenByYou)
     {
         notifySongChanged();
         if (onInstrumentChosen)
-            onInstrumentChosen (sfzFile);
+            onInstrumentChosen (choice);
     }
 
     refreshInstrumentMenus();
@@ -460,8 +476,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, SongFile::instrumentToText (state.instrument),
-                            state.regions, state.knobs, state.muted, state.soloed });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed });
     }
 
     return tracks;
@@ -474,7 +489,7 @@ void TracksComponent::setSongTracks (const SongState& song)
     std::vector<InstrumentState> instruments;
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                                 loaded.smartControls, SongFile::instrumentFromText (loaded.instrument), loaded.regions });
+                                 loaded.smartControls, loaded.instrument, loaded.regions });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
