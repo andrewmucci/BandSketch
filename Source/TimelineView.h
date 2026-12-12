@@ -11,6 +11,9 @@ namespace TrackLayout
     constexpr int trackGap    = 12;               // space between track rows
 
     constexpr int getRowTop (int row) { return row * (trackHeight + trackGap); }
+
+    // Tracks are numbered 0, 1, 2... for the audio tracks. This number means "the Piano track".
+    constexpr int pianoTrack = -1;
 }
 
 // The zoom level: how many pixels wide one beat is. x = 0 is the start of bar 1.

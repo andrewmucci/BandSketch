@@ -12,6 +12,7 @@
 #include "SimpleKeysSynth.h"
 #include "AudioTrack.h"
 #include "AudioRecorder.h"
+#include "MidiTrack.h"
 #include "TimelineView.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
@@ -65,6 +66,7 @@ private:
     void goToStart();
     void updateTransportButtons();
     void addFinishedTakeToTimeline();
+    void addFinishedMidiTakeToTimeline();
 
     // Songs
     void newSong();
@@ -102,11 +104,14 @@ private:
     juce::MidiMessageCollector midiCollector;
     juce::MidiBuffer liveMidiBlock; // reused every block (no memory allocation on the audio thread)
     SimpleKeysSynth pianoSynth;
+    MidiTrack pianoTrack;       // the Piano track's recorded regions
+    MidiRecorder midiRecorder;  // catches your keys while recording on the Piano track
+    std::atomic<int> midiRecordLatencySamples { 0 };
 
     // --- Audio tracks and recording ---
     AudioTrackList audioTracks;
     AudioRecorder recorder;
-    std::atomic<int> recordingTrackIndex { 0 }; // which audio track the current take goes on
+    std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (TrackLayout::pianoTrack = Piano)
     std::atomic<int> recordLatencySamples { 0 };
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
     float shownMicLevel = 0.0f;                  // the meter's displayed level (falls smoothly)
@@ -115,7 +120,7 @@ private:
     // --- UI ---
     TimelineView timelineView; // the zoom level, shared by the ruler and the tracks
     RulerComponent ruler { transport, timelineView };
-    TracksComponent tracksBody { transport, timelineView, audioTracks, recorder };
+    TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, pianoTrack, midiRecorder };
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
 
     juce::TextButton playButton { "Play" };

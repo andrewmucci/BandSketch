@@ -165,12 +165,17 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
 
     const bool playing = transport.isPlaying;
     const bool recording = transport.isRecording;
+    const int recordTrack = recordingTrackIndex;
+    const bool recordingPiano = recording && recordTrack == TrackLayout::pianoTrack;
+    const bool recordingAudio = recording && ! recordingPiano;
 
     // How many samples make one beat, e.g. 120 BPM at 48000 Hz = 24000 samples per beat.
     const double samplesPerBeat = transport.getSamplesPerBeat (currentSampleRate);
     const double beatsPerSample = 1.0 / samplesPerBeat;
 
-    // --- Start, or jump ---
+    // --- Start, stop, or jump ---
+    bool releasePianoNotes = false; // the Piano track must let go of any keys it's holding
+
     if (playing && ! wasPlaying)
     {
         metronome.reset();
@@ -181,7 +186,11 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         {
             // Start one bar early, so you get a bar of clicks before recording begins.
             songPositionInBeats -= transport.getQuarterNotesPerBar();
-            recorder.startRecording (recordLatencySamples);
+
+            if (recordingPiano)
+                midiRecorder.startRecording (transport.recordStartPosition);
+            else
+                recorder.startRecording (recordLatencySamples);
         }
     }
     else if (playing)
@@ -192,21 +201,29 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         {
             songPositionInBeats = jump;
             metronome.reset();
+            releasePianoNotes = true;
         }
+    }
+    else if (wasPlaying)
+    {
+        releasePianoNotes = true; // just stopped
     }
     wasPlaying = playing;
 
     if (! (playing && recording))
-        recorder.finishRecording(); // does nothing unless a recording was in progress
+    {
+        recorder.finishRecording();     // these do nothing unless
+        midiRecorder.finishRecording(); // a recording was in progress
+    }
 
     // --- Mic level for the meter (always, so you can check your mic before recording) ---
     if (buffer.getNumChannels() > 0)
         micInputLevel = buffer.getMagnitude (0, startSample, numSamples);
 
-    // --- 1. RECORD ---
+    // --- 1. RECORD the mic ---
     // Right now the buffer holds the microphone's sound (channel 0), so grab it
     // before we clear the buffer. Skip any part of the block that's still count-in.
-    if (playing && recording && buffer.getNumChannels() > 0)
+    if (playing && recordingAudio && buffer.getNumChannels() > 0)
     {
         const double beatsUntilRecordStart = transport.recordStartPosition - songPositionInBeats;
         const int countInSamples = juce::jlimit (0, numSamples, (int) std::ceil (beatsUntilRecordStart * samplesPerBeat - 1.0e-6));
@@ -219,9 +236,37 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     // (and maybe feedback). So we start from silence and ADD the sounds we want.
     bufferToFill.clearActiveBufferRegion();
 
-    // --- 2. The piano. It always listens to your keyboard, playing or not. ---
+    // --- 2. The piano: your keyboard (always live), plus the Piano track's regions ---
     liveMidiBlock.clear();
     midiCollector.removeNextBlockOfMessages (liveMidiBlock, numSamples);
+
+    if (playing && recordingPiano)
+    {
+        // Record the keys you play. You play in time with what you HEAR, which
+        // reaches your ears a little late, so we move each key back by that delay.
+        const double latencyBeats = midiRecordLatencySamples.load() / samplesPerBeat;
+
+        for (const auto metadata : liveMidiBlock)
+        {
+            const auto message = metadata.getMessage();
+            if (! message.isNoteOnOrOff())
+                continue;
+
+            const double beat = songPositionInBeats + metadata.samplePosition / samplesPerBeat - latencyBeats;
+            if (beat >= transport.recordStartPosition) // not during the count-in
+                midiRecorder.addKey (beat, message.getNoteNumber(), message.isNoteOn() ? message.getVelocity() : 0);
+        }
+
+        midiRecorder.setCurrentBeat (songPositionInBeats + numSamples / samplesPerBeat);
+    }
+
+    if (releasePianoNotes)
+        pianoTrack.releaseAllNotes (liveMidiBlock);
+
+    if (playing)
+        pianoTrack.addPlayback (liveMidiBlock, numSamples, songPositionInBeats, samplesPerBeat,
+                                recordingPiano ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
+
     pianoSynth.renderNextBlock (buffer, liveMidiBlock, startSample, numSamples);
 
     if (! playing)
@@ -242,12 +287,10 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     // While recording, the track being recorded on plays only up to where the new
     // take starts (handy during the count-in). The OTHER tracks play normally, so
     // you can record along with them.
-    const int recordTrack = recordingTrackIndex;
-
     for (int track = 0; track < audioTracks.size(); ++track)
         audioTracks[track].addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat,
-                                        (recording && track == recordTrack) ? transport.recordStartPosition.load()
-                                                                            : std::numeric_limits<double>::max());
+                                        (recordingAudio && track == recordTrack) ? transport.recordStartPosition.load()
+                                                                                 : std::numeric_limits<double>::max());
 
     // Move the song forward by the length of this block.
     songPositionInBeats += beatsPerSample * numSamples;
@@ -304,7 +347,13 @@ void MainComponent::toggleRecord()
 
     // Measure how late the recording will be (see AudioRecorder.h), so it lines up with the click.
     if (auto* device = deviceManager.getCurrentAudioDevice())
+    {
         recordLatencySamples = device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
+
+        // For MIDI: the click reaches your ears after the output delay, and your keys
+        // reach the audio thread about one audio block after you press them.
+        midiRecordLatencySamples = device->getOutputLatencyInSamples() + device->getCurrentBufferSizeSamples();
+    }
 
     // The take goes on the highlighted (record) track, starting where the playhead is.
     recordingTrackIndex = tracksBody.getRecordTrackIndex();
@@ -377,6 +426,27 @@ void MainComponent::addFinishedTakeToTimeline()
 
     tracksBody.getAudioHeader (trackIndex)
         .setDescription (file.existsAsFile() ? "Saved " + file.getFileName() : "Couldn't save the WAV file");
+}
+
+void MainComponent::addFinishedMidiTakeToTimeline()
+{
+    if (! midiRecorder.takeNeedsSaving())
+        return;
+
+    auto notes = midiRecorder.getNotes();
+    if (notes.empty())
+        return; // you didn't play anything
+
+    // Put the notes on the Piano track as a region, from where the recording
+    // started to where you stopped. Older regions underneath get trimmed.
+    MidiRegion region;
+    region.name = "Take " + juce::String (++takeNumber);
+    region.notes = std::make_shared<const MidiNotes> (std::move (notes));
+    region.startBeat = midiRecorder.getStartBeat();
+    region.length = juce::jmax (0.25, midiRecorder.getEndBeat() - midiRecorder.getStartBeat());
+
+    tracksBody.saveUndoState();
+    pianoTrack.addRegionOnTop (region);
 }
 
 //==============================================================================
@@ -486,14 +556,22 @@ void MainComponent::applySong (const SongState& song)
     timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
     tracksBody.getPianoHeader().volumeSlider.setValue (song.pianoVolume, juce::sendNotificationSync);
 
-    tracksBody.setSongTracks (song.tracks);
+    tracksBody.setSongTracks (song.tracks, song.pianoRegions);
 
     // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
     takeNumber = 0;
+    const auto checkTakeNumber = [this] (const juce::String& name)
+    {
+        if (name.startsWith ("Take "))
+            takeNumber = juce::jmax (takeNumber, name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue());
+    };
+
     for (const auto& track : song.tracks)
         for (const auto& region : track.regions)
-            if (region.name.startsWith ("Take "))
-                takeNumber = juce::jmax (takeNumber, region.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue());
+            checkTakeNumber (region.name);
+
+    for (const auto& region : song.pianoRegions)
+        checkTakeNumber (region.name);
 
     transport.startPosition = 0.0;
     transport.currentPosition = 0.0;
@@ -605,6 +683,7 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.timeSigDenominator = transport.timeSigDenominator;
     song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
+    song.pianoRegions = pianoTrack.getRegions();
 
     SongFile::CleanupReport cleanup;
     const auto result = SongFile::save (song, songFile, cleanup);
@@ -678,6 +757,7 @@ void MainComponent::timerCallback()
 {
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
+    addFinishedMidiTakeToTimeline();
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -694,7 +774,8 @@ void MainComponent::timerCallback()
 
     // Mic meter on the record track: jump up instantly, fall back down smoothly.
     shownMicLevel = juce::jmax (micInputLevel.load(), shownMicLevel * 0.85f);
-    tracksBody.getAudioHeader (tracksBody.getRecordTrackIndex()).setMeterLevel (shownMicLevel);
+    if (tracksBody.getRecordTrackIndex() != TrackLayout::pianoTrack)
+        tracksBody.getAudioHeader (tracksBody.getRecordTrackIndex()).setMeterLevel (shownMicLevel);
 
     // Last note played.
     const auto count = noteOnCount.load();
@@ -723,6 +804,9 @@ void MainComponent::updateZoom()
     for (int track = 0; track < audioTracks.size(); ++track)
         for (const auto& region : audioTracks[track].getRegions())
             songEnd = juce::jmax (songEnd, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
+
+    for (const auto& region : pianoTrack.getRegions())
+        songEnd = juce::jmax (songEnd, region.getEndBeat());
 
     if (recorder.isRecording())
         songEnd = juce::jmax (songEnd, transport.recordStartPosition.load() + recorder.getLengthInSamples() / samplesPerBeat);

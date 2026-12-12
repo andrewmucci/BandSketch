@@ -14,6 +14,7 @@
 
 #include <vector>
 #include "AudioTrack.h"
+#include "MidiTrack.h"
 
 // Everything in a song, in plain form. MainComponent fills one of these in to
 // save, and reads one back after opening.
@@ -31,6 +32,7 @@ struct SongState
     int timeSigDenominator = 4;
     float pianoVolume = 0.8f;
     std::vector<Track> tracks;
+    std::vector<MidiRegion> pianoRegions;
 };
 
 namespace SongFile

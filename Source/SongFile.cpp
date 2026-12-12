@@ -7,6 +7,12 @@
 //   <AudioTrack name="Audio 1" volume="1">
 //     <Region name="Take 1" file="Audio/Take 1.wav" startBeat="4" clipOffset="0" length="96000"/>
 //   </AudioTrack>
+//   <PianoTrack>
+//     <Notes id="1">                                   <- a recording's notes (shared by its split pieces)
+//       <Note key="60" velocity="90" start="0" length="0.5"/>
+//     </Notes>
+//     <Region name="Take 2" notes="1" startBeat="8" contentOffset="0" length="16"/>
+//   </PianoTrack>
 // </BandSketchSong>
 
 namespace
@@ -116,6 +122,38 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         }
     }
 
+    // The Piano track. Split pieces share one list of notes, so we write each
+    // list once with an ID number, and the regions point at it by number.
+    auto* pianoXml = root.createNewChildElement ("PianoTrack");
+    std::map<const MidiNotes*, int> notesIds;
+
+    for (const auto& region : song.pianoRegions)
+    {
+        auto [entry, isNew] = notesIds.try_emplace (region.notes.get(), (int) notesIds.size() + 1);
+
+        if (isNew)
+        {
+            auto* notesXml = pianoXml->createNewChildElement ("Notes");
+            notesXml->setAttribute ("id", entry->second);
+
+            for (const auto& note : *region.notes)
+            {
+                auto* noteXml = notesXml->createNewChildElement ("Note");
+                noteXml->setAttribute ("key", note.noteNumber);
+                noteXml->setAttribute ("velocity", note.velocity);
+                noteXml->setAttribute ("start", note.startBeat);
+                noteXml->setAttribute ("length", note.lengthInBeats);
+            }
+        }
+
+        auto* regionXml = pianoXml->createNewChildElement ("Region");
+        regionXml->setAttribute ("name", region.name);
+        regionXml->setAttribute ("notes", entry->second);
+        regionXml->setAttribute ("startBeat", region.startBeat);
+        regionXml->setAttribute ("contentOffset", region.contentOffset);
+        regionXml->setAttribute ("length", region.length);
+    }
+
     if (! root.writeTo (songFile))
         return juce::Result::fail ("Couldn't write " + songFile.getFullPathName());
 
@@ -194,6 +232,39 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         }
 
         song.tracks.push_back (std::move (track));
+    }
+
+    if (auto* pianoXml = root->getChildByName ("PianoTrack"))
+    {
+        std::map<int, std::shared_ptr<const MidiNotes>> notesById;
+
+        for (auto* notesXml : pianoXml->getChildWithTagNameIterator ("Notes"))
+        {
+            MidiNotes notes;
+            for (auto* noteXml : notesXml->getChildWithTagNameIterator ("Note"))
+                notes.push_back ({ juce::jlimit (0, 127, noteXml->getIntAttribute ("key", 60)),
+                                   juce::jlimit (1, 127, noteXml->getIntAttribute ("velocity", 100)),
+                                   juce::jmax (0.0, noteXml->getDoubleAttribute ("start")),
+                                   juce::jmax (1.0 / 64.0, noteXml->getDoubleAttribute ("length", 0.25)) });
+
+            std::stable_sort (notes.begin(), notes.end(), [] (const MidiNote& a, const MidiNote& b) { return a.startBeat < b.startBeat; });
+            notesById[notesXml->getIntAttribute ("id")] = std::make_shared<const MidiNotes> (std::move (notes));
+        }
+
+        for (auto* regionXml : pianoXml->getChildWithTagNameIterator ("Region"))
+        {
+            const auto found = notesById.find (regionXml->getIntAttribute ("notes"));
+            if (found == notesById.end())
+                continue;
+
+            MidiRegion region;
+            region.name = regionXml->getStringAttribute ("name");
+            region.notes = found->second;
+            region.startBeat = juce::jmax (0.0, regionXml->getDoubleAttribute ("startBeat"));
+            region.contentOffset = juce::jmax (0.0, regionXml->getDoubleAttribute ("contentOffset"));
+            region.length = juce::jmax (1.0 / 8.0, regionXml->getDoubleAttribute ("length", 4.0));
+            song.pianoRegions.push_back (region);
+        }
     }
 
     if (song.tracks.empty())
