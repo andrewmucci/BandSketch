@@ -102,6 +102,14 @@ MainComponent::MainComponent()
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
+
+    // --- Piano Roll (double-click a MIDI region) ---
+    addChildComponent (pianoRoll);
+    pianoRoll.onCloseClicked = [this] { closePianoRoll(); };
+    tracksBody.onMidiRegionDoubleClicked = [this] (MidiTrack& track, int regionId, const juce::String& name)
+    {
+        openPianoRoll (track, regionId, name);
+    };
     tracksBody.onTracksRearranged = [this] { shownSmartControlsTrack = -2; }; // show the right track's knobs
     tracksBody.onFilesDropped = [this] (juce::Array<juce::File> files, int track, double beat) { importFiles (files, track, beat); };
 
@@ -1018,6 +1026,8 @@ void MainComponent::timerCallback()
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
     updateQuantizeControls();
     updateSmartControls();
+    if (pianoRoll.isVisible())
+        pianoRoll.repaint(); // (the playhead, and any change to the notes)
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -1586,6 +1596,23 @@ void MainComponent::drawBeatIndicator (juce::Graphics& g)
                 area, juce::Justification::centredLeft);
 }
 
+void MainComponent::openPianoRoll (MidiTrack& track, int regionId, const juce::String& trackName)
+{
+    smartControls.setVisible (false);
+    pianoRoll.setVisible (true);
+    resized();                                 // make room for it (sets its size)...
+    pianoRoll.showRegion (track, regionId, trackName); // ...so it can zoom to fit
+}
+
+void MainComponent::closePianoRoll()
+{
+    pianoRoll.close();
+    pianoRoll.setVisible (false);
+    smartControls.setVisible (true);
+    resized();
+    grabKeyboardFocus();
+}
+
 void MainComponent::resized()
 {
     auto area = getLocalBounds().reduced (20);
@@ -1621,8 +1648,12 @@ void MainComponent::resized()
     statusLabel.setBounds (statusRow);
     area.removeFromBottom (12);
 
-    // Smart Controls along the bottom, above the status bar.
+    // Smart Controls along the bottom, above the status bar
+    // (or the Piano Roll in their place, taller, while it's open).
     smartControls.setBounds (area.removeFromBottom (130));
+    pianoRoll.setBounds (smartControls.getBounds().withTop (smartControls.getBottom() - juce::jmin (320, area.getHeight() / 2)));
+    if (pianoRoll.isVisible())
+        area.removeFromBottom (pianoRoll.getHeight() - smartControls.getHeight());
     area.removeFromBottom (12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.

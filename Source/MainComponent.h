@@ -19,6 +19,7 @@
 #include "TimelineView.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
+#include "PianoRollComponent.h"
 #include "SongFile.h"
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -126,6 +127,9 @@ private:
     // --- Effects (the Smart Controls) ---
     juce::AudioBuffer<float> trackBuffer; // scratch space each track is made in (audio thread)
     SmartControlsPanel smartControls;     // the knobs for the selected track
+    PianoRollComponent pianoRoll { transport }; // takes Smart Controls' place while it's open
+    void openPianoRoll (MidiTrack& track, int regionId, const juce::String& trackName);
+    void closePianoRoll();
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
 

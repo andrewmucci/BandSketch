@@ -1719,3 +1719,9 @@ void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
     midi.setRegions (std::move (regions));
     repaint();
 }
+
+void TracksComponent::mouseDoubleClick (const juce::MouseEvent& event)
+{
+    if (const auto midiHit = findMidiRegionAt (event.getPosition()); midiHit && onMidiRegionDoubleClicked)
+        onMidiRegionDoubleClicked (midiOf (midiHit->index), midiHit->region.id, instrumentTracks[midiHit->index].name);
+}

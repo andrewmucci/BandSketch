@@ -45,7 +45,8 @@ target_sources(BandSketch PRIVATE
     Source/SmartControlsPanel.cpp
     Source/AudioImport.cpp
     Source/Bass808.cpp
-    Source/DrumMachine808.cpp)
+    Source/DrumMachine808.cpp
+    Source/PianoRollComponent.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 

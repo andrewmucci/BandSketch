@@ -33,6 +33,7 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseMove (const juce::MouseEvent& event) override;
+    void mouseDoubleClick (const juce::MouseEvent& event) override;
 
     // Dropping audio files from File Explorer.
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
@@ -93,6 +94,9 @@ public:
 
     // Called when tracks are added, deleted or moved (so the Smart Controls can follow).
     std::function<void()> onTracksRearranged;
+
+    // You double-clicked a MIDI region (to open it in the Piano Roll).
+    std::function<void (MidiTrack& track, int regionId, const juce::String& trackName)> onMidiRegionDoubleClicked;
 
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change
