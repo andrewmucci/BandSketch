@@ -5,6 +5,7 @@
 // It doesn't make any sound. It just DRAWS what's in the Transport and the
 // tracks, and changes the Transport when you click the ruler.
 
+#include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Transport.h"
 #include "AudioTrack.h"
@@ -33,6 +34,10 @@ public:
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
+    void mouseUp (const juce::MouseEvent& event) override;
+    void mouseMove (const juce::MouseEvent& event) override; // changes the pointer over regions
+
+    int getSelectedRegionId() const { return selectedRegionId; } // 0 = nothing selected
 
 private:
     // Converting between beats (song position) and pixels (screen position).
@@ -51,11 +56,21 @@ private:
 
     void movePlayheadTo (float x);
 
+    // Regions on screen
+    juce::Rectangle<float> getRegionBounds (const AudioRegion& region) const;
+    std::optional<AudioRegion> findRegionAt (juce::Point<int> position) const;
+    double snapToGrid (double beat) const;
+
     Transport& transport;
     AudioTrack& micTrack;
     AudioRecorder& recorder;
 
     double pixelsPerBeat = 20.0; // the current zoom level
+
+    // Selecting and dragging regions
+    int selectedRegionId = 0;     // 0 = none
+    int draggingRegionId = 0;     // 0 = not dragging
+    double dragStartBeat = 0.0;   // where the region was when the drag began
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TimelineComponent)
 };

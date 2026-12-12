@@ -57,7 +57,11 @@ juce::Rectangle<int> TimelineComponent::getLaneArea (int trackIndex) const
 
 void TimelineComponent::paint (juce::Graphics& g)
 {
-    pixelsPerBeat = getPixelsPerBeat(); // work out the zoom once per redraw
+    // Work out the zoom once per redraw. While you're dragging a region we keep
+    // the zoom still, otherwise the timeline would shift under your mouse.
+    if (draggingRegionId == 0)
+        pixelsPerBeat = getPixelsPerBeat();
+
     drawRuler (g);
     drawLanes (g);
     drawPlayhead (g);
@@ -155,20 +159,23 @@ void TimelineComponent::drawLanes (juce::Graphics& g)
 
 void TimelineComponent::drawAudioRegion (juce::Graphics& g, const AudioRegion& region, juce::Rectangle<int> lane)
 {
+    juce::ignoreUnused (lane);
     const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
-    const float left = beatToX (region.startBeat);
-    const float right = beatToX (region.getEndBeat (samplesPerBeat));
-    const auto box = juce::Rectangle<float> (left, (float) lane.getY() + 4.0f,
-                                             right - left, (float) lane.getHeight() - 8.0f);
+    const auto box = getRegionBounds (region);
+    const float left = box.getX();
+    const float right = box.getRight();
+    const bool selected = region.id == selectedRegionId;
 
     // The box: a translucent fill with a solid outline, like GarageBand.
-    g.setColour (audioRegionColour.withAlpha (0.25f));
+    // The selected region is brighter, with a white outline.
+    g.setColour (audioRegionColour.withAlpha (selected ? 0.5f : 0.25f));
     g.fillRoundedRectangle (box, 5.0f);
-    g.setColour (audioRegionColour);
-    g.drawRoundedRectangle (box, 5.0f, 1.5f);
+    g.setColour (selected ? juce::Colours::white : audioRegionColour);
+    g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText ("Microphone", box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
+    g.setColour (audioRegionColour.brighter (selected ? 0.4f : 0.0f));
 
     // The waveform: one vertical line per pixel, as tall as the loudest sound there.
     const double samplesPerPixel = samplesPerBeat / pixelsPerBeat;
@@ -230,19 +237,110 @@ void TimelineComponent::drawPlayhead (juce::Graphics& g)
 }
 
 //==============================================================================
+// Regions on screen
+
+juce::Rectangle<float> TimelineComponent::getRegionBounds (const AudioRegion& region) const
+{
+    const auto lane = getLaneArea (1); // the Microphone lane
+    const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
+    const float left = beatToX (region.startBeat);
+    const float right = beatToX (region.getEndBeat (samplesPerBeat));
+
+    return { left, (float) lane.getY() + 4.0f, right - left, (float) lane.getHeight() - 8.0f };
+}
+
+std::optional<AudioRegion> TimelineComponent::findRegionAt (juce::Point<int> position) const
+{
+    const auto regions = micTrack.getRegions();
+
+    // Search backwards: regions drawn last are on top, so they win.
+    for (auto it = regions.rbegin(); it != regions.rend(); ++it)
+        if (getRegionBounds (*it).contains (position.toFloat()))
+            return *it;
+
+    return std::nullopt; // "no region here"
+}
+
+double TimelineComponent::snapToGrid (double beat) const
+{
+    // Round to the nearest beat (click): quarter notes in x/4, eighth notes in x/8.
+    const double beatsPerClick = transport.getQuarterNotesPerClick();
+    return std::round (beat / beatsPerClick) * beatsPerClick;
+}
+
+//==============================================================================
 // Mouse
 
 void TimelineComponent::mouseDown (const juce::MouseEvent& event)
 {
+    // Ruler: move the playhead.
     if (getRulerArea().contains (event.getPosition()))
+    {
         movePlayheadTo ((float) event.x);
+        return;
+    }
+
+    if (transport.isRecording)
+        return; // no editing in the middle of a recording
+
+    // Lanes: select the region you clicked on (and get ready to drag it),
+    // or clear the selection if you clicked an empty spot.
+    if (const auto region = findRegionAt (event.getPosition()))
+    {
+        selectedRegionId = region->id;
+        draggingRegionId = region->id;
+        dragStartBeat = region->startBeat;
+    }
+    else
+    {
+        selectedRegionId = 0;
+    }
+
+    repaint();
 }
 
 void TimelineComponent::mouseDrag (const juce::MouseEvent& event)
 {
     // Dragging along the ruler "scrubs" the playhead.
     if (getRulerArea().contains (event.getMouseDownPosition()))
+    {
         movePlayheadTo ((float) event.x);
+        return;
+    }
+
+    if (draggingRegionId == 0)
+        return;
+
+    // How far has the mouse moved since the click, in beats?
+    double newStart = dragStartBeat + event.getDistanceFromDragStartX() / pixelsPerBeat;
+
+    // Snap to the beat grid, unless you're holding Alt (for fine adjustments).
+    if (! event.mods.isAltDown())
+        newStart = snapToGrid (newStart);
+
+    newStart = juce::jmax (0.0, newStart); // can't go before bar 1
+
+    // Update the region on the track. (The audio thread hears the change on its next block.)
+    auto regions = micTrack.getRegions();
+    for (auto& region : regions)
+        if (region.id == draggingRegionId)
+            region.startBeat = newStart;
+
+    micTrack.setRegions (std::move (regions));
+    repaint();
+}
+
+void TimelineComponent::mouseUp (const juce::MouseEvent&)
+{
+    draggingRegionId = 0; // drag finished; the zoom can adjust again
+    repaint();
+}
+
+void TimelineComponent::mouseMove (const juce::MouseEvent& event)
+{
+    // A hand over regions tells you "you can drag this".
+    setMouseCursor (findRegionAt (event.getPosition()) ? juce::MouseCursor::DraggingHandCursor
+                                                        : juce::MouseCursor::NormalCursor);
 }
 
 void TimelineComponent::movePlayheadTo (float x)
@@ -250,9 +348,8 @@ void TimelineComponent::movePlayheadTo (float x)
     if (transport.isRecording)
         return; // don't move the playhead in the middle of a recording
 
-    // Snap to the nearest beat (click), so takes always start neatly on the grid.
-    const double beatsPerClick = transport.getQuarterNotesPerClick();
-    const double beat = juce::jmax (0.0, std::round (xToBeat (x) / beatsPerClick) * beatsPerClick);
+    // Snap to the nearest beat, so takes always start neatly on the grid.
+    const double beat = juce::jmax (0.0, snapToGrid (xToBeat (x)));
 
     transport.startPosition = beat;
 

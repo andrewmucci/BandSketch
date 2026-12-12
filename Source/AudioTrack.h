@@ -26,6 +26,11 @@ private:
 
 struct AudioRegion
 {
+    // Every region gets its own ID number, so we can remember which one is selected
+    // even when the list is copied or reordered.
+    static int makeNewId() { static std::atomic<int> nextId { 1 }; return nextId++; }
+
+    int id = makeNewId();
     std::shared_ptr<const AudioClip> clip; // shared_ptr: the clip lives as long as any region uses it
     double startBeat = 0.0;                // where the box starts on the timeline
     juce::int64 clipOffset = 0;            // first sample of the clip to play (for trimming, later)
