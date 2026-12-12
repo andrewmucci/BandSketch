@@ -35,7 +35,11 @@ MainComponent::MainComponent()
     bpmSlider.setTextValueSuffix (" BPM");
     bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical); // drag the buttons up/down too
     bpmSlider.setWantsKeyboardFocus (false);
-    bpmSlider.onValueChange = [this] { transport.bpm = bpmSlider.getValue(); };
+    bpmSlider.onValueChange = [this]
+    {
+        transport.bpm = bpmSlider.getValue();
+        markSongChanged();
+    };
 
     // Time signature menu. Each item's ID is the numerator * 100 + denominator,
     // so ID 304 means 3/4 and ID 608 means 6/8 (a simple way to pack two numbers into one).
@@ -50,6 +54,7 @@ MainComponent::MainComponent()
         const int id = timeSigMenu.getSelectedId();
         transport.timeSigNumerator = id / 100;
         transport.timeSigDenominator = id % 100;
+        markSongChanged();
         repaint();
     };
 
@@ -68,7 +73,13 @@ MainComponent::MainComponent()
     auto& pianoVolume = tracksBody.getPianoHeader().volumeSlider;
     pianoVolume.setValue (0.8, juce::dontSendNotification);
     pianoVolume.setDoubleClickReturnValue (true, 0.8);
-    pianoVolume.onValueChange = [this, &pianoVolume] { pianoSynth.setVolume ((float) pianoVolume.getValue()); };
+    pianoVolume.onValueChange = [this, &pianoVolume]
+    {
+        pianoSynth.setVolume ((float) pianoVolume.getValue());
+        markSongChanged();
+    };
+
+    tracksBody.onSongChanged = [this] { markSongChanged(); };
 
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (13.0f));
@@ -112,6 +123,12 @@ MainComponent::MainComponent()
     });
 
     updateStatusText();
+
+    // Reopen the song you had open last time (if it's still there).
+    const juce::File lastSong (appSettings->getValue ("lastSongFile"));
+    if (appSettings->getValue ("lastSongFile").isNotEmpty() && lastSong.existsAsFile())
+        loadSongFrom (lastSong);
+
     startTimerHz (30);
 }
 
@@ -370,9 +387,7 @@ juce::File MainComponent::getRecordingsFolder() const
     if (currentSongFile.existsAsFile())
         return currentSongFile.getParentDirectory().getChildFile ("Audio");
 
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-               .getChildFile ("BandSketch")
-               .getChildFile ("Recordings");
+    return SongFile::getRecordingsFolder();
 }
 
 void MainComponent::updateWindowTitle()
@@ -380,21 +395,92 @@ void MainComponent::updateWindowTitle()
     const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension()
                                                          : juce::String ("Untitled");
 
+    // A dot after the name means "changed since you last saved".
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
-        window->setName (songName + " - BandSketch");
+        window->setName (songName + (hasUnsavedChanges ? juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa2")) : juce::String()) + " - BandSketch");
+}
+
+void MainComponent::markSongChanged()
+{
+    if (hasUnsavedChanges || loadingSong)
+        return;
+
+    hasUnsavedChanges = true;
+    updateWindowTitle();
+}
+
+void MainComponent::rememberLastSong()
+{
+    // Stored in the settings file, so the next launch can reopen it.
+    appSettings->setValue ("lastSongFile", currentSongFile.getFullPathName());
+    appSettings->saveIfNeeded();
+}
+
+void MainComponent::askToSaveChanges (std::function<void()> continueWith)
+{
+    if (transport.isRecording)
+    {
+        // Stop first, and give the audio thread a moment to finish the take,
+        // so it's part of what gets saved. Then ask.
+        togglePlay();
+        juce::Timer::callAfterDelay (250, [safeThis = juce::Component::SafePointer<MainComponent> (this), continueWith]
+        {
+            if (safeThis != nullptr)
+                safeThis->askToSaveChanges (continueWith);
+        });
+        return;
+    }
+
+    if (! hasUnsavedChanges)
+    {
+        continueWith(); // nothing to lose: carry straight on
+        return;
+    }
+
+    const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension()
+                                                         : juce::String ("Untitled");
+
+    // Each button returns its own number, which the lambda below receives as `result`.
+    enum { cancelButton = 0, saveButton = 1, dontSaveButton = 2 };
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                             .withTitle ("Unsaved changes")
+                             .withMessage ("Save changes to \"" + songName + "\" first?")
+                             .withButton ("Save", saveButton)
+                             .withButton ("Don't Save", dontSaveButton)
+                             .withButton ("Cancel", cancelButton)
+                             .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [this, continueWith] (int result)
+    {
+        if (result == saveButton)
+            saveSong (continueWith); // carries on only if the save actually happens
+        else if (result == dontSaveButton)
+            continueWith();
+        // Cancel: do nothing, you stay where you were.
+    });
 }
 
 void MainComponent::newSong()
 {
-    if (transport.isPlaying)
-        togglePlay();
+    askToSaveChanges ([this]
+    {
+        if (transport.isPlaying)
+            togglePlay();
 
-    currentSongFile = juce::File();
-    applySong (SongState { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } });
+        currentSongFile = juce::File();
+        applySong (SongState { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } });
+        rememberLastSong(); // (an empty path: next time, start with a new song too)
+    });
 }
 
 void MainComponent::applySong (const SongState& song)
 {
+    // Setting the controls below triggers their "changed" callbacks, which would
+    // mark the song as unsaved. Opening a song isn't a change, so we pause that.
+    loadingSong = true;
+
     // Tempo and time signature: setting the controls WITH notification also updates the transport.
     bpmSlider.setValue (song.bpm, juce::sendNotificationSync);
     timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
@@ -411,27 +497,30 @@ void MainComponent::applySong (const SongState& song)
 
     transport.startPosition = 0.0;
     transport.currentPosition = 0.0;
+
+    loadingSong = false;
+    hasUnsavedChanges = false;
     updateWindowTitle();
     repaint();
 }
 
 void MainComponent::openSong()
 {
-    if (transport.isRecording)
-        return;
+    askToSaveChanges ([this]
+    {
+        // Windows' own Open window. It runs "asynchronously": this function returns
+        // straight away, and the code in the lambda runs later, when you pick a file.
+        fileChooser = std::make_unique<juce::FileChooser> ("Open a song", SongFile::getDefaultSongsFolder(),
+                                                           "*" + SongFile::fileExtension);
 
-    // Windows' own Open window. It runs "asynchronously": this function returns
-    // straight away, and the code in the lambda runs later, when you pick a file.
-    fileChooser = std::make_unique<juce::FileChooser> ("Open a song", SongFile::getDefaultSongsFolder(),
-                                                       "*" + SongFile::fileExtension);
-
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [this] (const juce::FileChooser& chooser)
-                              {
-                                  const auto file = chooser.getResult();
-                                  if (file != juce::File()) // empty = you pressed Cancel
-                                      loadSongFrom (file);
-                              });
+        fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                  [this] (const juce::FileChooser& chooser)
+                                  {
+                                      const auto file = chooser.getResult();
+                                      if (file != juce::File()) // empty = you pressed Cancel
+                                          loadSongFrom (file);
+                                  });
+    });
 }
 
 void MainComponent::loadSongFrom (const juce::File& songFile)
@@ -452,6 +541,7 @@ void MainComponent::loadSongFrom (const juce::File& songFile)
 
     currentSongFile = songFile;
     applySong (song);
+    rememberLastSong();
 
     if (! missingFiles.isEmpty())
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Some audio is missing",
@@ -459,15 +549,23 @@ void MainComponent::loadSongFrom (const juce::File& songFile)
                                                     + missingFiles.joinIntoString ("\n"));
 }
 
-void MainComponent::saveSong()
+void MainComponent::saveSong (std::function<void()> afterSaving)
 {
+    if (transport.isRecording)
+        return; // finish the take first
+
     if (currentSongFile.existsAsFile())
-        writeSongTo (currentSongFile);
+    {
+        if (writeSongTo (currentSongFile) && afterSaving)
+            afterSaving();
+    }
     else
-        saveSongAs(); // never saved yet: ask for a name
+    {
+        saveSongAs (afterSaving); // never saved yet: ask for a name
+    }
 }
 
-void MainComponent::saveSongAs()
+void MainComponent::saveSongAs (std::function<void()> afterSaving)
 {
     if (transport.isRecording)
         return;
@@ -481,11 +579,11 @@ void MainComponent::saveSongAs()
 
     fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::warnAboutOverwriting,
-                              [this] (const juce::FileChooser& chooser)
+                              [this, afterSaving] (const juce::FileChooser& chooser)
                               {
                                   auto file = chooser.getResult();
                                   if (file == juce::File())
-                                      return; // cancelled
+                                      return; // cancelled (so whatever was waiting on the save doesn't happen either)
 
                                   // Every song gets its own folder: "Songs\My Song\My Song.bandsketch".
                                   // (Unless you're already saving inside a folder with that name.)
@@ -494,11 +592,12 @@ void MainComponent::saveSongAs()
                                   if (folder.getFileName() != name)
                                       folder = folder.getChildFile (name);
 
-                                  writeSongTo (folder.getChildFile (name + SongFile::fileExtension));
+                                  if (writeSongTo (folder.getChildFile (name + SongFile::fileExtension)) && afterSaving)
+                                      afterSaving();
                               });
 }
 
-void MainComponent::writeSongTo (const juce::File& songFile)
+bool MainComponent::writeSongTo (const juce::File& songFile)
 {
     SongState song;
     song.bpm = transport.bpm;
@@ -507,25 +606,35 @@ void MainComponent::writeSongTo (const juce::File& songFile)
     song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
 
-    const auto result = SongFile::save (song, songFile);
+    SongFile::CleanupReport cleanup;
+    const auto result = SongFile::save (song, songFile, cleanup);
 
     if (result.failed())
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save the song",
                                                 result.getErrorMessage());
-        return;
+        return false;
     }
 
     currentSongFile = songFile;
+    hasUnsavedChanges = false;
     updateWindowTitle();
+    rememberLastSong();
 
     // Show "Saved ..." in the status bar for a few seconds, then the device info again.
-    statusLabel.setText ("Saved " + songFile.getFullPathName(), juce::dontSendNotification);
+    juce::String message = "Saved " + songFile.getFullPathName();
+    if (cleanup.filesRecycled > 0)
+        message << "\nMoved " << cleanup.filesRecycled << " unused take" << (cleanup.filesRecycled == 1 ? "" : "s")
+                << " (" << juce::File::descriptionOfSizeInBytes (cleanup.bytesRecycled) << ") to the Recycle Bin";
+
+    statusLabel.setText (message, juce::dontSendNotification);
     juce::Timer::callAfterDelay (4000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
     {
         if (safeThis != nullptr)
             safeThis->updateStatusText();
     });
+
+    return true;
 }
 
 void MainComponent::parentHierarchyChanged()

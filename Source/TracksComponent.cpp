@@ -23,6 +23,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         audioHeaders[(size_t) i].volumeSlider.onValueChange = [this, i]
         {
             audioTracks[i].volume = (float) audioHeaders[(size_t) i].volumeSlider.getValue();
+            notifySongChanged();
         };
     }
 
@@ -192,6 +193,8 @@ void TracksComponent::pushUndoSnapshot (Snapshot snapshot)
 
     if (undoStack.size() > maxUndoSteps)
         undoStack.erase (undoStack.begin()); // forget the oldest step
+
+    notifySongChanged(); // every edit saves an undo step first, so this catches them all
 }
 
 void TracksComponent::undo()
@@ -201,6 +204,7 @@ void TracksComponent::undo()
 
     redoStack.push_back (takeSnapshot());
     restoreSnapshot (undoStack.back());
+    notifySongChanged();
     undoStack.pop_back();
 }
 
@@ -211,6 +215,7 @@ void TracksComponent::redo()
 
     undoStack.push_back (takeSnapshot());
     restoreSnapshot (redoStack.back());
+    notifySongChanged();
     redoStack.pop_back();
 }
 

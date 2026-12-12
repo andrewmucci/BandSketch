@@ -40,9 +40,23 @@ namespace SongFile
     // Where songs go by default: Documents\BandSketch\Songs
     juce::File getDefaultSongsFolder();
 
-    // Writes the song file. Any audio that isn't in this song's Audio folder yet
-    // (new takes, or every take after a "Save As") is copied there first.
-    juce::Result save (const SongState& song, const juce::File& songFile);
+    // Where takes go while a song has never been saved: Documents\BandSketch\Recordings
+    juce::File getRecordingsFolder();
+
+    // What saving tidied up, so we can tell you.
+    struct CleanupReport
+    {
+        int filesRecycled = 0;
+        juce::int64 bytesRecycled = 0;
+    };
+
+    // Writes the song file, and keeps your disk tidy:
+    //  - Takes waiting in Recordings are MOVED into this song's Audio folder.
+    //    (Takes from another song, after a "Save As", are copied: that song still needs them.)
+    //  - WAV files in this song's Audio folder that no region uses any more, and
+    //    leftover takes in Recordings, go to the Windows Recycle Bin (not deleted
+    //    for good: you can restore them from there).
+    juce::Result save (const SongState& song, const juce::File& songFile, CleanupReport& cleanup);
 
     // Reads a song file. If some WAV files are missing, the song still opens
     // without those regions, and `warnings` says which files couldn't be found.

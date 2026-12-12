@@ -18,7 +18,18 @@ public:
     }
 
     void shutdown() override       { mainWindow = nullptr; } // closes the window
-    void systemRequestedQuit() override { quit(); }
+    // Closing the window (or Windows asking us to quit): check for unsaved changes first.
+    void systemRequestedQuit() override
+    {
+        if (mainWindow != nullptr)
+            if (auto* content = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+            {
+                content->askToSaveChanges ([] { juce::JUCEApplication::getInstance()->quit(); });
+                return;
+            }
+
+        quit();
+    }
 
 private:
     // The actual desktop window (title bar, minimise/maximise/close buttons).

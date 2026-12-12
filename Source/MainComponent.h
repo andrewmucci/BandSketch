@@ -42,6 +42,10 @@ public:
     // Ctrl+N = new, Ctrl+O = open, Ctrl+S = save, Ctrl+Shift+S = save as
     bool keyPressed (const juce::KeyPress& key) override;
 
+    // If the song has unsaved changes, asks "Save changes?" first. Then runs
+    // `continueWith`, unless you pressed Cancel. (Used by New, Open and quitting.)
+    void askToSaveChanges (std::function<void()> continueWith);
+
 private:
     // Called on a background MIDI thread whenever a key/knob/pad sends something.
     void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& message) override;
@@ -65,11 +69,15 @@ private:
     // Songs
     void newSong();
     void openSong();
-    void saveSong();   // Save: to the current file, or asks for a name the first time
-    void saveSongAs(); // Save As: always asks for a name
-    void writeSongTo (const juce::File& songFile);
+    // Save: to the current file, or asks for a name the first time. Save As: always asks.
+    // `afterSaving` runs only if the save really happened (not if you cancel).
+    void saveSong (std::function<void()> afterSaving = {});
+    void saveSongAs (std::function<void()> afterSaving = {});
+    bool writeSongTo (const juce::File& songFile); // true if it worked
     void loadSongFrom (const juce::File& songFile);
     void applySong (const SongState& song);
+    void markSongChanged();
+    void rememberLastSong();
     void updateWindowTitle();
     juce::File getRecordingsFolder() const; // where new takes are written
 
@@ -126,6 +134,8 @@ private:
     juce::TextButton saveButton { "Save" };
     juce::TextButton saveAsButton { "Save As..." };
     juce::File currentSongFile;                    // empty until the song is saved or opened
+    bool hasUnsavedChanges = false;                // shows the dot in the title bar
+    bool loadingSong = false;                      // true while applySong() sets the controls
     std::unique_ptr<juce::FileChooser> fileChooser; // the Open/Save window (kept alive while it's open)
     juce::Label statusLabel;
     juce::Label midiLabel;

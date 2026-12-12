@@ -45,6 +45,10 @@ public:
     std::vector<SongState::Track> getSongTracks() const;
     void setSongTracks (const std::vector<SongState::Track>& tracks);
 
+    // Called whenever the song changes (an edit, a recording, undo, a volume...),
+    // so MainComponent can show the "unsaved changes" dot.
+    std::function<void()> onSongChanged;
+
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change
     void undo();          // Ctrl+Z
@@ -62,6 +66,7 @@ private:
     Snapshot takeSnapshot() const;
     void restoreSnapshot (const Snapshot& snapshot);
     void pushUndoSnapshot (Snapshot snapshot);
+    void notifySongChanged() { if (onSongChanged) onSongChanged(); }
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
 
     std::vector<Snapshot> undoStack, redoStack;

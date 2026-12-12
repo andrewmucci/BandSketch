@@ -31,10 +31,14 @@ namespace
 
             if (clip.file.existsAsFile())
             {
-                // It's somewhere else (the Recordings folder, or another song): copy it in.
-                const auto copy = audioFolder.getNonexistentChildFile (clip.file.getFileNameWithoutExtension(), ".wav");
-                if (clip.file.copyFileTo (copy))
-                    clip.file = copy;
+                // It's somewhere else. A take waiting in Recordings is MOVED in (no
+                // duplicate left behind). A take from another song is COPIED, because
+                // that song still needs its own file.
+                const auto destination = audioFolder.getNonexistentChildFile (clip.file.getFileNameWithoutExtension(), ".wav");
+                const bool fromRecordings = clip.file.isAChildOf (SongFile::getRecordingsFolder());
+
+                if (fromRecordings ? clip.file.moveFileTo (destination) : clip.file.copyFileTo (destination))
+                    clip.file = destination;
             }
             else
             {
@@ -55,7 +59,35 @@ juce::File SongFile::getDefaultSongsFolder()
                .getChildFile ("Songs");
 }
 
-juce::Result SongFile::save (const SongState& song, const juce::File& songFile)
+juce::File SongFile::getRecordingsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("BandSketch")
+               .getChildFile ("Recordings");
+}
+
+namespace
+{
+    // Sends every WAV in `folder` that isn't in `filesInUse` to the Recycle Bin.
+    void recycleUnusedTakes (const juce::File& folder, const juce::Array<juce::File>& filesInUse,
+                             SongFile::CleanupReport& cleanup)
+    {
+        for (const auto& wav : folder.findChildFiles (juce::File::findFiles, false, "*.wav"))
+        {
+            if (filesInUse.contains (wav))
+                continue;
+
+            const auto size = wav.getSize();
+            if (wav.moveToTrash())
+            {
+                ++cleanup.filesRecycled;
+                cleanup.bytesRecycled += size;
+            }
+        }
+    }
+}
+
+juce::Result SongFile::save (const SongState& song, const juce::File& songFile, CleanupReport& cleanup)
 {
     if (! songFile.getParentDirectory().createDirectory())
         return juce::Result::fail ("Couldn't create the folder " + songFile.getParentDirectory().getFullPathName());
@@ -86,6 +118,17 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile)
 
     if (! root.writeTo (songFile))
         return juce::Result::fail ("Couldn't write " + songFile.getFullPathName());
+
+    // The song is safely written, so now tidy up. Which files does it use?
+    juce::Array<juce::File> filesInUse;
+    for (const auto& track : song.tracks)
+        for (const auto& region : track.regions)
+            filesInUse.addIfNotAlreadyThere (region.clip->file);
+
+    // Nothing is lost for good here: the clips are still in memory, so if you undo
+    // a delete after saving, the next save simply writes the WAV file again.
+    recycleUnusedTakes (getAudioFolder (songFile), filesInUse, cleanup);
+    recycleUnusedTakes (getRecordingsFolder(), filesInUse, cleanup);
 
     return juce::Result::ok();
 }
