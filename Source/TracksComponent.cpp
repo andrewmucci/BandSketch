@@ -1075,19 +1075,28 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
             });
             return;
         }
-        if (const auto hit = findRegionAt (event.getPosition()); hit && hit->region.numTakes > 1)
+        if (const auto hit = findRegionAt (event.getPosition()))
         {
-            showTakeMenu (hit->region.numTakes, hit->region.currentTake, [this, track = hit->track, id = hit->region.id] (int take)
+            // Right-click an audio region: make it an instrument, or pick a take.
+            juce::PopupMenu menu;
+            menu.addItem ("Make Instrument (Sampler)", [this, region = hit->region] { makeInstrumentFromRegion (region); });
+
+            if (hit->region.numTakes > 1)
             {
-                saveUndoState();
-                auto regions = audioTracks[track].getRegions();
-                for (auto& r : regions)
-                    if (r.id == id)
-                        r.chooseTake (take);
-                audioTracks[track].setRegions (std::move (regions));
-                notifySongChanged();
-                repaint();
-            });
+                menu.addSeparator();
+                addTakeItems (menu, hit->region.numTakes, hit->region.currentTake, [this, track = hit->track, id = hit->region.id] (int take)
+                {
+                    saveUndoState();
+                    auto regions = audioTracks[track].getRegions();
+                    for (auto& r : regions)
+                        if (r.id == id)
+                            r.chooseTake (take);
+                    audioTracks[track].setRegions (std::move (regions));
+                    notifySongChanged();
+                    repaint();
+                });
+            }
+            menu.showMenuAsync (juce::PopupMenu::Options());
             return;
         }
     }
@@ -1807,9 +1816,105 @@ void TracksComponent::mouseDoubleClick (const juce::MouseEvent& event)
 void TracksComponent::showTakeMenu (int numTakes, int currentTake, std::function<void (int take)> choose)
 {
     juce::PopupMenu menu;
+    addTakeItems (menu, numTakes, currentTake, std::move (choose));
+    menu.showMenuAsync (juce::PopupMenu::Options());
+}
+
+void TracksComponent::addTakeItems (juce::PopupMenu& menu, int numTakes, int currentTake, std::function<void (int take)> choose)
+{
     menu.addSectionHeader ("Takes (from loop recording)");
     for (int take = 0; take < numTakes; ++take)
         menu.addItem ("Take " + juce::String (take + 1), true, take == currentTake,
                       [choose, take] { choose (take); });
-    menu.showMenuAsync (juce::PopupMenu::Options());
+}
+
+//==============================================================================
+// The Sampler
+//
+// "Make Instrument" saves the region's sound as a WAV file, plus a tiny SFZ
+// file that says "play this sound on every key: at its own pitch on C3 (middle
+// C), higher on higher keys, lower on lower keys". Both go in
+// Documents\BandSketch\Instruments\Samples\<name>, so the new instrument also
+// shows up in every instrument menu (and keeps working in saved songs).
+// A new instrument track is made, already playing it.
+
+void TracksComponent::makeInstrumentFromRegion (const AudioRegion& region)
+{
+    const auto showProblem = [] (const juce::String& message)
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle ("Make Instrument").withMessage (message).withButton ("OK", 0), nullptr);
+    };
+
+    if (instrumentTracks.size() >= InstrumentTrackList::maxTracks)
+        return showProblem ("There's no room for another instrument track (the most is "
+                            + juce::String (InstrumentTrackList::maxTracks) + "). Delete one first.");
+
+    // --- The sound: the part of the clip the region plays, minus silence at either end ---
+    const auto& audio = region.clip->audio;
+    const int channels = audio.getNumChannels();
+    auto first = region.clipOffset;
+    auto last = juce::jmin (region.clipOffset + region.length, region.clip->getLength()); // (one past the end)
+
+    const auto isQuiet = [&] (juce::int64 i)
+    {
+        for (int c = 0; c < channels; ++c)
+            if (std::abs (audio.getSample (c, (int) i)) > 0.003f) // about -50 dB
+                return false;
+        return true;
+    };
+    while (first < last && isQuiet (first))    ++first;
+    while (last > first && isQuiet (last - 1)) --last;
+
+    const int length = (int) (last - first);
+    if (length < 64)
+        return showProblem ("This region is silent, so there's nothing to play.");
+
+    // Start a tiny bit before the sound (so its attack isn't clipped), with short fades: no clicks.
+    const int lead = (int) juce::jmin ((juce::int64) 64, first - region.clipOffset);
+    juce::AudioBuffer<float> sample (channels, length + lead);
+    for (int c = 0; c < channels; ++c)
+        sample.copyFrom (c, 0, audio, c, (int) first - lead, length + lead);
+    const int fade = juce::jmin (64, sample.getNumSamples() / 4);
+    sample.applyGainRamp (0, fade, 0.0f, 1.0f);
+    sample.applyGainRamp (sample.getNumSamples() - fade, fade, 1.0f, 0.0f);
+
+    // --- Save it, with its SFZ file ---
+    const auto name = region.name + " Sampler";
+    const auto folder = SongFile::getInstrumentsFolder().getChildFile ("Samples")
+                            .getNonexistentChildFile (juce::File::createLegalFileName (name), {}, false);
+    if (! folder.createDirectory())
+        return showProblem ("Couldn't make the folder " + folder.getFullPathName());
+
+    const AudioClip clip (std::move (sample), region.clip->sampleRate);
+    if (clip.saveToWavFile (folder, "sample") == juce::File())
+        return showProblem ("Couldn't save the sound in " + folder.getFullPathName());
+
+    const auto sfzFile = folder.getChildFile (folder.getFileName() + ".sfz");
+    const juce::String sfz =
+        "// Made by BandSketch from \"" + region.name + "\".\n"
+        "// The sound plays at its own pitch on C3 (middle C); higher keys play it higher.\n"
+        "// You can edit this file (it's plain text): see https://sfzformat.com\n"
+        "\n"
+        "<global>\n"
+        "ampeg_attack=0.002\n"
+        "ampeg_release=0.25   // fade out this fast (seconds) when you let go of the key\n"
+        "amp_veltrack=70      // harder = louder, but soft notes are still heard\n"
+        "\n"
+        "<region> sample=sample.wav pitch_keycenter=60 lokey=0 hikey=127\n";
+    if (! sfzFile.replaceWithText (sfz))
+        return showProblem ("Couldn't save " + sfzFile.getFullPathName());
+
+    // --- A new instrument track, playing it ---
+    addInstrumentTrack();
+    const int index = instrumentTracks.size() - 1;
+    instrumentTracks[index].name = name;
+    refreshInstrumentMenus(); // (so it's in every menu, and this track's menu shows it)
+    chooseInstrument (index, SongFile::instrumentToText (sfzFile), false);
+    refreshInstrumentMenus();
+    shownInstrumentStates[(size_t) index] = SfzInstrument::State::none; // redraw the header (its new name)
+    updateInstrumentHeaders();
+    notifySongChanged();
+    if (onTracksRearranged)
+        onTracksRearranged();
 }

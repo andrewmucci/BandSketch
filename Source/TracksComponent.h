@@ -161,6 +161,11 @@ private:
                                    : region.name;
     }
     void showTakeMenu (int numTakes, int currentTake, std::function<void (int take)> choose);
+    void addTakeItems (juce::PopupMenu& menu, int numTakes, int currentTake, std::function<void (int take)> choose);
+
+    // The Sampler: turn an audio region into an instrument you can play on your
+    // keyboard (on a new instrument track). See TracksComponent.cpp.
+    void makeInstrumentFromRegion (const AudioRegion& region);
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
 
     std::vector<Snapshot> undoStack, redoStack;
