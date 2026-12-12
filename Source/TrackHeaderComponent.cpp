@@ -23,6 +23,13 @@ TrackHeaderComponent::TrackHeaderComponent()
     soloButton.setTooltip ("Solo: hear only this track (and other soloed ones)");
 
     addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
+
+    addChildComponent (nameEditor);
+    nameEditor.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    nameEditor.setInputRestrictions (40);
+    nameEditor.onReturnKey = [this] { finishRenaming (true); };
+    nameEditor.onEscapeKey = [this] { finishRenaming (false); };
+    nameEditor.onFocusLost = [this] { finishRenaming (true); }; // clicking elsewhere keeps what you typed
     instrumentMenu.setWantsKeyboardFocus (false);
 }
 
@@ -115,6 +122,41 @@ void TrackHeaderComponent::resized()
     bottomRow.removeFromRight (8);
     volumeSlider.setBounds (bottomRow);
     instrumentMenu.setBounds (20, 31, getWidth() - 70, 20); // the description's line
+}
+
+void TrackHeaderComponent::mouseDoubleClick (const juce::MouseEvent& event)
+{
+    if (event.y < 34 && onRenameRequested) // on the name
+        onRenameRequested();
+}
+
+void TrackHeaderComponent::startRenaming (const juce::String& currentName)
+{
+    nameEditor.setBounds (getLocalBounds().reduced (16, 6).removeFromTop (26).withTrimmedRight (40));
+    nameEditor.setText (currentName, false);
+    nameEditor.setVisible (true);
+    nameEditor.grabKeyboardFocus();
+    nameEditor.selectAll();
+}
+
+void TrackHeaderComponent::finishRenaming (bool keepNewName)
+{
+    if (! nameEditor.isVisible())
+        return; // (already finished: Enter, then losing focus, would otherwise do it twice)
+
+    nameEditor.setVisible (false);
+    const auto newName = nameEditor.getText().trim();
+
+    // Hand the keyboard back to the main window, so Space, Ctrl+Z, etc. work again.
+    for (auto* parent = getParentComponent(); parent != nullptr; parent = parent->getParentComponent())
+        if (parent->getWantsKeyboardFocus())
+        {
+            parent->grabKeyboardFocus();
+            break;
+        }
+
+    if (keepNewName && newName.isNotEmpty() && onRename)
+        onRename (newName);
 }
 
 void TrackHeaderComponent::mouseDown (const juce::MouseEvent& event)

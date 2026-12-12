@@ -20,6 +20,12 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
+    void mouseDoubleClick (const juce::MouseEvent& event) override;
+
+    // Renaming: double-click the name (or the owner calls startRenaming), type, press Enter.
+    void startRenaming (const juce::String& currentName);
+    std::function<void()> onRenameRequested;                  // the name was double-clicked
+    std::function<void (const juce::String& newName)> onRename; // you typed a new name
 
     juce::Slider volumeSlider;
     juce::TextButton muteButton { "M" }, soloButton { "S" }; // toggle on/off when clicked
@@ -34,6 +40,9 @@ private:
     bool isRecordTarget = false;
     bool showsMeter = true;
     float meterLevel = 0.0f;
+
+    juce::TextEditor nameEditor; // only visible while renaming
+    void finishRenaming (bool keepNewName);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackHeaderComponent)
 };

@@ -44,9 +44,20 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             midiOf (i).soloed = instrumentHeaders[(size_t) i].soloButton.getToggleState();
             notifySongChanged();
         };
+        header.onRenameRequested = [this, i] { instrumentHeaders[(size_t) i].startRenaming (instrumentTracks[i].name); };
+        header.onRename = [this, i] (const juce::String& newName)
+        {
+            instrumentTracks[i].name = newName;
+            shownInstrumentStates[(size_t) i] = SfzInstrument::State::none; // redraw the header's name
+            updateInstrumentHeaders();
+            notifySongChanged();
+            if (onTracksRearranged)
+                onTracksRearranged(); // (the Smart Controls panel shows the name too)
+        };
         header.onRightClick = [this, i]
         {
             juce::PopupMenu menu;
+            menu.addItem ("Rename Track", [this, i] { instrumentHeaders[(size_t) i].startRenaming (instrumentTracks[i].name); });
             menu.addItem ("Delete Track", instrumentTracks.size() > 1 && ! transport.isRecording,
                           false, [this, i] { deleteInstrumentTrack (i); });
             menu.showMenuAsync (juce::PopupMenu::Options());
@@ -96,9 +107,19 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             audioTracks[i].soloed = audioHeaders[(size_t) i].soloButton.getToggleState();
             notifySongChanged();
         };
+        header.onRenameRequested = [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); };
+        header.onRename = [this, i] (const juce::String& newName)
+        {
+            audioTracks[i].name = newName;
+            audioHeaders[(size_t) i].setTrack (newName, "Audio track  -  click to record here", audioTrackColour);
+            notifySongChanged();
+            if (onTracksRearranged)
+                onTracksRearranged();
+        };
         header.onRightClick = [this, i]
         {
             juce::PopupMenu menu;
+            menu.addItem ("Rename Track", [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); });
             menu.addItem ("Delete Track", audioTracks.size() > 1 && ! transport.isRecording,
                           false, [this, i] { deleteAudioTrack (i); });
             menu.showMenuAsync (juce::PopupMenu::Options());
