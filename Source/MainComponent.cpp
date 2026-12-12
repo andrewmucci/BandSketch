@@ -15,7 +15,7 @@ MainComponent::MainComponent()
     settingsButton.setWantsKeyboardFocus (false); // keep the spacebar for play/stop
 
     // --- Song buttons ---
-    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton })
+    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton, &exportButton })
     {
         addAndMakeVisible (button);
         button->setWantsKeyboardFocus (false);
@@ -24,6 +24,8 @@ MainComponent::MainComponent()
     openButton.onClick = [this] { openSong(); };
     saveButton.onClick = [this] { saveSong(); };
     saveAsButton.onClick = [this] { saveSongAs(); };
+    exportButton.onClick = [this] { exportSong(); };
+    exportButton.setTooltip ("Mix the whole song down to a WAV file (Ctrl+E)");
 
     // --- Transport controls ---
     addAndMakeVisible (playButton);
@@ -230,6 +232,15 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     const int startSample = bufferToFill.startSample;
     const int numSamples = bufferToFill.numSamples;
 
+    // Export is using the instruments and effects right now? Then play silence
+    // (TRY to lock: the audio thread must never wait).
+    const juce::SpinLock::ScopedTryLockType engine (engineLock);
+    if (! engine.isLocked())
+    {
+        bufferToFill.clearActiveBufferRegion();
+        return;
+    }
+
     const bool playing = transport.isPlaying;
     const bool recording = transport.isRecording;
     const int recordTrack = recordingTrackIndex;
@@ -336,6 +347,40 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         pianoTrack.addPlayback (liveMidiBlock, numSamples, songPositionInBeats, samplesPerBeat,
                                 recordingPiano ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
 
+    mixTracks (buffer, startSample, numSamples, liveMidiBlock, songPositionInBeats, samplesPerBeat, playing,
+               recordingAudio ? recordTrack : noTrack, transport.recordStartPosition.load());
+
+    if (! playing)
+    {
+        // Stopped: the playhead waits where you last started (or clicked).
+        songPositionInBeats = transport.startPosition;
+        transport.currentPosition = songPositionInBeats;
+        metronome.reset();
+        return;
+    }
+
+    // --- 4. The metronome (no effects on it) ---
+    if (transport.clickEnabled)
+        metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
+                          transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
+
+    // Move the song forward by the length of this block.
+    songPositionInBeats += beatsPerSample * numSamples;
+    transport.currentPosition = songPositionInBeats;
+}
+
+//==============================================================================
+// Mixing: the Piano and every audio track, each through its own Smart Controls.
+// Used by the audio thread, and by Export (which renders the song much faster
+// than real time while the live audio waits).
+//
+// silentFromTrack / silentFromBeat: while recording, the track being recorded on
+// plays only up to where the new take starts.
+
+void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
+                               juce::MidiBuffer& pianoMidi, double songPosition, double samplesPerBeat,
+                               bool playing, int silentFromTrack, double silentFromBeat)
+{
     // Each track is made in its own scratch buffer, sent through that track's
     // effects (the Smart Controls), and then added to the output.
     const auto mixTrackIntoOutput = [&]
@@ -357,9 +402,9 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
 
     // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
     trackBuffer.clear (0, numSamples);
-    const bool usingSfz = sfzPiano.render (trackBuffer, 0, numSamples, liveMidiBlock);
+    const bool usingSfz = sfzPiano.render (trackBuffer, 0, numSamples, pianoMidi);
     if (! usingSfz)
-        pianoSynth.renderNextBlock (trackBuffer, liveMidiBlock, 0, numSamples);
+        pianoSynth.renderNextBlock (trackBuffer, pianoMidi, 0, numSamples);
 
     if (usingSfz != wasUsingSfz)
     {
@@ -378,7 +423,7 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         pianoOutputLevel = 0.0f;
     }
 
-    // --- 3. Every audio track's regions ---
+    // Every audio track's regions.
     // While recording, the track being recorded on plays only up to where the new
     // take starts (handy during the count-in). The OTHER tracks play normally, so
     // you can record along with them. (Even when stopped we still run the effects,
@@ -388,9 +433,8 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         trackBuffer.clear (0, numSamples);
 
         if (playing)
-            audioTracks[track].addPlayback (trackBuffer, 0, numSamples, songPositionInBeats, samplesPerBeat,
-                                            (recordingAudio && track == recordTrack) ? transport.recordStartPosition.load()
-                                                                                     : std::numeric_limits<double>::max());
+            audioTracks[track].addPlayback (trackBuffer, 0, numSamples, songPosition, samplesPerBeat,
+                                            track == silentFromTrack ? silentFromBeat : std::numeric_limits<double>::max());
 
         auto& audioTrack = audioTracks[track];
         audioTrack.effects.process (trackBuffer, numSamples, samplesPerBeat);
@@ -404,24 +448,6 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
             audioTrack.outputLevel = 0.0f;
         }
     }
-
-    if (! playing)
-    {
-        // Stopped: the playhead waits where you last started (or clicked).
-        songPositionInBeats = transport.startPosition;
-        transport.currentPosition = songPositionInBeats;
-        metronome.reset();
-        return;
-    }
-
-    // --- 4. The metronome (no effects on it) ---
-    if (transport.clickEnabled)
-        metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
-                          transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
-
-    // Move the song forward by the length of this block.
-    songPositionInBeats += beatsPerSample * numSamples;
-    transport.currentPosition = songPositionInBeats;
 }
 
 void MainComponent::releaseResources()
@@ -882,6 +908,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('o', ctrl, 0))      { openSong();   return true; }
     if (key == juce::KeyPress ('s', ctrl, 0))      { saveSong();   return true; }
     if (key == juce::KeyPress ('s', ctrlShift, 0)) { saveSongAs(); return true; }
+    if (key == juce::KeyPress ('e', ctrl, 0))      { exportSong(); return true; }
     if (key == juce::KeyPress ('y', ctrl, 0)
          || key == juce::KeyPress ('z', ctrlShift, 0)) { tracksBody.redo(); return true; }
 
@@ -1002,6 +1029,192 @@ void MainComponent::updatePianoHeader()
                             : state == SfzInstrument::State::failed  ? "Piano  (couldn't load)"
                                                                      : "Piano";
     tracksBody.getPianoHeader().setTrack (name, {}, juce::Colour (0xff5c9ded));
+}
+
+//==============================================================================
+// Export: mix the whole song down to a stereo WAV file
+
+namespace
+{
+    // Runs a job on a background thread with a progress bar and a Cancel button.
+    class BackgroundJob : public juce::ThreadWithProgressWindow
+    {
+    public:
+        BackgroundJob (const juce::String& title, std::function<void (BackgroundJob&)> workToDo,
+                       std::function<void (bool cancelled)> whenDone)
+            : ThreadWithProgressWindow (title, true, true), work (std::move (workToDo)), done (std::move (whenDone)) {}
+
+        void run() override                       { work (*this); }
+        void threadComplete (bool cancelled) override { done (cancelled); }
+
+    private:
+        std::function<void (BackgroundJob&)> work;
+        std::function<void (bool)> done;
+    };
+}
+
+void MainComponent::exportSong()
+{
+    if (transport.isRecording || exportJob != nullptr)
+        return;
+    if (transport.isPlaying)
+        togglePlay(); // stop first
+
+    // Suggest Documents\BandSketch\Exports\<song name>.wav
+    const auto exportsFolder = SongFile::getDefaultSongsFolder().getSiblingFile ("Exports");
+    exportsFolder.createDirectory();
+    const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Export the song as a WAV file",
+                                                       exportsFolder.getChildFile (songName + ".wav"), "*.wav");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  const auto file = chooser.getResult();
+                                  if (file != juce::File())
+                                      startExport (file.withFileExtension ("wav"));
+                              });
+}
+
+void MainComponent::startExport (const juce::File& wavFile)
+{
+    auto result = std::make_shared<ExportResult>();
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    exportJob = std::make_unique<BackgroundJob> ("Exporting \"" + wavFile.getFileName() + "\"...",
+        [this, wavFile, result] (BackgroundJob& job) { *result = renderSongToFile (wavFile, job); },
+        [safeThis, wavFile, result] (bool cancelled)
+        {
+            // We can't delete the job from inside its own callback, so do it a moment later.
+            juce::MessageManager::callAsync ([safeThis, wavFile, result, cancelled]
+            {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->exportJob.reset();
+
+                if (cancelled || result->cancelled)
+                {
+                    wavFile.deleteFile(); // don't leave half a song behind
+                    return;
+                }
+
+                if (! result->ok)
+                {
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Export failed", result->error);
+                    return;
+                }
+
+                // Louder than full scale = the loudest moments were clipped (flattened) in the file.
+                auto message = "Saved " + wavFile.getFileName() + ".";
+                if (result->peak > 1.0f)
+                    message << "\n\nHeads up: the mix got louder than the maximum ("
+                            << juce::String (juce::Decibels::gainToDecibels (result->peak), 1)
+                            << " dB over), so the loudest moments are clipped. Turning some track volumes down will fix it.";
+
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                                  .withIconType (juce::MessageBoxIconType::InfoIcon)
+                                                  .withTitle ("Export finished")
+                                                  .withMessage (message)
+                                                  .withButton ("Show in Folder", 1)
+                                                  .withButton ("OK", 0),
+                                              [wavFile] (int button)
+                                              {
+                                                  if (button == 1)
+                                                      wavFile.revealToUser();
+                                              });
+            });
+        });
+
+    exportJob->launchThread();
+}
+
+MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job)
+{
+    // Runs on the export's background thread. While we hold the engine lock, the
+    // audio thread plays silence and leaves the instruments and effects to us.
+    ExportResult result;
+    const juce::SpinLock::ScopedLockType engine (engineLock);
+
+    const double sampleRate = currentSampleRate;
+    const double samplesPerBeat = transport.getSamplesPerBeat (sampleRate);
+
+    // Where does the song end? At the end of the last region.
+    double endBeat = 0.0;
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            endBeat = juce::jmax (endBeat, region.getEndBeat (samplesPerBeat));
+    for (const auto& region : pianoTrack.getRegions())
+        endBeat = juce::jmax (endBeat, region.getEndBeat());
+
+    if (endBeat <= 0.0)
+    {
+        result.error = "The song is empty: record something first.";
+        return result;
+    }
+
+    // Plus 3 seconds, so the last notes, echoes and reverb can ring out.
+    const auto totalSamples = (juce::int64) (endBeat * samplesPerBeat + sampleRate * 3.0);
+
+    // Open a stereo 24-bit WAV file.
+    wavFile.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wavFile);
+    juce::WavAudioFormat wav;
+    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                   .withSampleRate (sampleRate)
+                                                   .withNumChannels (2)
+                                                   .withBitsPerSample (24));
+    if (writer == nullptr)
+    {
+        result.error = "Couldn't write to " + wavFile.getFullPathName() + ". Is it open in another program?";
+        return result;
+    }
+
+    // Start clean: no leftover notes, echoes or reverb from what you played live.
+    const auto clearEverything = [this]
+    {
+        juce::MidiBuffer releaseKeys;
+        pianoTrack.releaseAllNotes (releaseKeys);
+        pianoSynth.allNotesOff (0, false);
+        pianoEffects.reset();
+        for (int track = 0; track < audioTracks.size(); ++track)
+            audioTracks[track].effects.reset();
+    };
+    clearEverything();
+
+    // Render the song block by block: the same mixing the audio thread does,
+    // just as fast as the computer can go (no click, no microphone).
+    constexpr int blockSize = 1024;
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer pianoMidi;
+    double songPosition = 0.0;
+
+    for (juce::int64 done = 0; done < totalSamples; done += blockSize)
+    {
+        if (job.threadShouldExit())
+        {
+            result.cancelled = true;
+            break;
+        }
+
+        const int numSamples = (int) juce::jmin ((juce::int64) blockSize, totalSamples - done);
+        block.clear();
+        pianoMidi.clear();
+
+        pianoTrack.addPlayback (pianoMidi, numSamples, songPosition, samplesPerBeat);
+        mixTracks (block, 0, numSamples, pianoMidi, songPosition, samplesPerBeat, true, noTrack, 0.0);
+
+        result.peak = juce::jmax (result.peak, block.getMagnitude (0, numSamples));
+        writer->writeFromAudioSampleBuffer (block, 0, numSamples);
+
+        songPosition += numSamples / samplesPerBeat;
+        job.setProgress ((double) done / (double) totalSamples);
+    }
+
+    writer.reset(); // finishes and closes the file
+    clearEverything(); // so the export's last reverb tail doesn't play when live audio comes back
+    result.ok = ! result.cancelled;
+    return result;
 }
 
 //==============================================================================
@@ -1278,7 +1491,7 @@ void MainComponent::resized()
     auto topRow = area.removeFromTop (40);
     settingsButton.setBounds (topRow.removeFromRight (160));
     topRow.removeFromLeft (190); // the "BandSketch" title
-    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton })
+    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton, &exportButton })
     {
         button->setBounds (topRow.removeFromLeft (96).reduced (0, 4));
         topRow.removeFromLeft (8);

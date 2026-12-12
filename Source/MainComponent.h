@@ -130,6 +130,17 @@ private:
     SmartControlsPanel smartControls;     // the knobs for the selected track
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
+
+    // --- Mixing and export ---
+    static constexpr int noTrack = -100;
+    void exportSong(); // Ctrl+E
+    void startExport (const juce::File& wavFile);
+    struct ExportResult { bool ok = false; bool cancelled = false; float peak = 0.0f; juce::String error; };
+    ExportResult renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job);
+    juce::SpinLock engineLock; // Export holds it; the audio thread plays silence meanwhile
+    void mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
+                    juce::MidiBuffer& pianoMidi, double songPosition, double samplesPerBeat,
+                    bool playing, int silentFromTrack, double silentFromBeat);
     std::atomic<int> midiRecordLatencySamples { 0 };
 
     // --- Audio tracks and recording ---
@@ -168,6 +179,7 @@ private:
     juce::TextButton openButton { "Open..." };
     juce::TextButton saveButton { "Save" };
     juce::TextButton saveAsButton { "Save As..." };
+    juce::TextButton exportButton { "Export..." };
     juce::File currentSongFile;                    // empty until the song is saved or opened
     bool hasUnsavedChanges = false;                // shows the dot in the title bar
     bool loadingSong = false;                      // true while applySong() sets the controls
@@ -186,6 +198,10 @@ private:
     std::atomic<int> lastVelocity { 0 };
     std::atomic<int> noteOnCount { 0 };
     int lastShownNoteOnCount = 0;
+
+    // The export running in the background (if any). Declared LAST so it's
+    // destroyed FIRST, while everything it uses still exists.
+    std::unique_ptr<juce::ThreadWithProgressWindow> exportJob;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

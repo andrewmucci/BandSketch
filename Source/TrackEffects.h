@@ -35,6 +35,7 @@ public:
 
     // --- Audio device set-up (audio stopped) ---
     void prepare (double sampleRate, int maximumBlockSize);
+    void reset(); // clears echoes and reverb tails (only when the audio thread isn't using it)
 
     // --- Audio thread ---
     // Processes the first numSamples of a stereo buffer in place.

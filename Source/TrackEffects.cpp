@@ -64,6 +64,16 @@ void TrackEffects::prepare (double newSampleRate, int maximumBlockSize)
     settingsNeedUpdate = true;
 }
 
+void TrackEffects::reset()
+{
+    for (auto* filters : { &lowShelf, &highShelf })
+        for (auto& filter : *filters)
+            filter.reset();
+    compressor.reset();
+    echoLine.reset();
+    reverb.reset();
+}
+
 void TrackEffects::updateSettings()
 {
     KnobValues now = getAllKnobs();
