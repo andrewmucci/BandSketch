@@ -72,6 +72,12 @@ namespace
             regionXml->setAttribute ("length", region.length);
             regionXml->setAttribute ("quantizeGrid", region.quantizeGrid);
             regionXml->setAttribute ("quantizeStrength", region.quantizeStrength);
+            if (region.numTakes > 1)
+            {
+                regionXml->setAttribute ("numTakes", region.numTakes);
+                regionXml->setAttribute ("currentTake", region.currentTake);
+                regionXml->setAttribute ("takeSpacing", region.takeSpacing);
+            }
         }
     }
 
@@ -107,6 +113,9 @@ namespace
             region.length = juce::jmax (1.0 / 8.0, regionXml->getDoubleAttribute ("length", 4.0));
             region.quantizeGrid = juce::jmax (0.0, regionXml->getDoubleAttribute ("quantizeGrid", 0.0)); // (older songs: off)
             region.quantizeStrength = (float) juce::jlimit (0.0, 1.0, regionXml->getDoubleAttribute ("quantizeStrength", 1.0));
+            region.takeSpacing = juce::jmax (0.0, regionXml->getDoubleAttribute ("takeSpacing"));
+            region.numTakes = region.takeSpacing > 0.0 ? juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1)) : 1;
+            region.currentTake = juce::jlimit (0, region.numTakes - 1, regionXml->getIntAttribute ("currentTake"));
             regions.push_back (region);
         }
 
@@ -244,6 +253,12 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
             regionXml->setAttribute ("startBeat", region.startBeat);
             regionXml->setAttribute ("clipOffset", juce::String (region.clipOffset)); // as text: XML has no 64-bit numbers
             regionXml->setAttribute ("length", juce::String (region.length));
+            if (region.numTakes > 1)
+            {
+                regionXml->setAttribute ("numTakes", region.numTakes);
+                regionXml->setAttribute ("currentTake", region.currentTake);
+                regionXml->setAttribute ("takeSpacing", juce::String (region.takeSpacing));
+            }
         }
     }
 
@@ -337,6 +352,10 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             // Guard against a hand-edited file pointing past the end of the audio.
             region.clipOffset = juce::jlimit ((juce::int64) 0, clip->getLength() - 1, region.clipOffset);
             region.length = juce::jlimit ((juce::int64) 1, clip->getLength() - region.clipOffset, region.length);
+
+            region.takeSpacing = juce::jmax ((juce::int64) 0, regionXml->getStringAttribute ("takeSpacing").getLargeIntValue());
+            region.numTakes = region.takeSpacing > 0 ? juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1)) : 1;
+            region.currentTake = juce::jlimit (0, region.numTakes - 1, regionXml->getIntAttribute ("currentTake"));
 
             track.regions.push_back (region);
         }

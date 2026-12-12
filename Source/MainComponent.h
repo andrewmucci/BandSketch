@@ -120,6 +120,8 @@ private:
     // (channel 1 = instrument track 1, ...). Never recorded.
     juce::MidiMessageCollector previewCollector;
     juce::MidiBuffer previewMidiBlock;
+
+    double loopRecordLength = 0.0; // loop recording: one pass, in beats (set before recording starts)
     juce::MidiBuffer trackMidi;     // one instrument track's notes, this block (reused the same way)
     InstrumentTrackList instrumentTracks;
     MidiRecorder midiRecorder;      // catches your keys while recording on an instrument track

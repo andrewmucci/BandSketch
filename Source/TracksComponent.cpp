@@ -993,7 +993,7 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (region.name, box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
+    g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
     // The waveform: one vertical line per pixel, as tall as the loudest sound there.
     g.setColour (audioTrackColour.brighter (selected ? 0.4f : 0.0f));
@@ -1015,8 +1015,16 @@ void TracksComponent::drawRecordingRegion (juce::Graphics& g)
     const auto lane = getLaneArea (getRowOf (recordTrackIndex));
     const double samplesPerBeat = transport.getSamplesPerBeat (recorder.getSampleRate());
     const double startBeat = transport.recordStartPosition.load();
+
+    // Loop recording: show just the pass being recorded now (the earlier ones are
+    // in there too; they become takes when you stop).
+    const auto passStart = transport.loopRecording
+        ? (juce::int64) std::llround (transport.loopPass * (transport.cycleEnd - transport.cycleStart) * samplesPerBeat)
+        : (juce::int64) 0;
+    const auto shownLength = juce::jmax ((juce::int64) 0, recorder.getLengthInSamples() - passStart);
+
     const float left = beatToX (startBeat);
-    const float right = beatToX (startBeat + recorder.getLengthInSamples() / samplesPerBeat);
+    const float right = beatToX (startBeat + shownLength / samplesPerBeat);
 
     if (right <= left)
         return;
@@ -1034,8 +1042,8 @@ void TracksComponent::drawRecordingRegion (juce::Graphics& g)
 
     for (float x = left; x < juce::jmin (right, (float) getWidth()); x += 1.0f)
     {
-        const auto first = (juce::int64) ((x - left) * samplesPerPixel);
-        const auto last  = (juce::int64) ((x + 1.0f - left) * samplesPerPixel);
+        const auto first = passStart + (juce::int64) ((x - left) * samplesPerPixel);
+        const auto last  = passStart + (juce::int64) ((x + 1.0f - left) * samplesPerPixel);
         const float halfHeight = juce::jmax (0.5f, juce::jmin (1.0f, recorder.getPeakBetween (first, last)) * maxHalfHeight);
         g.fillRect (x, box.getCentreY() - halfHeight, 1.0f, halfHeight * 2.0f);
     }
@@ -1048,6 +1056,41 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (transport.isRecording)
         return; // no editing in the middle of a recording
+
+    // Right-click a loop-recorded region: pick one of its takes.
+    if (event.mods.isPopupMenu())
+    {
+        if (const auto midiHit = findMidiRegionAt (event.getPosition()); midiHit && midiHit->region.numTakes > 1)
+        {
+            showTakeMenu (midiHit->region.numTakes, midiHit->region.currentTake, [this, index = midiHit->index, id = midiHit->region.id] (int take)
+            {
+                saveUndoState();
+                auto regions = midiOf (index).getRegions();
+                for (auto& r : regions)
+                    if (r.id == id)
+                        r.chooseTake (take);
+                midiOf (index).setRegions (std::move (regions));
+                notifySongChanged();
+                repaint();
+            });
+            return;
+        }
+        if (const auto hit = findRegionAt (event.getPosition()); hit && hit->region.numTakes > 1)
+        {
+            showTakeMenu (hit->region.numTakes, hit->region.currentTake, [this, track = hit->track, id = hit->region.id] (int take)
+            {
+                saveUndoState();
+                auto regions = audioTracks[track].getRegions();
+                for (auto& r : regions)
+                    if (r.id == id)
+                        r.chooseTake (take);
+                audioTracks[track].setRegions (std::move (regions));
+                notifySongChanged();
+                repaint();
+            });
+            return;
+        }
+    }
 
     if (const auto midiHit = findMidiRegionAt (event.getPosition()))
     {
@@ -1635,7 +1678,7 @@ void TracksComponent::drawMidiRegion (juce::Graphics& g, int index, const MidiRe
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (region.name, box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
+    g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
     drawNotes (g, box, region, midiTrackColour.brighter (selected ? 0.6f : 0.3f));
 }
@@ -1644,7 +1687,10 @@ void TracksComponent::drawMidiRecording (juce::Graphics& g)
 {
     const auto lane = getLaneArea (getRowOf (recordTrackIndex));
     const double startBeat = midiRecorder.getStartBeat();
-    const double endBeat = midiRecorder.getEndBeat();
+
+    // Loop recording: show just the pass being recorded now.
+    const double passOffset = transport.loopRecording ? transport.loopPass * (transport.cycleEnd - transport.cycleStart) : 0.0;
+    const double endBeat = midiRecorder.getEndBeat() - passOffset;
     const float left = beatToX (startBeat);
     const float right = beatToX (endBeat);
 
@@ -1663,6 +1709,7 @@ void TracksComponent::drawMidiRecording (juce::Graphics& g)
     MidiRegion recording;
     recording.notes = std::make_shared<const MidiNotes> (midiRecorder.getNotes());
     recording.startBeat = startBeat;
+    recording.contentOffset = passOffset;
     recording.length = endBeat - startBeat;
     drawNotes (g, box, recording, recordingColour.brighter (0.3f));
 }
@@ -1755,4 +1802,14 @@ void TracksComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
     if (const auto midiHit = findMidiRegionAt (event.getPosition()); midiHit && onMidiRegionDoubleClicked)
         onMidiRegionDoubleClicked (midiOf (midiHit->index), midiHit->region.id, instrumentTracks[midiHit->index].name);
+}
+
+void TracksComponent::showTakeMenu (int numTakes, int currentTake, std::function<void (int take)> choose)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Takes (from loop recording)");
+    for (int take = 0; take < numTakes; ++take)
+        menu.addItem ("Take " + juce::String (take + 1), true, take == currentTake,
+                      [choose, take] { choose (take); });
+    menu.showMenuAsync (juce::PopupMenu::Options());
 }

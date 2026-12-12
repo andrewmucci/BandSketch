@@ -51,6 +51,20 @@ struct AudioRegion
     juce::int64 clipOffset = 0;            // first sample of the clip to play (for trimming, later)
     juce::int64 length = 0;                // how many samples to play
 
+    // Loop recording: one recording with several passes ("takes") one after
+    // another in the clip, takeSpacing samples apart. Picking another take just
+    // moves clipOffset by that much. (numTakes = 1: an ordinary region.)
+    int numTakes = 1, currentTake = 0;
+    juce::int64 takeSpacing = 0;
+
+    void chooseTake (int take)
+    {
+        take = juce::jlimit (0, numTakes - 1, take);
+        clipOffset += (take - currentTake) * takeSpacing;
+        clipOffset = juce::jlimit ((juce::int64) 0, juce::jmax ((juce::int64) 0, clip->getLength() - length), clipOffset);
+        currentTake = take;
+    }
+
     double getEndBeat (double samplesPerBeat) const { return startBeat + (double) length / samplesPerBeat; }
 };
 

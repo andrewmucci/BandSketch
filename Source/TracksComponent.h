@@ -151,6 +151,16 @@ private:
     void restoreSnapshot (const Snapshot& snapshot);
     void pushUndoSnapshot (Snapshot snapshot);
     void notifySongChanged() { if (onSongChanged) onSongChanged(); }
+
+    // Loop-recorded regions: the name plus which take, e.g. "Take 4  (take 2 of 3)".
+    template <typename Region>
+    static juce::String takeLabel (const Region& region)
+    {
+        return region.numTakes > 1 ? region.name + "  (take " + juce::String (region.currentTake + 1) + " of "
+                                         + juce::String (region.numTakes) + ")"
+                                   : region.name;
+    }
+    void showTakeMenu (int numTakes, int currentTake, std::function<void (int take)> choose);
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
 
     std::vector<Snapshot> undoStack, redoStack;

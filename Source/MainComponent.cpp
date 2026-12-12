@@ -263,9 +263,9 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     // Cycle: if the cycle's end falls INSIDE this block, split the block there:
     // play up to the end, jump back to the start, and play the rest. That way
     // the loop is exact to the sample, not just to the nearest block.
-    // (Recording ignores the cycle.)
+    // (Recording ignores the cycle, unless it's loop recording.)
     const double cycleEnd = transport.cycleEnd;
-    if (transport.isPlaying && wasPlaying && ! transport.isRecording && transport.cycleEnabled
+    if (transport.isPlaying && wasPlaying && (! transport.isRecording || transport.loopRecording) && transport.cycleEnabled
          && cycleEnd > transport.cycleStart && songPositionInBeats < cycleEnd)
     {
         const double samplesPerBeat = transport.getSamplesPerBeat (currentSampleRate);
@@ -326,7 +326,16 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     {
         // Did you click the ruler while playing?
         const double jump = transport.jumpRequest.exchange (-1.0);
-        if (jump >= 0.0 && ! recording)
+        if (jump >= 0.0 && recording && transport.loopRecording)
+        {
+            // Loop recording: back to the cycle's start for the next pass. (The mic
+            // keeps recording without a break; we just count the passes.)
+            songPositionInBeats = jump;
+            transport.loopPass = transport.loopPass + 1;
+            metronome.reset();
+            releasePianoNotes = true;
+        }
+        else if (jump >= 0.0 && ! recording)
         {
             songPositionInBeats = jump;
             metronome.reset();
@@ -377,10 +386,14 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
         // reaches your ears a little late, so we move each key back by that delay.
         const double latencyBeats = midiRecordLatencySamples.load() / samplesPerBeat;
 
+        // Loop recording: each pass is stored after the last one ("unwrapped"), so
+        // pass 2's notes come after pass 1's. They're split into takes when you stop.
+        const double passOffset = transport.loopRecording ? transport.loopPass * loopRecordLength : 0.0;
+
         for (const auto metadata : liveMidiBlock)
         {
             const auto message = metadata.getMessage();
-            const double beat = songPositionInBeats + metadata.samplePosition / samplesPerBeat - latencyBeats;
+            const double beat = songPositionInBeats + passOffset + metadata.samplePosition / samplesPerBeat - latencyBeats;
             if (beat < transport.recordStartPosition)
                 continue; // still the count-in
 
@@ -390,7 +403,7 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
                 midiRecorder.addKey (beat, MidiNote::sustainPedal, message.isSustainPedalOn() ? 127 : 0);
         }
 
-        midiRecorder.setCurrentBeat (songPositionInBeats + numSamples / samplesPerBeat);
+        midiRecorder.setCurrentBeat (songPositionInBeats + passOffset + numSamples / samplesPerBeat);
     }
 
     // Your keyboard plays the selected instrument track (or, while recording, the one being recorded).
@@ -632,6 +645,18 @@ void MainComponent::toggleRecord()
 
     // The take goes on the highlighted (record) track, starting where the playhead is.
     recordingTrackIndex = tracksBody.getRecordTrackIndex();
+
+    // Cycle on? Then it's LOOP recording: start at the cycle's start and keep
+    // going round; every pass becomes a take you can pick from afterwards.
+    const bool loop = transport.cycleEnabled && transport.cycleEnd > transport.cycleStart;
+    if (loop)
+    {
+        transport.startPosition = transport.cycleStart.load();
+        transport.currentPosition = transport.cycleStart.load();
+        loopRecordLength = transport.cycleEnd - transport.cycleStart;
+    }
+    transport.loopRecording = loop;
+    transport.loopPass = 0;
     transport.recordStartPosition = transport.startPosition.load();
 
     // Order matters: set isRecording BEFORE isPlaying, so the audio thread never
@@ -675,7 +700,22 @@ void MainComponent::addFinishedTakeToTimeline()
     if (! recorder.takeNeedsSaving())
         return;
 
-    const auto clip = recorder.createClip();
+    // Loop recording: work out how many passes ("takes") there were. A last pass
+    // shorter than a beat doesn't count (you just stopped a moment late).
+    const bool loop = transport.loopRecording;
+    const double samplesPerBeat = transport.getSamplesPerBeat (recorder.getSampleRate());
+    const auto spacing = (juce::int64) std::llround (loopRecordLength * samplesPerBeat);
+    const auto recorded = recorder.getLengthInSamples();
+    int passes = 1;
+    if (loop && spacing > 0)
+    {
+        passes = (int) (recorded / spacing);
+        if (recorded - passes * spacing >= (juce::int64) samplesPerBeat)
+            ++passes; // a partial last pass, long enough to keep (padded with silence)
+        passes = juce::jmax (1, passes);
+    }
+
+    const auto clip = recorder.createClip (loop ? passes * spacing : 0);
     if (clip == nullptr)
         return;
 
@@ -688,6 +728,16 @@ void MainComponent::addFinishedTakeToTimeline()
     region.clip = clip;
     region.startBeat = transport.recordStartPosition;
     region.length = clip->getLength();
+
+    if (loop && spacing > 0)
+    {
+        // One cycle long, showing the LAST pass (usually your best); the others are a right-click away.
+        region.length = juce::jmin (spacing, clip->getLength());
+        region.numTakes = passes;
+        region.takeSpacing = spacing;
+        region.currentTake = 0;
+        region.chooseTake (passes - 1);
+    }
     tracksBody.saveUndoState(); // so Ctrl+Z can take the recording back off the timeline
     audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 
@@ -719,6 +769,21 @@ void MainComponent::addFinishedMidiTakeToTimeline()
     region.notes = std::make_shared<const MidiNotes> (std::move (notes));
     region.startBeat = midiRecorder.getStartBeat();
     region.length = juce::jmax (0.25, midiRecorder.getEndBeat() - midiRecorder.getStartBeat());
+
+    if (transport.loopRecording && loopRecordLength > 0.0)
+    {
+        // Loop recording: one take per pass (a last pass shorter than a beat doesn't count).
+        const double recorded = midiRecorder.getEndBeat() - midiRecorder.getStartBeat();
+        int passes = (int) std::floor (recorded / loopRecordLength + 1.0e-9);
+        if (recorded - passes * loopRecordLength >= 1.0)
+            ++passes;
+
+        region.length = loopRecordLength;
+        region.numTakes = juce::jmax (1, passes);
+        region.takeSpacing = loopRecordLength;
+        region.currentTake = 0;
+        region.chooseTake (region.numTakes - 1); // show the last pass
+    }
 
     const int index = TrackLayout::instrumentIndex (recordingTrackIndex);
     if (index < 0 || index >= instrumentTracks.size())

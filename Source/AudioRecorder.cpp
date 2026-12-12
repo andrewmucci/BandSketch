@@ -81,14 +81,15 @@ float AudioRecorder::getPeakBetween (juce::int64 startSample, juce::int64 endSam
     return loudest;
 }
 
-std::shared_ptr<const AudioClip> AudioRecorder::createClip() const
+std::shared_ptr<const AudioClip> AudioRecorder::createClip (juce::int64 padToLength) const
 {
     const auto length = getLengthInSamples();
     if (length <= 0)
         return {};
 
-    // Copy the take, skipping the latency at the start.
-    juce::AudioBuffer<float> audio (1, (int) length);
+    // Copy the take, skipping the latency at the start (and add any padding as silence).
+    juce::AudioBuffer<float> audio (1, (int) juce::jmax (length, padToLength));
+    audio.clear();
     audio.copyFrom (0, 0, samples.data() + latencyOffset.load(), (int) length);
 
     return std::make_shared<AudioClip> (std::move (audio), sampleRate);

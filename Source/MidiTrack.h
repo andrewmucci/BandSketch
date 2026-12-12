@@ -48,6 +48,18 @@ struct MidiRegion
     double quantizeGrid = 0.0;    // in beats: 0.5 = 1/8 notes, 0.25 = 1/16, 0 = off
     float quantizeStrength = 1.0f; // 1 = right onto the grid, 0.5 = halfway there
 
+    // Loop recording: the passes ("takes") lie one after another in `notes`,
+    // takeSpacing beats apart. Picking another take moves contentOffset.
+    int numTakes = 1, currentTake = 0;
+    double takeSpacing = 0.0;
+
+    void chooseTake (int take)
+    {
+        take = juce::jlimit (0, numTakes - 1, take);
+        contentOffset = juce::jmax (0.0, contentOffset + (take - currentTake) * takeSpacing);
+        currentTake = take;
+    }
+
     double getEndBeat() const { return startBeat + length; }
 
     // Where a note actually starts on the timeline, after quantizing.

@@ -29,7 +29,9 @@ public:
     juce::int64 getLengthInSamples() const;                // after latency compensation
     float getPeakBetween (juce::int64 startSample, juce::int64 endSample) const; // live waveform
     bool takeNeedsSaving()        { return needsSaving.exchange (false); }
-    std::shared_ptr<const AudioClip> createClip() const;   // copy the finished take into a clip
+    // Copy the finished take into a clip. padToLength: add silence at the end up
+    // to this many samples (loop recording pads the last pass to a full pass).
+    std::shared_ptr<const AudioClip> createClip (juce::int64 padToLength = 0) const;
 
 private:
     static constexpr int samplesPerPeak = 256;

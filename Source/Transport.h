@@ -30,6 +30,11 @@ struct Transport
     std::atomic<bool> cycleEnabled { false };
     std::atomic<double> cycleStart { 0.0 }, cycleEnd { 0.0 }; // cycleEnd <= cycleStart = no cycle set yet
 
+    // Loop recording: recording with the cycle on keeps going round the cycle;
+    // every pass becomes a take. loopPass counts the passes (0 = the first).
+    std::atomic<bool> loopRecording { false };
+    std::atomic<int> loopPass { 0 };
+
     double getQuarterNotesPerBar() const   { return timeSigNumerator.load() * 4.0 / timeSigDenominator.load(); }
     double getQuarterNotesPerClick() const { return 4.0 / timeSigDenominator.load(); }
     double getSamplesPerBeat (double sampleRate) const { return sampleRate * 60.0 / bpm.load(); }
