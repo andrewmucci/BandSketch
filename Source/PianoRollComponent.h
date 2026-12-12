@@ -15,6 +15,10 @@
 //   drag a note's right end  make the selected notes longer or shorter
 //   double-click empty grid  add a note
 //   Delete                   remove the selected notes
+//   Ctrl+C / Ctrl+X / Ctrl+V copy / cut / paste notes (pasted at the playhead)
+//   Velocity slider          how hard the selected notes are played
+//   ruler (along the top)    click or drag to move the playhead
+//   Ctrl+wheel / Shift+wheel zoom in and out / scroll left and right
 //
 // Hovering or dragging a note shows a label: its key, where it is, how long.
 //
@@ -59,7 +63,8 @@ public:
 
 private:
     static constexpr int keyboardWidth = 60;
-    static constexpr int headerHeight = 26; // the title bar: "Take 3 - Piano"  [x]
+    static constexpr int headerHeight = 30; // the title bar: "Take 3 - Piano"   Velocity [----o--]  [x]
+    static constexpr int rulerHeight = 22;  // bar numbers (click to move the playhead)
     static constexpr int rowHeight = 12;    // the height of one key's row
 
     std::optional<MidiRegion> findRegion() const;
@@ -84,6 +89,13 @@ private:
     void replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::vector<MidiNote> newSelection);
     void previewKey (int noteNumber, int velocity);
 
+    void selectionChanged();               // updates the velocity slider
+    void setSelectedVelocity (int velocity);
+    void copySelection();
+    void pasteNotes();
+    void deleteSelection();
+    void movePlayheadTo (float x);
+
     Transport& transport;
     MidiTrack* midiTrack = nullptr;
     int shownRegionId = 0;
@@ -94,7 +106,7 @@ private:
 
     std::vector<MidiNote> selectedNotes; // the notes as they're stored in the region
 
-    enum class DragMode { none, move, resize, box };
+    enum class DragMode { none, move, resize, box, ruler };
     DragMode dragMode = DragMode::none;
 
     // When a drag starts we remember the region's notes, which of them are
@@ -113,4 +125,11 @@ private:
     int soundingKey = -1;             // the key we're previewing (-1 = none)
 
     juce::TextButton closeButton { "x" };
+    juce::Label velocityLabel { {}, "Velocity" };
+    juce::Slider velocitySlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    bool velocityUndoSaved = false;
+
+    // Copied notes: start times counted from the first one. (Kept for the whole
+    // session, so you can copy from one region and paste into another.)
+    static inline MidiNotes copiedNotes;
 };
