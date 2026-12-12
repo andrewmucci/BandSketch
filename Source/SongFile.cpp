@@ -151,6 +151,9 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("pianoInstrument", song.pianoInstrument);
     root.setAttribute ("pianoSmartControls", knobsToText (song.pianoSmartControls));
     root.setAttribute ("pianoMuted", song.pianoMuted);
+    root.setAttribute ("cycleEnabled", song.cycleEnabled);
+    root.setAttribute ("cycleStart", song.cycleStart);
+    root.setAttribute ("cycleEnd", song.cycleEnd);
     root.setAttribute ("pianoSoloed", song.pianoSoloed);
 
     for (const auto& track : song.tracks)
@@ -241,6 +244,9 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.pianoInstrument = root->getStringAttribute ("pianoInstrument"); // (older songs: Simple Keys)
     song.pianoSmartControls = knobsFromText (root->getStringAttribute ("pianoSmartControls"));
     song.pianoMuted = root->getBoolAttribute ("pianoMuted");
+    song.cycleEnabled = root->getBoolAttribute ("cycleEnabled");
+    song.cycleStart = root->getDoubleAttribute ("cycleStart");
+    song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
     song.pianoSoloed = root->getBoolAttribute ("pianoSoloed");
 
     // Several regions can play the same WAV (after a split). Load each file only

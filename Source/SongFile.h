@@ -39,6 +39,8 @@ struct SongState
     juce::String pianoInstrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
     TrackEffects::KnobValues pianoSmartControls = TrackEffects::getDefaults();
     bool pianoMuted = false, pianoSoloed = false;
+    bool cycleEnabled = false;
+    double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
 };
 
 namespace SongFile

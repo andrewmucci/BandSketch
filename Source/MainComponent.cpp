@@ -744,6 +744,10 @@ void MainComponent::applySong (const SongState& song)
     choosePianoInstrument (SongFile::instrumentFromText (song.pianoInstrument), false);
 
     pianoEffects.setAllKnobs (song.pianoSmartControls);
+    transport.cycleEnabled = song.cycleEnabled;
+    transport.cycleStart = song.cycleStart;
+    transport.cycleEnd = song.cycleEnd;
+    ruler.repaint();
     shownSmartControlsTrack = -2; // refresh the Smart Controls panel
 
     // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
@@ -873,6 +877,9 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.tracks = tracksBody.getSongTracks();
     song.pianoSmartControls = pianoEffects.getAllKnobs();
     song.pianoMuted = pianoTrack.muted;
+    song.cycleEnabled = transport.cycleEnabled;
+    song.cycleStart = transport.cycleStart;
+    song.cycleEnd = transport.cycleEnd;
     song.pianoSoloed = pianoTrack.soloed;
     song.pianoRegions = pianoTrack.getRegions();
     song.pianoInstrument = SongFile::instrumentToText (sfzPiano.getFile());
