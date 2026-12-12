@@ -6,11 +6,18 @@
 //           Every note you played is a bar: where it starts, how long you held
 //           it, and how hard you hit it (brighter = harder).
 //
-// Part 1 just SHOWS the notes (and the playhead). Editing comes in part 2.
+// Editing:
+//   click a note             select it (and hear it)
+//   drag a note              move it in time (snaps to the grid) or to another key
+//   drag a note's right end  make it longer or shorter
+//   double-click empty grid  add a note
+//   Delete                   remove the selected note
 //
 // It doesn't keep its own copy of the notes: every time it draws, it asks the
 // track for the region (by its id). So undo, quantize, moving the region, etc.
 // all show up here straight away, and if the region is deleted we notice.
+// An edit makes a NEW list of notes and swaps it into the region, the same
+// way recording does, so the audio thread is never disturbed.
 
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -29,10 +36,19 @@ public:
     bool isShowingRegion() const { return midiTrack != nullptr; }
 
     std::function<void()> onCloseClicked;
+    std::function<void()> onBeforeEdit; // about to change the notes (save an undo step)
+    std::function<void()> onEdited;     // the notes changed (the song needs saving)
+    std::function<void (int noteNumber, int velocity)> onPreviewNote; // play a key so you hear it (velocity 0 = let go)
 
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void mouseDown (const juce::MouseEvent& event) override;
+    void mouseDrag (const juce::MouseEvent& event) override;
+    void mouseUp (const juce::MouseEvent& event) override;
+    void mouseMove (const juce::MouseEvent& event) override;
+    void mouseDoubleClick (const juce::MouseEvent& event) override;
+    bool keyPressed (const juce::KeyPress& key) override;
 
 private:
     static constexpr int keyboardWidth = 60;
@@ -44,8 +60,20 @@ private:
 
     int lowestKeyShown() const;             // the key at the bottom edge of the grid
     float keyToY (int noteNumber) const;    // the top of that key's row
+    int yToKey (float y) const;
     float beatToX (double beat) const;      // beat on the song timeline -> x in the grid
+    double xToBeat (float x) const;
     void scrollToNotes (const MidiRegion& region);
+
+    // --- Editing ---
+    static double getGridStep (const MidiRegion& region); // what notes snap to: the region's quantize, or 1/16
+    juce::Rectangle<float> getNoteBounds (const MidiRegion& region, const MidiNote& note) const;
+    std::optional<MidiNote> findNoteAt (const MidiRegion& region, juce::Point<float> position) const;
+    bool isSelected (const MidiNote& note) const;
+
+    // Puts `newNotes` into the region (sorted), and selects `newSelection`.
+    void replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::optional<MidiNote> newSelection);
+    void previewKey (int noteNumber, int velocity);
 
     Transport& transport;
     MidiTrack* midiTrack = nullptr;
@@ -54,6 +82,15 @@ private:
 
     double viewStartBeat = 0.0, viewLengthBeats = 4.0; // what's visible left to right
     int topKey = 84;                                    // the key at the top edge of the grid
+
+    std::optional<MidiNote> selectedNote; // the note as it's stored in the region
+
+    enum class DragMode { none, move, resize };
+    DragMode dragMode = DragMode::none;
+    MidiNote noteBeforeDrag;          // the note when you started dragging
+    double dragNoteStart = 0.0;       // where it played on the timeline then
+    bool undoSaved = false;           // (one undo step per drag)
+    int soundingKey = -1;             // the key we're previewing (-1 = none)
 
     juce::TextButton closeButton { "x" };
 };

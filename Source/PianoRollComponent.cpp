@@ -21,6 +21,7 @@ PianoRollComponent::PianoRollComponent (Transport& transportToUse) : transport (
     addAndMakeVisible (closeButton);
     closeButton.setTooltip ("Close the Piano Roll");
     closeButton.onClick = [this] { if (onCloseClicked) onCloseClicked(); };
+    setWantsKeyboardFocus (true); // for the Delete key
 }
 
 void PianoRollComponent::showRegion (MidiTrack& track, int regionId, const juce::String& name)
@@ -28,6 +29,7 @@ void PianoRollComponent::showRegion (MidiTrack& track, int regionId, const juce:
     midiTrack = &track;
     shownRegionId = regionId;
     trackName = name;
+    selectedNote.reset();
 
     if (const auto region = findRegion())
     {
@@ -41,6 +43,8 @@ void PianoRollComponent::showRegion (MidiTrack& track, int regionId, const juce:
 
 void PianoRollComponent::close()
 {
+    previewKey (-1, 0);
+    selectedNote.reset();
     midiTrack = nullptr;
     shownRegionId = 0;
 }
@@ -193,20 +197,18 @@ void PianoRollComponent::paint (juce::Graphics& g)
                 || note.noteNumber < bottomKey || note.noteNumber > topKey)
                 continue;
 
-            const double start = region->getNoteStart (note); // where it plays (after quantize)
-            if (start >= region->getEndBeat())
+            if (region->getNoteStart (note) >= region->getEndBeat())
                 continue;
-            const double end = juce::jmin (start + note.lengthInBeats, region->getEndBeat());
 
-            const juce::Rectangle<float> box (beatToX (start), keyToY (note.noteNumber) + 1.0f,
-                                              juce::jmax (3.0f, beatToX (end) - beatToX (start) - 1.0f), (float) rowHeight - 2.0f);
+            const auto box = getNoteBounds (*region, note);
+            const bool selected = isSelected (note);
 
-            // Brighter = played harder.
+            // Brighter = played harder. The selected note is drawn in orange.
             const float brightness = 0.45f + 0.55f * (float) note.velocity / 127.0f;
-            g.setColour (noteColour.withMultipliedBrightness (brightness));
+            g.setColour ((selected ? juce::Colour (0xfff0a030) : noteColour).withMultipliedBrightness (brightness));
             g.fillRoundedRectangle (box, 2.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.5f));
-            g.drawRoundedRectangle (box, 2.0f, 1.0f);
+            g.setColour (selected ? juce::Colours::white : juce::Colours::white.withAlpha (0.5f));
+            g.drawRoundedRectangle (box, 2.0f, selected ? 1.5f : 1.0f);
         }
 
         // --- The playhead ---
@@ -247,4 +249,243 @@ void PianoRollComponent::paint (juce::Graphics& g)
             g.drawText ("C" + juce::String (key / 12 - 2), keyBox.withTrimmedRight (3), juce::Justification::centredRight);
         }
     }
+}
+
+//==============================================================================
+// Editing
+
+int PianoRollComponent::yToKey (float y) const
+{
+    return topKey - (int) std::floor ((y - (float) getGridArea().getY()) / (float) rowHeight);
+}
+
+double PianoRollComponent::xToBeat (float x) const
+{
+    const auto grid = getGridArea();
+    return viewStartBeat + (x - (float) grid.getX()) / (float) grid.getWidth() * viewLengthBeats;
+}
+
+double PianoRollComponent::getGridStep (const MidiRegion& region)
+{
+    // If the region is quantized, edits snap to its grid (so they stay put when
+    // quantize is applied on top). Otherwise to 1/16 notes.
+    return region.quantizeGrid > 0.0 ? region.quantizeGrid : 0.25;
+}
+
+juce::Rectangle<float> PianoRollComponent::getNoteBounds (const MidiRegion& region, const MidiNote& note) const
+{
+    const double start = region.getNoteStart (note); // where it plays (after quantize)
+    const double end = juce::jmin (start + note.lengthInBeats, region.getEndBeat()); // never past the region's end
+    return { beatToX (start), keyToY (note.noteNumber) + 1.0f,
+             juce::jmax (4.0f, beatToX (end) - beatToX (start) - 1.0f), (float) rowHeight - 2.0f };
+}
+
+std::optional<MidiNote> PianoRollComponent::findNoteAt (const MidiRegion& region, juce::Point<float> position) const
+{
+    // Search backwards, so overlapping notes pick the one drawn on top.
+    for (auto it = region.notes->rbegin(); it != region.notes->rend(); ++it)
+        if (! it->isPedal() && it->startBeat >= region.contentOffset
+            && getNoteBounds (region, *it).expanded (0.0f, 1.0f).contains (position))
+            return *it;
+
+    return {};
+}
+
+static bool sameNote (const MidiNote& a, const MidiNote& b)
+{
+    return a.noteNumber == b.noteNumber && a.velocity == b.velocity
+        && a.startBeat == b.startBeat && a.lengthInBeats == b.lengthInBeats;
+}
+
+bool PianoRollComponent::isSelected (const MidiNote& note) const
+{
+    return selectedNote.has_value() && sameNote (*selectedNote, note);
+}
+
+void PianoRollComponent::replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::optional<MidiNote> newSelection)
+{
+    std::stable_sort (newNotes.begin(), newNotes.end(),
+                      [] (const MidiNote& a, const MidiNote& b) { return a.startBeat < b.startBeat; });
+
+    // A new list of notes in a copy of the region, swapped in. (Other copies of
+    // this region, from copy/paste or loop-dragging, keep their own notes.)
+    auto regions = midiTrack->getRegions();
+    for (auto& r : regions)
+        if (r.id == region.id)
+            r.notes = std::make_shared<const MidiNotes> (std::move (newNotes));
+
+    midiTrack->setRegions (std::move (regions));
+    selectedNote = newSelection;
+
+    if (onEdited)
+        onEdited();
+    repaint();
+}
+
+void PianoRollComponent::previewKey (int noteNumber, int velocity)
+{
+    if (! onPreviewNote)
+        return;
+
+    if (soundingKey >= 0) // let go of the last one first
+        onPreviewNote (soundingKey, 0);
+
+    soundingKey = velocity > 0 ? noteNumber : -1;
+    if (velocity > 0)
+        onPreviewNote (noteNumber, velocity);
+}
+
+void PianoRollComponent::mouseMove (const juce::MouseEvent& event)
+{
+    // Show a "resize" arrow over the right end of a note.
+    auto shape = juce::MouseCursor::NormalCursor;
+    if (const auto region = findRegion())
+        if (const auto note = findNoteAt (*region, event.position))
+            shape = event.position.x > getNoteBounds (*region, *note).getRight() - 6.0f
+                         ? juce::MouseCursor::LeftRightResizeCursor
+                         : juce::MouseCursor::DraggingHandCursor;
+    setMouseCursor (shape);
+}
+
+void PianoRollComponent::mouseDown (const juce::MouseEvent& event)
+{
+    grabKeyboardFocus();
+    dragMode = DragMode::none;
+    undoSaved = false;
+
+    const auto region = findRegion();
+    if (! region || ! getGridArea().contains (event.getPosition()))
+        return;
+
+    if (const auto note = findNoteAt (*region, event.position))
+    {
+        selectedNote = note;
+        noteBeforeDrag = *note;
+        dragNoteStart = region->getNoteStart (*note);
+        dragMode = event.position.x > getNoteBounds (*region, *note).getRight() - 6.0f ? DragMode::resize : DragMode::move;
+        previewKey (note->noteNumber, note->velocity);
+    }
+    else
+    {
+        selectedNote.reset(); // clicked empty space
+    }
+    repaint();
+}
+
+void PianoRollComponent::mouseDrag (const juce::MouseEvent& event)
+{
+    const auto region = findRegion();
+    if (dragMode == DragMode::none || ! region || ! selectedNote || event.mouseWasClicked())
+        return;
+
+    const double step = getGridStep (*region);
+    const double deltaBeats = xToBeat (event.position.x) - xToBeat (event.mouseDownPosition.x);
+    MidiNote moved = noteBeforeDrag;
+
+    if (dragMode == DragMode::move)
+    {
+        // Time: snap to the grid, and stay inside the region.
+        const double latestStart = juce::jmax (region->startBeat, region->getEndBeat() - step);
+        const double newStart = juce::jlimit (region->startBeat, latestStart,
+                                              std::round ((dragNoteStart + deltaBeats) / step) * step);
+        moved.startBeat = newStart - region->startBeat + region->contentOffset; // (notes are stored relative to the region)
+
+        // Pitch: one key per row.
+        const int keyDelta = yToKey (event.position.y) - yToKey (event.mouseDownPosition.y);
+        moved.noteNumber = juce::jlimit (0, 127, noteBeforeDrag.noteNumber + keyDelta);
+    }
+    else
+    {
+        // Length: the end snaps to the grid; at least one grid step long.
+        const double newEnd = std::round ((dragNoteStart + noteBeforeDrag.lengthInBeats + deltaBeats) / step) * step;
+        moved.lengthInBeats = juce::jmax (step, newEnd - dragNoteStart);
+        // (Keep the start where you hear it, in case the region is quantized.)
+        moved.startBeat = dragNoteStart - region->startBeat + region->contentOffset;
+    }
+
+    if (sameNote (moved, *selectedNote))
+        return; // nothing changed since the last drag event
+
+    if (! undoSaved && onBeforeEdit)
+    {
+        onBeforeEdit(); // one undo step for the whole drag
+        undoSaved = true;
+    }
+
+    // Swap the old version of the note for the moved one.
+    MidiNotes notes = *region->notes;
+    for (auto& note : notes)
+        if (sameNote (note, *selectedNote))
+        {
+            note = moved;
+            break;
+        }
+
+    if (moved.noteNumber != selectedNote->noteNumber)
+        previewKey (moved.noteNumber, moved.velocity); // hear the new pitch
+
+    replaceNotes (*region, std::move (notes), moved);
+}
+
+void PianoRollComponent::mouseUp (const juce::MouseEvent&)
+{
+    dragMode = DragMode::none;
+    previewKey (-1, 0); // let go of the preview
+}
+
+void PianoRollComponent::mouseDoubleClick (const juce::MouseEvent& event)
+{
+    const auto region = findRegion();
+    if (! region || ! getGridArea().contains (event.getPosition()) || findNoteAt (*region, event.position))
+        return;
+
+    // Add a note: one grid step long, in the square you clicked (inside the region).
+    const double step = getGridStep (*region);
+    const double beat = std::floor (xToBeat (event.position.x) / step) * step;
+    if (beat < region->startBeat || beat >= region->getEndBeat())
+        return;
+
+    MidiNote note;
+    note.noteNumber = juce::jlimit (0, 127, yToKey (event.position.y));
+    note.velocity = 100;
+    note.startBeat = beat - region->startBeat + region->contentOffset;
+    note.lengthInBeats = step;
+
+    if (onBeforeEdit)
+        onBeforeEdit();
+
+    MidiNotes notes = *region->notes;
+    notes.push_back (note);
+    replaceNotes (*region, std::move (notes), note);
+
+    previewKey (note.noteNumber, note.velocity);
+    juce::Timer::callAfterDelay (250, [safe = juce::Component::SafePointer<PianoRollComponent> (this)]
+    {
+        if (safe != nullptr)
+            safe->previewKey (-1, 0);
+    });
+}
+
+bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
+{
+    if (key != juce::KeyPress::deleteKey && key != juce::KeyPress::backspaceKey)
+        return false; // not ours: let the main window have it (Space, Ctrl+Z, ...)
+
+    const auto region = findRegion();
+    if (region && selectedNote)
+    {
+        if (onBeforeEdit)
+            onBeforeEdit();
+
+        MidiNotes notes = *region->notes;
+        for (auto it = notes.begin(); it != notes.end(); ++it)
+            if (sameNote (*it, *selectedNote))
+            {
+                notes.erase (it);
+                break;
+            }
+
+        replaceNotes (*region, std::move (notes), std::nullopt);
+    }
+    return true; // (even with nothing selected: don't delete the whole region by accident)
 }

@@ -106,6 +106,16 @@ MainComponent::MainComponent()
     // --- Piano Roll (double-click a MIDI region) ---
     addChildComponent (pianoRoll);
     pianoRoll.onCloseClicked = [this] { closePianoRoll(); };
+    pianoRoll.onBeforeEdit = [this] { tracksBody.saveUndoState(); };
+    pianoRoll.onEdited = [this] { markSongChanged(); tracksBody.repaint(); };
+    pianoRoll.onPreviewNote = [this] (int noteNumber, int velocity)
+    {
+        // Played as if from your keyboard, so you hear it on the selected instrument track.
+        auto message = velocity > 0 ? juce::MidiMessage::noteOn (1, noteNumber, (juce::uint8) velocity)
+                                    : juce::MidiMessage::noteOff (1, noteNumber);
+        message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+        midiCollector.addMessageToQueue (message);
+    };
     tracksBody.onMidiRegionDoubleClicked = [this] (MidiTrack& track, int regionId, const juce::String& name)
     {
         openPianoRoll (track, regionId, name);
