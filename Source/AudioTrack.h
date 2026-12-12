@@ -1,0 +1,57 @@
+#pragma once
+// AudioTrack.h - the building blocks of the timeline:
+//
+//   AudioClip   = a finished recording (the actual audio). Never changes once made.
+//   AudioRegion = a box on the timeline that plays (part of) a clip, starting at a bar/beat.
+//                 Several regions can share one clip, which will make splitting easy later.
+//   AudioTrack  = one row of the timeline: a list of regions plus a volume.
+
+#include <juce_audio_formats/juce_audio_formats.h>
+
+struct AudioClip
+{
+    AudioClip (juce::AudioBuffer<float>&& monoAudio, double sampleRate);
+
+    juce::int64 getLength() const { return audio.getNumSamples(); }
+    float getPeakBetween (juce::int64 startSample, juce::int64 endSample) const; // for drawing the waveform
+    juce::File saveToWavFile (const juce::File& folder) const;
+
+    const juce::AudioBuffer<float> audio; // mono
+    const double sampleRate;
+
+private:
+    static constexpr int samplesPerPeak = 256; // waveform overview: loudest level per 256 samples
+    std::vector<float> peaks;
+};
+
+struct AudioRegion
+{
+    std::shared_ptr<const AudioClip> clip; // shared_ptr: the clip lives as long as any region uses it
+    double startBeat = 0.0;                // where the box starts on the timeline
+    juce::int64 clipOffset = 0;            // first sample of the clip to play (for trimming, later)
+    juce::int64 length = 0;                // how many samples to play
+
+    double getEndBeat (double samplesPerBeat) const { return startBeat + (double) length / samplesPerBeat; }
+};
+
+class AudioTrack
+{
+public:
+    // --- Audio thread ---
+    void addPlayback (juce::AudioBuffer<float>& output, int startSample, int numSamples,
+                      double blockStartBeat, double samplesPerBeat) const;
+
+    // --- UI thread ---
+    std::vector<AudioRegion> getRegions() const;           // a copy, safe to look at
+    void setRegions (std::vector<AudioRegion> newRegions); // replace them all
+
+    std::atomic<float> volume { 1.0f };
+
+private:
+    // The UI edits the region list while the audio thread plays it. The lock makes
+    // sure they never do both at the same moment. The audio thread only ever TRIES
+    // to lock: if the UI is mid-edit it skips one block instead of waiting (waiting
+    // on the audio thread causes dropouts).
+    mutable juce::SpinLock lock;
+    std::vector<AudioRegion> regions;
+};

@@ -21,7 +21,9 @@ target_sources(BandSketch PRIVATE
     Source/MainComponent.cpp
     Source/Metronome.cpp
     Source/SimpleKeysSynth.cpp
-    Source/AudioTake.cpp)
+    Source/AudioRecorder.cpp
+    Source/AudioTrack.cpp
+    Source/TimelineComponent.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 
