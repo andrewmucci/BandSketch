@@ -33,6 +33,7 @@ public:
     // --- Audio (these run on the real-time audio thread) ---
     void prepareToPlay (int samplesPerBlockExpected, double sampleRate) override;
     void getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill) override;
+    void processBlock (const juce::AudioSourceChannelInfo& bufferToFill); // one stretch of audio (see Cycle)
     void releaseResources() override;
 
     // --- Drawing, layout and keys ---

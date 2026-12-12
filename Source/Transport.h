@@ -26,6 +26,10 @@ struct Transport
     std::atomic<double> currentPosition { 0.0 };     // where the song is right now (written by the audio thread)
     std::atomic<double> jumpRequest { -1.0 };        // "please jump here" while playing (-1 = no request)
 
+    // Cycle: playback loops between cycleStart and cycleEnd (in beats) while it's on.
+    std::atomic<bool> cycleEnabled { false };
+    std::atomic<double> cycleStart { 0.0 }, cycleEnd { 0.0 }; // cycleEnd <= cycleStart = no cycle set yet
+
     double getQuarterNotesPerBar() const   { return timeSigNumerator.load() * 4.0 / timeSigDenominator.load(); }
     double getQuarterNotesPerClick() const { return 4.0 / timeSigDenominator.load(); }
     double getSamplesPerBeat (double sampleRate) const { return sampleRate * 60.0 / bpm.load(); }

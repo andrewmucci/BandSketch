@@ -10,6 +10,15 @@ void RulerComponent::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2b2d33));
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
 
+    // The cycle: a yellow bar along the top (grey when it's switched off).
+    if (transport.cycleEnd > transport.cycleStart)
+    {
+        const float left = view.beatToX (transport.cycleStart), right = view.beatToX (transport.cycleEnd);
+        const auto bar = juce::Rectangle<float> (left, 2.0f, right - left, (float) getHeight() / 2.0f - 2.0f);
+        g.setColour (transport.cycleEnabled ? juce::Colour (0xffe8c547) : juce::Colour (0xff55575d));
+        g.fillRoundedRectangle (bar, 3.0f);
+    }
+
     const double beatsPerBar = transport.getQuarterNotesPerBar();
     const double beatsPerClick = transport.getQuarterNotesPerClick();
     const float barWidth = view.beatToX (beatsPerBar);
@@ -56,8 +65,55 @@ void RulerComponent::paint (juce::Graphics& g)
     }
 }
 
-void RulerComponent::mouseDown (const juce::MouseEvent& event)  { movePlayheadTo ((float) event.x); }
-void RulerComponent::mouseDrag (const juce::MouseEvent& event)  { movePlayheadTo ((float) event.x); } // "scrubbing"
+double RulerComponent::snapToBar (float x) const
+{
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    return juce::jmax (0.0, std::round (view.xToBeat (x) / beatsPerBar) * beatsPerBar);
+}
+
+void RulerComponent::mouseDown (const juce::MouseEvent& event)
+{
+    draggingCycle = isInCycleStrip (event.y);
+    if (! draggingCycle)
+        movePlayheadTo ((float) event.x);
+}
+
+void RulerComponent::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! draggingCycle)
+    {
+        movePlayheadTo ((float) event.x); // "scrubbing"
+        return;
+    }
+
+    if (event.getDistanceFromDragStartX() == 0)
+        return;
+
+    // Dragging in the cycle strip: the cycle covers the bars from where you
+    // started to where the mouse is now (either direction), at least one bar.
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    const float startX = (float) event.getMouseDownX(), nowX = (float) event.x;
+    double start = snapToBar (juce::jmin (startX, nowX));
+    double end = snapToBar (juce::jmax (startX, nowX));
+    if (end <= start)
+        end = start + beatsPerBar;
+
+    transport.cycleStart = start;
+    transport.cycleEnd = end;
+    transport.cycleEnabled = true;
+    repaint();
+}
+
+void RulerComponent::mouseUp (const juce::MouseEvent& event)
+{
+    // A plain click (no drag) in the cycle strip turns the cycle on or off.
+    if (draggingCycle && ! event.mouseWasDraggedSinceMouseDown() && transport.cycleEnd > transport.cycleStart)
+    {
+        transport.cycleEnabled = ! transport.cycleEnabled;
+        repaint();
+    }
+    draggingCycle = false;
+}
 
 void RulerComponent::movePlayheadTo (float x)
 {

@@ -14,12 +14,19 @@ public:
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
+    void mouseUp (const juce::MouseEvent& event) override;
 
 private:
     void movePlayheadTo (float x);
 
     Transport& transport;
     const TimelineView& view;
+
+    // The TOP half of the ruler is the cycle strip: drag there to set the cycle,
+    // click there to turn it on/off. The bottom half moves the playhead.
+    bool isInCycleStrip (int y) const { return y < getHeight() / 2; }
+    double snapToBar (float x) const;
+    bool draggingCycle = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RulerComponent)
 };

@@ -229,10 +229,6 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
 {
-    auto& buffer = *bufferToFill.buffer;
-    const int startSample = bufferToFill.startSample;
-    const int numSamples = bufferToFill.numSamples;
-
     // Export is using the instruments and effects right now? Then play silence
     // (TRY to lock: the audio thread must never wait).
     const juce::SpinLock::ScopedTryLockType engine (engineLock);
@@ -241,6 +237,38 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         bufferToFill.clearActiveBufferRegion();
         return;
     }
+
+    // Cycle: if the cycle's end falls INSIDE this block, split the block there:
+    // play up to the end, jump back to the start, and play the rest. That way
+    // the loop is exact to the sample, not just to the nearest block.
+    // (Recording ignores the cycle.)
+    const double cycleEnd = transport.cycleEnd;
+    if (transport.isPlaying && wasPlaying && ! transport.isRecording && transport.cycleEnabled
+         && cycleEnd > transport.cycleStart && songPositionInBeats < cycleEnd)
+    {
+        const double samplesPerBeat = transport.getSamplesPerBeat (currentSampleRate);
+        const int samplesToEnd = (int) std::ceil ((cycleEnd - songPositionInBeats) * samplesPerBeat - 1.0e-6);
+
+        if (samplesToEnd <= 0)
+            transport.jumpRequest = transport.cycleStart.load(); // right at the end already (rounding)
+        else if (samplesToEnd < bufferToFill.numSamples)
+        {
+            processBlock (juce::AudioSourceChannelInfo (bufferToFill.buffer, bufferToFill.startSample, samplesToEnd));
+            transport.jumpRequest = transport.cycleStart.load();
+            processBlock (juce::AudioSourceChannelInfo (bufferToFill.buffer, bufferToFill.startSample + samplesToEnd,
+                                                        bufferToFill.numSamples - samplesToEnd));
+            return;
+        }
+    }
+
+    processBlock (bufferToFill);
+}
+
+void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFill)
+{
+    auto& buffer = *bufferToFill.buffer;
+    const int startSample = bufferToFill.startSample;
+    const int numSamples = bufferToFill.numSamples;
 
     const bool playing = transport.isPlaying;
     const bool recording = transport.isRecording;
@@ -890,6 +918,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
     if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
+    if (key == juce::KeyPress ('c'))              // cycle on/off (if one has been set)
+    {
+        if (transport.cycleEnd > transport.cycleStart)
+            transport.cycleEnabled = ! transport.cycleEnabled;
+        ruler.repaint();
+        return true;
+    }
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
