@@ -113,6 +113,12 @@ private:
     // stamped with the exact sample where it should sound.
     juce::MidiMessageCollector midiCollector;
     juce::MidiBuffer liveMidiBlock; // your keyboard, this block (reused: no memory allocation on the audio thread)
+
+    // Notes the Piano Roll plays so you can hear what you're editing. They go
+    // straight to the track being edited: the MIDI channel says which one
+    // (channel 1 = instrument track 1, ...). Never recorded.
+    juce::MidiMessageCollector previewCollector;
+    juce::MidiBuffer previewMidiBlock;
     juce::MidiBuffer trackMidi;     // one instrument track's notes, this block (reused the same way)
     InstrumentTrackList instrumentTracks;
     MidiRecorder midiRecorder;      // catches your keys while recording on an instrument track

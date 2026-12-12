@@ -8,10 +8,15 @@
 //
 // Editing:
 //   click a note             select it (and hear it)
-//   drag a note              move it in time (snaps to the grid) or to another key
-//   drag a note's right end  make it longer or shorter
+//   Ctrl+click a note        add it to (or take it out of) the selection
+//   drag on empty grid       draw a box: selects the notes it touches
+//   Ctrl+A                   select every note
+//   drag a note              move the selected notes in time (snaps to the grid) or pitch
+//   drag a note's right end  make the selected notes longer or shorter
 //   double-click empty grid  add a note
-//   Delete                   remove the selected note
+//   Delete                   remove the selected notes
+//
+// Hovering or dragging a note shows a label: its key, where it is, how long.
 //
 // It doesn't keep its own copy of the notes: every time it draws, it asks the
 // track for the region (by its id). So undo, quantize, moving the region, etc.
@@ -34,6 +39,7 @@ public:
     void showRegion (MidiTrack& track, int regionId, const juce::String& trackName);
     void close();
     bool isShowingRegion() const { return midiTrack != nullptr; }
+    MidiTrack* getShownTrack() const { return midiTrack; }
 
     std::function<void()> onCloseClicked;
     std::function<void()> onBeforeEdit; // about to change the notes (save an undo step)
@@ -48,6 +54,7 @@ public:
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseMove (const juce::MouseEvent& event) override;
     void mouseDoubleClick (const juce::MouseEvent& event) override;
+    void mouseExit (const juce::MouseEvent& event) override;
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:
@@ -70,9 +77,11 @@ private:
     juce::Rectangle<float> getNoteBounds (const MidiRegion& region, const MidiNote& note) const;
     std::optional<MidiNote> findNoteAt (const MidiRegion& region, juce::Point<float> position) const;
     bool isSelected (const MidiNote& note) const;
+    juce::String describeNote (const MidiRegion& region, const MidiNote& note) const; // "D5   Bar 5.2.1   Length 1/16"
+    void selectNotesInBox (const MidiRegion& region, juce::Rectangle<float> box, bool addToSelection);
 
     // Puts `newNotes` into the region (sorted), and selects `newSelection`.
-    void replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::optional<MidiNote> newSelection);
+    void replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::vector<MidiNote> newSelection);
     void previewKey (int noteNumber, int velocity);
 
     Transport& transport;
@@ -83,13 +92,24 @@ private:
     double viewStartBeat = 0.0, viewLengthBeats = 4.0; // what's visible left to right
     int topKey = 84;                                    // the key at the top edge of the grid
 
-    std::optional<MidiNote> selectedNote; // the note as it's stored in the region
+    std::vector<MidiNote> selectedNotes; // the notes as they're stored in the region
 
-    enum class DragMode { none, move, resize };
+    enum class DragMode { none, move, resize, box };
     DragMode dragMode = DragMode::none;
-    MidiNote noteBeforeDrag;          // the note when you started dragging
-    double dragNoteStart = 0.0;       // where it played on the timeline then
-    bool undoSaved = false;           // (one undo step per drag)
+
+    // When a drag starts we remember the region's notes, which of them are
+    // selected, and where each played. Every drag step starts again from these,
+    // so nothing drifts.
+    MidiNotes notesBeforeDrag;
+    std::vector<size_t> draggedIndexes;   // (into notesBeforeDrag)
+    std::vector<double> draggedStarts;    // where each played on the timeline
+    size_t clickedIndex = 0;              // the note you grabbed (the others follow it)
+    std::vector<MidiNote> selectionBeforeBox;
+    juce::Rectangle<float> selectionBox;
+    bool undoSaved = false;               // (one undo step per drag)
+
+    std::optional<MidiNote> labelNote;    // the note the label describes (hovered or dragged)
+    juce::Point<float> labelPosition;
     int soundingKey = -1;             // the key we're previewing (-1 = none)
 
     juce::TextButton closeButton { "x" };

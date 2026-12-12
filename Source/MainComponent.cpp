@@ -110,11 +110,17 @@ MainComponent::MainComponent()
     pianoRoll.onEdited = [this] { markSongChanged(); tracksBody.repaint(); };
     pianoRoll.onPreviewNote = [this] (int noteNumber, int velocity)
     {
-        // Played as if from your keyboard, so you hear it on the selected instrument track.
-        auto message = velocity > 0 ? juce::MidiMessage::noteOn (1, noteNumber, (juce::uint8) velocity)
-                                    : juce::MidiMessage::noteOff (1, noteNumber);
-        message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
-        midiCollector.addMessageToQueue (message);
+        // Play it on the track being edited (whichever track is selected).
+        // The MIDI channel tells the audio thread which track that is.
+        for (int index = 0; index < instrumentTracks.size(); ++index)
+            if (&instrumentTracks[index].midi == pianoRoll.getShownTrack())
+            {
+                const int channel = index + 1;
+                auto message = velocity > 0 ? juce::MidiMessage::noteOn (channel, noteNumber, (juce::uint8) velocity)
+                                            : juce::MidiMessage::noteOff (channel, noteNumber);
+                message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+                previewCollector.addMessageToQueue (message);
+            }
     };
     tracksBody.onMidiRegionDoubleClicked = [this] (MidiTrack& track, int regionId, const juce::String& name)
     {
@@ -135,6 +141,7 @@ MainComponent::MainComponent()
     addAndMakeVisible (midiLabel);
 
     midiCollector.reset (48000.0); // a safe default; updated with the real rate in prepareToPlay()
+    previewCollector.reset (48000.0);
 
     setWantsKeyboardFocus (true);
     setSize (1100, 880);
@@ -201,6 +208,8 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     metronome.prepare (sampleRate);
 
     midiCollector.reset (sampleRate);
+    previewCollector.reset (sampleRate);
+    previewMidiBlock.ensureSize (1024);
     liveMidiBlock.ensureSize (2048); // reserve space up front
     trackMidi.ensureSize (4096);
     juce::ignoreUnused (samplesPerBlockExpected);
@@ -341,6 +350,8 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     // --- 2. The piano: your keyboard (always live), plus the Piano track's regions ---
     liveMidiBlock.clear();
     midiCollector.removeNextBlockOfMessages (liveMidiBlock, numSamples);
+    previewMidiBlock.clear();
+    previewCollector.removeNextBlockOfMessages (previewMidiBlock, numSamples);
 
     if (playing && recordingPiano)
     {
@@ -438,6 +449,10 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         trackMidi.clear();
         if (index == liveInstrument)
             trackMidi.addEvents (liveMidi, 0, numSamples, 0);
+
+        for (const auto metadata : previewMidiBlock) // the Piano Roll's preview notes for this track
+            if (metadata.getMessage().getChannel() == index + 1)
+                trackMidi.addEvent (metadata.getMessage(), metadata.samplePosition);
 
         if (liveSwitched && index == lastLiveInstrument)
         {
@@ -1247,6 +1262,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     constexpr int blockSize = 1024;
     juce::AudioBuffer<float> block (2, blockSize);
     const juce::MidiBuffer noLiveMidi; // (your keyboard isn't part of the export)
+    previewMidiBlock.clear();          // (nor are Piano Roll previews; safe: we hold the engine lock)
     double songPosition = 0.0;
 
     for (juce::int64 done = 0; done < totalSamples; done += blockSize)
