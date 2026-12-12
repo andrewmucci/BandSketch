@@ -15,6 +15,7 @@
 #include "TimelineView.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
+#include "SongFile.h"
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
                       private juce::MidiInputCallback,  // lets us receive MIDI messages
@@ -33,10 +34,12 @@ public:
     // --- Drawing, layout and keys ---
     void paint (juce::Graphics& g) override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
     // Space = play/stop, R = record, Enter = go to start,
     // Ctrl+T or S = split at playhead, Delete = delete selected region,
-    // Ctrl+Z = undo, Ctrl+Y or Ctrl+Shift+Z = redo
+    // Ctrl+Z = undo, Ctrl+Y or Ctrl+Shift+Z = redo,
+    // Ctrl+N = new, Ctrl+O = open, Ctrl+S = save, Ctrl+Shift+S = save as
     bool keyPressed (const juce::KeyPress& key) override;
 
 private:
@@ -58,6 +61,17 @@ private:
     void goToStart();
     void updateTransportButtons();
     void addFinishedTakeToTimeline();
+
+    // Songs
+    void newSong();
+    void openSong();
+    void saveSong();   // Save: to the current file, or asks for a name the first time
+    void saveSongAs(); // Save As: always asks for a name
+    void writeSongTo (const juce::File& songFile);
+    void loadSongFrom (const juce::File& songFile);
+    void applySong (const SongState& song);
+    void updateWindowTitle();
+    juce::File getRecordingsFolder() const; // where new takes are written
 
     // Timeline
     void updateZoom();
@@ -105,6 +119,14 @@ private:
     int lastShownClick = 0;
 
     juce::TextButton settingsButton { "Audio Settings..." };
+
+    // --- Songs ---
+    juce::TextButton newButton { "New" };
+    juce::TextButton openButton { "Open..." };
+    juce::TextButton saveButton { "Save" };
+    juce::TextButton saveAsButton { "Save As..." };
+    juce::File currentSongFile;                    // empty until the song is saved or opened
+    std::unique_ptr<juce::FileChooser> fileChooser; // the Open/Save window (kept alive while it's open)
     juce::Label statusLabel;
     juce::Label midiLabel;
 

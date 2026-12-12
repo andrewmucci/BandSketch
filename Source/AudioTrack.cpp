@@ -31,27 +31,58 @@ float AudioClip::getPeakBetween (juce::int64 startSample, juce::int64 endSample)
     return loudest;
 }
 
-juce::File AudioClip::saveToWavFile (const juce::File& folder) const
+juce::File AudioClip::saveToWavFile (const juce::File& folder, const juce::String& fileName) const
 {
     if (getLength() <= 0)
         return {};
 
     folder.createDirectory();
-    const auto file = folder.getNonexistentChildFile (
-        "Take " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"), ".wav");
+    const auto newFile = folder.getNonexistentChildFile (fileName, ".wav"); // adds " (2)" etc. if the name is taken
 
     // Mono, 24-bit WAV.
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
-    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
-                                                   .withSampleRate (sampleRate)
-                                                   .withNumChannels (1)
-                                                   .withBitsPerSample (24));
-    if (writer == nullptr)
-        return {};
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (newFile);
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                       .withSampleRate (sampleRate)
+                                                       .withNumChannels (1)
+                                                       .withBitsPerSample (24));
+        if (writer == nullptr)
+            return {};
 
-    writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
-    return file;
+        writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+    } // the writer is destroyed here, which finishes and closes the file
+
+    file = newFile;
+    return newFile;
+}
+
+std::shared_ptr<const AudioClip> AudioClip::loadFromWavFile (const juce::File& wavFile)
+{
+    auto stream = wavFile.createInputStream();
+    if (stream == nullptr)
+        return nullptr; // the file doesn't exist (or can't be opened)
+
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (stream.release(), true));
+    if (reader == nullptr || reader->lengthInSamples <= 0)
+        return nullptr;
+
+    const auto numChannels = (int) reader->numChannels;
+    const auto length = (int) reader->lengthInSamples;
+
+    juce::AudioBuffer<float> fileAudio (numChannels, length);
+    reader->read (&fileAudio, 0, length, 0, true, true);
+
+    // Mix all channels down to one (our tracks are mono).
+    juce::AudioBuffer<float> mono (1, length);
+    mono.clear();
+    for (int channel = 0; channel < numChannels; ++channel)
+        mono.addFrom (0, 0, fileAudio, channel, 0, length, 1.0f / (float) numChannels);
+
+    auto clip = std::make_shared<AudioClip> (std::move (mono), reader->sampleRate);
+    clip->file = wavFile;
+    return clip;
 }
 
 //==============================================================================

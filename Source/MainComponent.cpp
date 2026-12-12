@@ -6,6 +6,17 @@ MainComponent::MainComponent()
     settingsButton.onClick = [this] { showAudioSettings(); };
     settingsButton.setWantsKeyboardFocus (false); // keep the spacebar for play/stop
 
+    // --- Song buttons ---
+    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton })
+    {
+        addAndMakeVisible (button);
+        button->setWantsKeyboardFocus (false);
+    }
+    newButton.onClick = [this] { newSong(); };
+    openButton.onClick = [this] { openSong(); };
+    saveButton.onClick = [this] { saveSong(); };
+    saveAsButton.onClick = [this] { saveSongAs(); };
+
     // --- Transport controls ---
     addAndMakeVisible (playButton);
     playButton.onClick = [this] { togglePlay(); };
@@ -339,14 +350,187 @@ void MainComponent::addFinishedTakeToTimeline()
     tracksBody.saveUndoState(); // so Ctrl+Z can take the recording back off the timeline
     audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 
-    // Also save it to a WAV file, so it's never lost.
-    const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                            .getChildFile ("BandSketch")
-                            .getChildFile ("Recordings");
-    const auto file = clip->saveToWavFile (folder);
+    // Also save it to a WAV file straight away, so it's never lost: into the
+    // song's Audio folder if the song has been saved, otherwise into Recordings
+    // (it gets copied into the song's folder when you save the song).
+    const auto fileName = currentSongFile.existsAsFile()
+                              ? region.name
+                              : region.name + " " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S");
+    const auto file = clip->saveToWavFile (getRecordingsFolder(), fileName);
 
     tracksBody.getAudioHeader (trackIndex)
         .setDescription (file.existsAsFile() ? "Saved " + file.getFileName() : "Couldn't save the WAV file");
+}
+
+//==============================================================================
+// Songs
+
+juce::File MainComponent::getRecordingsFolder() const
+{
+    if (currentSongFile.existsAsFile())
+        return currentSongFile.getParentDirectory().getChildFile ("Audio");
+
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("BandSketch")
+               .getChildFile ("Recordings");
+}
+
+void MainComponent::updateWindowTitle()
+{
+    const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension()
+                                                         : juce::String ("Untitled");
+
+    if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
+        window->setName (songName + " - BandSketch");
+}
+
+void MainComponent::newSong()
+{
+    if (transport.isPlaying)
+        togglePlay();
+
+    currentSongFile = juce::File();
+    applySong (SongState { 120.0, 4, 4, 0.8f, { { "Audio 1", 1.0f, {} } } });
+}
+
+void MainComponent::applySong (const SongState& song)
+{
+    // Tempo and time signature: setting the controls WITH notification also updates the transport.
+    bpmSlider.setValue (song.bpm, juce::sendNotificationSync);
+    timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
+    tracksBody.getPianoHeader().volumeSlider.setValue (song.pianoVolume, juce::sendNotificationSync);
+
+    tracksBody.setSongTracks (song.tracks);
+
+    // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
+    takeNumber = 0;
+    for (const auto& track : song.tracks)
+        for (const auto& region : track.regions)
+            if (region.name.startsWith ("Take "))
+                takeNumber = juce::jmax (takeNumber, region.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue());
+
+    transport.startPosition = 0.0;
+    transport.currentPosition = 0.0;
+    updateWindowTitle();
+    repaint();
+}
+
+void MainComponent::openSong()
+{
+    if (transport.isRecording)
+        return;
+
+    // Windows' own Open window. It runs "asynchronously": this function returns
+    // straight away, and the code in the lambda runs later, when you pick a file.
+    fileChooser = std::make_unique<juce::FileChooser> ("Open a song", SongFile::getDefaultSongsFolder(),
+                                                       "*" + SongFile::fileExtension);
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  const auto file = chooser.getResult();
+                                  if (file != juce::File()) // empty = you pressed Cancel
+                                      loadSongFrom (file);
+                              });
+}
+
+void MainComponent::loadSongFrom (const juce::File& songFile)
+{
+    if (transport.isPlaying)
+        togglePlay();
+
+    SongState song;
+    juce::StringArray missingFiles;
+    const auto result = SongFile::load (songFile, song, missingFiles);
+
+    if (result.failed())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't open the song",
+                                                result.getErrorMessage());
+        return;
+    }
+
+    currentSongFile = songFile;
+    applySong (song);
+
+    if (! missingFiles.isEmpty())
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Some audio is missing",
+                                                "These files couldn't be found, so their regions were left out:\n\n"
+                                                    + missingFiles.joinIntoString ("\n"));
+}
+
+void MainComponent::saveSong()
+{
+    if (currentSongFile.existsAsFile())
+        writeSongTo (currentSongFile);
+    else
+        saveSongAs(); // never saved yet: ask for a name
+}
+
+void MainComponent::saveSongAs()
+{
+    if (transport.isRecording)
+        return;
+
+    const auto suggested = SongFile::getDefaultSongsFolder()
+                               .getChildFile (currentSongFile.existsAsFile() ? currentSongFile.getFileName()
+                                                                             : "My Song" + SongFile::fileExtension);
+    SongFile::getDefaultSongsFolder().createDirectory();
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Save the song", suggested, "*" + SongFile::fileExtension);
+
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  auto file = chooser.getResult();
+                                  if (file == juce::File())
+                                      return; // cancelled
+
+                                  // Every song gets its own folder: "Songs\My Song\My Song.bandsketch".
+                                  // (Unless you're already saving inside a folder with that name.)
+                                  const auto name = file.getFileNameWithoutExtension();
+                                  auto folder = file.getParentDirectory();
+                                  if (folder.getFileName() != name)
+                                      folder = folder.getChildFile (name);
+
+                                  writeSongTo (folder.getChildFile (name + SongFile::fileExtension));
+                              });
+}
+
+void MainComponent::writeSongTo (const juce::File& songFile)
+{
+    SongState song;
+    song.bpm = transport.bpm;
+    song.timeSigNumerator = transport.timeSigNumerator;
+    song.timeSigDenominator = transport.timeSigDenominator;
+    song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
+    song.tracks = tracksBody.getSongTracks();
+
+    const auto result = SongFile::save (song, songFile);
+
+    if (result.failed())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save the song",
+                                                result.getErrorMessage());
+        return;
+    }
+
+    currentSongFile = songFile;
+    updateWindowTitle();
+
+    // Show "Saved ..." in the status bar for a few seconds, then the device info again.
+    statusLabel.setText ("Saved " + songFile.getFullPathName(), juce::dontSendNotification);
+    juce::Timer::callAfterDelay (4000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safeThis != nullptr)
+            safeThis->updateStatusText();
+    });
+}
+
+void MainComponent::parentHierarchyChanged()
+{
+    updateWindowTitle(); // we've just been put inside the window: give it the song's name
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -366,6 +550,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     const auto ctrl = juce::ModifierKeys::ctrlModifier;
     const auto ctrlShift = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
     if (key == juce::KeyPress ('z', ctrl, 0))     { tracksBody.undo(); return true; }
+
+    // Songs.
+    if (key == juce::KeyPress ('n', ctrl, 0))      { newSong();    return true; }
+    if (key == juce::KeyPress ('o', ctrl, 0))      { openSong();   return true; }
+    if (key == juce::KeyPress ('s', ctrl, 0))      { saveSong();   return true; }
+    if (key == juce::KeyPress ('s', ctrlShift, 0)) { saveSongAs(); return true; }
     if (key == juce::KeyPress ('y', ctrl, 0)
          || key == juce::KeyPress ('z', ctrlShift, 0)) { tracksBody.redo(); return true; }
 
@@ -604,8 +794,15 @@ void MainComponent::resized()
 {
     auto area = getLocalBounds().reduced (20);
 
+    // Top row: BandSketch   [New] [Open...] [Save] [Save As...]        [Audio Settings...]
     auto topRow = area.removeFromTop (40);
     settingsButton.setBounds (topRow.removeFromRight (160));
+    topRow.removeFromLeft (190); // the "BandSketch" title
+    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton })
+    {
+        button->setBounds (topRow.removeFromLeft (96).reduced (0, 4));
+        topRow.removeFromLeft (8);
+    }
 
     // Transport row: [Play] [Record] [120 BPM -+] [4/4 v] [x Click]  o o o o  Bar 1
     area.removeFromTop (16);

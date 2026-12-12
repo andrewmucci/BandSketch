@@ -16,10 +16,20 @@ struct AudioClip
 
     juce::int64 getLength() const { return audio.getNumSamples(); }
     float getPeakBetween (juce::int64 startSample, juce::int64 endSample) const; // for drawing the waveform
-    juce::File saveToWavFile (const juce::File& folder) const;
+
+    // Writes a new WAV file in `folder`, remembers it in `file`, and returns it ({} if it failed).
+    juce::File saveToWavFile (const juce::File& folder, const juce::String& fileName) const;
+
+    // Reads a WAV file back in (stereo files are mixed down to mono). nullptr if it can't be read.
+    static std::shared_ptr<const AudioClip> loadFromWavFile (const juce::File& wavFile);
 
     const juce::AudioBuffer<float> audio; // mono
     const double sampleRate;
+
+    // Where this clip's audio is saved on disk. The audio itself never changes,
+    // but the file can (e.g. "Save As" copies it into a new song folder), which
+    // is why it's `mutable`: changeable even on a const clip. UI thread only.
+    mutable juce::File file;
 
 private:
     static constexpr int samplesPerPeak = 256; // waveform overview: loudest level per 256 samples

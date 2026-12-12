@@ -13,6 +13,7 @@
 #include "AudioTrack.h"
 #include "AudioRecorder.h"
 #include "TrackHeaderComponent.h"
+#include "SongFile.h"
 
 class TracksComponent : public juce::Component
 {
@@ -39,6 +40,10 @@ public:
     void splitAtPlayhead();      // Ctrl+T / S
     void deleteSelectedRegion(); // Delete / Backspace
     bool isDragging() const { return draggingTrack >= 0; } // the zoom holds still while you drag
+
+    // Songs: read out every track, or replace them all (after New or Open).
+    std::vector<SongState::Track> getSongTracks() const;
+    void setSongTracks (const std::vector<SongState::Track>& tracks);
 
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change

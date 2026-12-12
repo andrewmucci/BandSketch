@@ -92,6 +92,59 @@ void TracksComponent::refreshTrackHeaders()
 }
 
 //==============================================================================
+// Songs
+
+std::vector<SongState::Track> TracksComponent::getSongTracks() const
+{
+    std::vector<SongState::Track> tracks;
+
+    for (int i = 0; i < audioTracks.size(); ++i)
+        tracks.push_back ({ audioTracks[i].name, audioTracks[i].volume.load(), audioTracks[i].getRegions() });
+
+    return tracks;
+}
+
+void TracksComponent::setSongTracks (const std::vector<SongState::Track>& tracks)
+{
+    const int numTracks = juce::jlimit (1, (int) AudioTrackList::maxTracks, (int) tracks.size());
+
+    // Hide all tracks from the audio thread while we swap them out.
+    audioTracks.count = 0;
+
+    for (int i = 0; i < AudioTrackList::maxTracks; ++i)
+    {
+        auto& track = audioTracks[i];
+        auto& header = audioHeaders[(size_t) i];
+
+        if (i < numTracks)
+        {
+            const auto& loaded = tracks[(size_t) i];
+            track.name = loaded.name;
+            track.volume = loaded.volume;
+            track.setRegions (loaded.regions);
+
+            header.setTrack (track.name, "Audio track  -  click to record here", audioTrackColour);
+            header.volumeSlider.setValue (loaded.volume, juce::dontSendNotification);
+            header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
+        }
+        else
+        {
+            track.setRegions ({});
+        }
+    }
+
+    audioTracks.count = numTracks;
+
+    // A different song: the old undo history doesn't apply to it any more.
+    undoStack.clear();
+    redoStack.clear();
+    selectedRegionId = 0;
+    recordTrackIndex = 0;
+    setRecordTrack (0);
+    refreshTrackHeaders();
+}
+
+//==============================================================================
 // Undo / redo
 //
 // Before each change we save a snapshot of all the tracks onto the "undo stack".

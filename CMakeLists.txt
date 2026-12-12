@@ -25,7 +25,8 @@ target_sources(BandSketch PRIVATE
     Source/AudioTrack.cpp
     Source/RulerComponent.cpp
     Source/TrackHeaderComponent.cpp
-    Source/TracksComponent.cpp)
+    Source/TracksComponent.cpp
+    Source/SongFile.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 
