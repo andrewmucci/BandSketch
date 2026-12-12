@@ -196,6 +196,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     {
         track.simpleKeys.setCurrentPlaybackSampleRate (sampleRate);
         track.bass808.prepare (sampleRate);
+        track.drums.prepare (sampleRate);
         track.sfz.prepare (sampleRate, samplesPerBlockExpected);
         track.effects.prepare (sampleRate, maxBlock);
     }
@@ -441,12 +442,14 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         // The chosen SFZ instrument plays the notes; if none is loaded, the
         // built-in sound does (the 808, or Simple Keys).
         trackBuffer.clear (0, numSamples);
-        int engine = 2;
+        int engine = InstrumentTrack::sfzSound;
         if (! track.sfz.render (trackBuffer, 0, numSamples, trackMidi))
         {
-            engine = track.uses808 ? 1 : 0;
-            if (engine == 1)
+            engine = track.builtIn.load();
+            if (engine == InstrumentTrack::bass808Sound)
                 track.bass808.render (trackBuffer, 0, numSamples, trackMidi);
+            else if (engine == InstrumentTrack::drumsSound)
+                track.drums.render (trackBuffer, 0, numSamples, trackMidi);
             else
                 track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
         }
@@ -456,6 +459,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
             // Switched instruments: silence any notes left on the built-in ones.
             track.simpleKeys.allNotesOff (0, false);
             track.bass808.allNotesOff();
+            track.drums.allNotesOff();
             track.lastEngine = engine;
         }
 
@@ -1210,6 +1214,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
             instrumentTracks[index].midi.releaseAllNotes (releaseKeys);
             instrumentTracks[index].simpleKeys.allNotesOff (0, false);
             instrumentTracks[index].bass808.allNotesOff();
+            instrumentTracks[index].drums.allNotesOff();
             instrumentTracks[index].effects.reset();
         }
         for (int track = 0; track < audioTracks.size(); ++track)

@@ -5,13 +5,15 @@
 //   midi        - its regions (the notes on the timeline), plus mute and solo
 //   sfz         - the SFZ instrument chosen in its header menu (if any)
 //   simpleKeys  - the built-in synth, which plays when no SFZ instrument is loaded
-//   bass808     - the built-in 808 (when chosen instead of Simple Keys)
+//   bass808     - the built-in 808 bass   } (when chosen instead
+//   drums       - the built-in drum machine } of Simple Keys)
 //   effects     - its Smart Controls
 
 #include "MidiTrack.h"
 #include "SfzInstrument.h"
 #include "SimpleKeysSynth.h"
 #include "Bass808.h"
+#include "DrumMachine808.h"
 #include "TrackEffects.h"
 
 struct InstrumentTrack
@@ -23,19 +25,25 @@ struct InstrumentTrack
     SfzInstrument sfz;
     SimpleKeysSynth simpleKeys;
     Bass808 bass808;
+    DrumMachine808 drums;
     TrackEffects effects;
 
     // Which instrument is chosen, as text (this is also how songs store it):
     //   ""            = Simple Keys
-    //   "builtin:808" = the 808
-    //   anything else = an .sfz file (see SongFile::instrumentToText)
+    //   "builtin:808"   = the 808 bass
+    //   "builtin:drums" = the drum machine
+    //   anything else   = an .sfz file (see SongFile::instrumentToText)
     static inline const juce::String builtIn808 = "builtin:808";
-    juce::String instrumentChoice;   // (UI thread only)
-    std::atomic<bool> uses808 { false };
+    static inline const juce::String builtInDrums = "builtin:drums";
+    juce::String instrumentChoice; // (UI thread only)
+
+    // Which built-in sound plays (when no SFZ instrument is loaded).
+    enum BuiltIn { simpleKeysSound, bass808Sound, drumsSound, sfzSound };
+    std::atomic<int> builtIn { simpleKeysSound };
 
     std::atomic<float> volume { 0.8f };
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
-    int lastEngine = 0;                       // what played last block: 0 Simple Keys, 1 the 808, 2 SFZ (audio thread only)
+    int lastEngine = simpleKeysSound;         // what played last block (audio thread only)
 
     juce::String name; // e.g. "Piano" (UI thread only)
     int id = 0;        // tells tracks apart, even after one is deleted (UI thread only)

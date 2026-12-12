@@ -11,6 +11,7 @@ namespace
     // The instrument menu's item IDs.
     constexpr int simpleKeysItemId = 1;
     constexpr int bass808ItemId = 9000;
+    constexpr int drumsItemId = 9001;
     constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
     constexpr int openFolderItemId = 10000;
 }
@@ -67,6 +68,8 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
                 chooseInstrument (i, {}, true);
             else if (id == bass808ItemId)
                 chooseInstrument (i, InstrumentTrack::builtIn808, true);
+            else if (id == drumsItemId)
+                chooseInstrument (i, InstrumentTrack::builtInDrums, true);
             else if (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size())
                 chooseInstrument (i, SongFile::instrumentToText (instrumentFiles[id - firstInstrumentItemId]), true);
         };
@@ -295,6 +298,7 @@ void TracksComponent::refreshInstrumentMenus()
         menu.clear (juce::dontSendNotification);
         menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
         menu.addItem ("808 Bass (built-in)", bass808ItemId);
+        menu.addItem ("808 Drum Machine (built-in)", drumsItemId);
         menu.addSeparator();
         for (int f = 0; f < instrumentFiles.size(); ++f)
             menu.addItem (instrumentFiles[f].getFileNameWithoutExtension(), firstInstrumentItemId + f);
@@ -305,6 +309,7 @@ void TracksComponent::refreshInstrumentMenus()
         const auto& choice = instrumentTracks[i].instrumentChoice;
         const int index = instrumentFiles.indexOf (SongFile::instrumentFromText (choice));
         menu.setSelectedId (choice == InstrumentTrack::builtIn808 ? bass808ItemId
+                            : choice == InstrumentTrack::builtInDrums ? drumsItemId
                             : index >= 0 && choice.isNotEmpty() ? firstInstrumentItemId + index
                                                                 : simpleKeysItemId,
                             juce::dontSendNotification);
@@ -316,10 +321,13 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
     auto& track = instrumentTracks[index];
     auto& sfz = track.sfz;
     track.instrumentChoice = choice;
-    track.uses808 = choice == InstrumentTrack::builtIn808;
+    const bool isBuiltIn = choice == InstrumentTrack::builtIn808 || choice == InstrumentTrack::builtInDrums;
+    track.builtIn = choice == InstrumentTrack::builtIn808   ? InstrumentTrack::bass808Sound
+                  : choice == InstrumentTrack::builtInDrums ? InstrumentTrack::drumsSound
+                                                            : InstrumentTrack::simpleKeysSound;
 
-    // An .sfz file? (Simple Keys and the 808 are built in: no file.)
-    const auto sfzFile = track.uses808 ? juce::File() : SongFile::instrumentFromText (choice);
+    // An .sfz file? (Simple Keys, the 808 and the drums are built in: no file.)
+    const auto sfzFile = isBuiltIn ? juce::File() : SongFile::instrumentFromText (choice);
 
     if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)
     {
