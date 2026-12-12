@@ -134,27 +134,22 @@ void TimelineComponent::drawLanes (juce::Graphics& g)
     g.setFont (juce::FontOptions (14.0f));
     g.drawText ("Live - play your keyboard", getLaneArea (0).reduced (12, 0), juce::Justification::centredLeft);
 
-    // Track 1: Microphone. Its regions, or the one being recorded right now.
+    // Track 1: Microphone. Its regions, plus the take being recorded (drawn on top).
     const auto micLane = getLaneArea (1);
+    const auto regions = micTrack.getRegions();
+
+    if (regions.empty() && ! recorder.isRecording())
+    {
+        g.setColour (juce::Colours::grey);
+        g.drawText ("Click the ruler to pick a start bar, then press R to record",
+                    micLane.reduced (12, 0), juce::Justification::centredLeft);
+    }
+
+    for (const auto& region : regions)
+        drawAudioRegion (g, region, micLane);
 
     if (recorder.isRecording())
-    {
         drawRecordingRegion (g, micLane);
-    }
-    else
-    {
-        const auto regions = micTrack.getRegions();
-
-        if (regions.empty())
-        {
-            g.setColour (juce::Colours::grey);
-            g.drawText ("Click the ruler to pick a start bar, then press R to record",
-                        micLane.reduced (12, 0), juce::Justification::centredLeft);
-        }
-
-        for (const auto& region : regions)
-            drawAudioRegion (g, region, micLane);
-    }
 }
 
 void TimelineComponent::drawAudioRegion (juce::Graphics& g, const AudioRegion& region, juce::Rectangle<int> lane)
@@ -174,7 +169,8 @@ void TimelineComponent::drawAudioRegion (juce::Graphics& g, const AudioRegion& r
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText ("Microphone", box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
+    g.drawText (region.name.isNotEmpty() ? region.name : juce::String ("Microphone"),
+                box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
     g.setColour (audioRegionColour.brighter (selected ? 0.4f : 0.0f));
 
     // The waveform: one vertical line per pixel, as tall as the loudest sound there.
@@ -204,6 +200,8 @@ void TimelineComponent::drawRecordingRegion (juce::Graphics& g, juce::Rectangle<
 
     const auto box = juce::Rectangle<float> (left, (float) lane.getY() + 4.0f,
                                              right - left, (float) lane.getHeight() - 8.0f);
+    g.setColour (laneColour); // hide any older take underneath (it's about to be replaced there)
+    g.fillRoundedRectangle (box, 5.0f);
     g.setColour (recordingColour.withAlpha (0.25f));
     g.fillRoundedRectangle (box, 5.0f);
     g.setColour (recordingColour);

@@ -58,13 +58,17 @@ juce::File AudioClip::saveToWavFile (const juce::File& folder) const
 // AudioTrack
 
 void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample, int numSamples,
-                              double blockStartBeat, double samplesPerBeat) const
+                              double blockStartBeat, double samplesPerBeat, double muteFromBeat) const
 {
     const juce::SpinLock::ScopedTryLockType tryLock (lock);
     if (! tryLock.isLocked())
         return; // the UI is changing the regions right this instant: skip this block
 
     const float gain = volume.load();
+
+    // How many samples of this block come before the mute point?
+    if (muteFromBeat < blockStartBeat + numSamples / samplesPerBeat)
+        numSamples = juce::jlimit (0, numSamples, (int) std::ceil ((muteFromBeat - blockStartBeat) * samplesPerBeat - 1.0e-6));
 
     for (const auto& region : regions)
     {
@@ -87,6 +91,58 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
                 output.addSample (channel, startSample + i, sample);
         }
     }
+}
+
+void AudioTrack::addRegionOnTop (const AudioRegion& newRegion, double bpm)
+{
+    const auto samplesPerBeatFor = [bpm] (const AudioRegion& region) { return region.clip->sampleRate * 60.0 / bpm; };
+
+    const double newStart = newRegion.startBeat;
+    const double newEnd = newRegion.getEndBeat (samplesPerBeatFor (newRegion));
+
+    std::vector<AudioRegion> result;
+
+    for (const auto& old : getRegions())
+    {
+        const double samplesPerBeat = samplesPerBeatFor (old);
+        const double oldStart = old.startBeat;
+        const double oldEnd = old.getEndBeat (samplesPerBeat);
+
+        // Not overlapping at all: keep it as it is.
+        if (oldEnd <= newStart || oldStart >= newEnd)
+        {
+            result.push_back (old);
+            continue;
+        }
+
+        // The part of the old region BEFORE the new one (if any): keep it, shortened.
+        if (oldStart < newStart)
+        {
+            AudioRegion leftPiece = old;
+            leftPiece.length = (juce::int64) std::llround ((newStart - oldStart) * samplesPerBeat);
+            if (leftPiece.length > 0)
+                result.push_back (leftPiece);
+        }
+
+        // The part of the old region AFTER the new one (if any): keep it as a new region.
+        if (oldEnd > newEnd)
+        {
+            const auto cut = (juce::int64) std::llround ((newEnd - oldStart) * samplesPerBeat);
+
+            AudioRegion rightPiece = old;
+            rightPiece.id = AudioRegion::makeNewId();
+            rightPiece.startBeat = oldStart + cut / samplesPerBeat;
+            rightPiece.clipOffset = old.clipOffset + cut;
+            rightPiece.length = old.length - cut;
+            if (rightPiece.length > 0)
+                result.push_back (rightPiece);
+        }
+
+        // (The part underneath the new region is simply left out.)
+    }
+
+    result.push_back (newRegion);
+    setRegions (std::move (result));
 }
 
 std::vector<AudioRegion> AudioTrack::getRegions() const

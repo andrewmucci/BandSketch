@@ -6,6 +6,7 @@
 //                 Several regions can share one clip, which will make splitting easy later.
 //   AudioTrack  = one row of the timeline: a list of regions plus a volume.
 
+#include <limits>
 #include <juce_audio_formats/juce_audio_formats.h>
 
 struct AudioClip
@@ -31,6 +32,7 @@ struct AudioRegion
     static int makeNewId() { static std::atomic<int> nextId { 1 }; return nextId++; }
 
     int id = makeNewId();
+    juce::String name;                     // shown on the box, e.g. "Take 2"
     std::shared_ptr<const AudioClip> clip; // shared_ptr: the clip lives as long as any region uses it
     double startBeat = 0.0;                // where the box starts on the timeline
     juce::int64 clipOffset = 0;            // first sample of the clip to play (for trimming, later)
@@ -43,12 +45,21 @@ class AudioTrack
 {
 public:
     // --- Audio thread ---
+    // Plays the regions into the buffer. Anything from muteFromBeat onwards stays
+    // silent (used while recording: you hear earlier takes during the count-in,
+    // but not the part you're recording over).
     void addPlayback (juce::AudioBuffer<float>& output, int startSample, int numSamples,
-                      double blockStartBeat, double samplesPerBeat) const;
+                      double blockStartBeat, double samplesPerBeat,
+                      double muteFromBeat = std::numeric_limits<double>::max()) const;
 
     // --- UI thread ---
     std::vector<AudioRegion> getRegions() const;           // a copy, safe to look at
     void setRegions (std::vector<AudioRegion> newRegions); // replace them all
+
+    // Adds a region "on top": any older regions underneath it are trimmed or
+    // split so they don't play at the same time. (Their clips are untouched, so
+    // you can trim them back out later.)
+    void addRegionOnTop (const AudioRegion& newRegion, double bpm);
 
     std::atomic<float> volume { 1.0f };
 

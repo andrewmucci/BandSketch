@@ -83,6 +83,7 @@ private:
     std::atomic<float> micInputLevel { 0.0f }; // loudest sample in the latest block (for the meter)
     float shownMicLevel = 0.0f;                 // the meter's displayed level (falls smoothly)
     juce::String lastSavedTakeName;
+    int takeNumber = 0; // counts takes this session: "Take 1", "Take 2"...
 
     // --- UI ---
     TimelineComponent timeline { transport, micTrack, recorder };

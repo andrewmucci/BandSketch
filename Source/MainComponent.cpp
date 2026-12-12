@@ -255,9 +255,11 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
                           transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
 
-    // --- 4. The microphone track's regions (not while recording a new take over them) ---
-    if (! recording)
-        micTrack.addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat);
+    // --- 4. The microphone track's regions ---
+    // While recording, you hear earlier takes up to where the new take starts
+    // (handy during the count-in), then they go quiet so you're not recording over a duplicate.
+    micTrack.addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat,
+                          recording ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
 
     // Move the song forward by the length of this block.
     songPositionInBeats += beatsPerSample * numSamples;
@@ -374,12 +376,13 @@ void MainComponent::addFinishedTakeToTimeline()
         return;
 
     // Put the new take on the timeline as a region, where the recording started.
-    // (For now a new take replaces the old one. Multiple takes come in a later part.)
+    // Older takes underneath it get trimmed or split around it.
     AudioRegion region;
+    region.name = "Take " + juce::String (++takeNumber);
     region.clip = clip;
     region.startBeat = transport.recordStartPosition;
     region.length = clip->getLength();
-    micTrack.setRegions ({ region });
+    micTrack.addRegionOnTop (region, transport.bpm);
 
     // Also save it to a WAV file, so it's never lost.
     const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
