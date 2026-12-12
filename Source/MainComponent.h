@@ -14,6 +14,8 @@
 #include "AudioRecorder.h"
 #include "MidiTrack.h"
 #include "SfzInstrument.h"
+#include "TrackEffects.h"
+#include "SmartControlsPanel.h"
 #include "TimelineView.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
@@ -121,6 +123,14 @@ private:
     MidiTrack pianoTrack;       // the Piano track's recorded regions
     MidiRecorder midiRecorder;  // catches your keys while recording on the Piano track
     SfzInstrument sfzPiano;     // a sampled instrument (when one is chosen; otherwise Simple Keys plays)
+
+    // --- Effects (the Smart Controls), one set per track ---
+    TrackEffects pianoEffects;
+    std::array<TrackEffects, AudioTrackList::maxTracks> audioEffects;
+    juce::AudioBuffer<float> trackBuffer; // scratch space each track is made in (audio thread)
+    SmartControlsPanel smartControls;     // the knobs for the selected track
+    int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
+    void updateSmartControls();
     std::atomic<int> midiRecordLatencySamples { 0 };
 
     // --- Audio tracks and recording ---

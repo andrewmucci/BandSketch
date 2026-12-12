@@ -56,6 +56,9 @@ public:
     // so MainComponent can show the "unsaved changes" dot.
     std::function<void()> onSongChanged;
 
+    // Called when "+ Audio Track" sets up a track, so its effects can start fresh.
+    std::function<void (int trackIndex)> onAudioTrackAdded;
+
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change
     void undo();          // Ctrl+Z

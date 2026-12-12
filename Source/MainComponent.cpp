@@ -114,6 +114,15 @@ MainComponent::MainComponent()
 
     tracksBody.onSongChanged = [this] { markSongChanged(); };
 
+    // --- Smart Controls ---
+    addAndMakeVisible (smartControls);
+    smartControls.onKnobChanged = [this] { markSongChanged(); };
+    tracksBody.onAudioTrackAdded = [this] (int index)
+    {
+        audioEffects[(size_t) index].setAllKnobs (TrackEffects::getDefaults()); // a new track starts with no effects
+        shownSmartControlsTrack = -2;
+    };
+
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (13.0f));
     statusLabel.setJustificationType (juce::Justification::centredLeft);
@@ -128,7 +137,7 @@ MainComponent::MainComponent()
     midiCollector.reset (48000.0); // a safe default; updated with the real rate in prepareToPlay()
 
     setWantsKeyboardFocus (true);
-    setSize (1100, 760);
+    setSize (1100, 880);
 
     // Load our settings file (it's created automatically the first time).
     juce::PropertiesFile::Options options;
@@ -210,6 +219,13 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
 
     recorder.prepare (sampleRate); // reserves memory for up to 5 minutes of recording
     sfzPiano.prepare (sampleRate, samplesPerBlockExpected);
+
+    // A stereo scratch buffer each track is made in, then the track effects.
+    const int maxBlock = juce::jmax (samplesPerBlockExpected * 2, 4096);
+    trackBuffer.setSize (2, maxBlock);
+    pianoEffects.prepare (sampleRate, maxBlock);
+    for (auto& effects : audioEffects)
+        effects.prepare (sampleRate, maxBlock);
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -324,15 +340,48 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         pianoTrack.addPlayback (liveMidiBlock, numSamples, songPositionInBeats, samplesPerBeat,
                                 recordingPiano ? transport.recordStartPosition.load() : std::numeric_limits<double>::max());
 
+    // Each track is made in its own scratch buffer, sent through that track's
+    // effects (the Smart Controls), and then added to the output.
+    const auto mixTrackIntoOutput = [&]
+    {
+        for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+            buffer.addFrom (channel, startSample, trackBuffer, juce::jmin (channel, 1), 0, numSamples);
+    };
+
+    if (numSamples > trackBuffer.getNumSamples())
+        return; // (never happens: the scratch buffer is made bigger than any block)
+
     // The chosen SFZ instrument plays the notes; if none is loaded, Simple Keys does.
-    const bool usingSfz = sfzPiano.render (buffer, startSample, numSamples, liveMidiBlock);
+    trackBuffer.clear (0, numSamples);
+    const bool usingSfz = sfzPiano.render (trackBuffer, 0, numSamples, liveMidiBlock);
     if (! usingSfz)
-        pianoSynth.renderNextBlock (buffer, liveMidiBlock, startSample, numSamples);
+        pianoSynth.renderNextBlock (trackBuffer, liveMidiBlock, 0, numSamples);
 
     if (usingSfz != wasUsingSfz)
     {
         pianoSynth.allNotesOff (0, false); // switched instruments: silence any notes left on Simple Keys
         wasUsingSfz = usingSfz;
+    }
+
+    pianoEffects.process (trackBuffer, numSamples, samplesPerBeat);
+    mixTrackIntoOutput();
+
+    // --- 3. Every audio track's regions ---
+    // While recording, the track being recorded on plays only up to where the new
+    // take starts (handy during the count-in). The OTHER tracks play normally, so
+    // you can record along with them. (Even when stopped we still run the effects,
+    // so echoes and reverb fade out naturally instead of freezing.)
+    for (int track = 0; track < audioTracks.size(); ++track)
+    {
+        trackBuffer.clear (0, numSamples);
+
+        if (playing)
+            audioTracks[track].addPlayback (trackBuffer, 0, numSamples, songPositionInBeats, samplesPerBeat,
+                                            (recordingAudio && track == recordTrack) ? transport.recordStartPosition.load()
+                                                                                     : std::numeric_limits<double>::max());
+
+        audioEffects[(size_t) track].process (trackBuffer, numSamples, samplesPerBeat);
+        mixTrackIntoOutput();
     }
 
     if (! playing)
@@ -344,19 +393,10 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         return;
     }
 
-    // --- 3. The metronome ---
+    // --- 4. The metronome (no effects on it) ---
     if (transport.clickEnabled)
         metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
                           transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
-
-    // --- 4. Every audio track's regions ---
-    // While recording, the track being recorded on plays only up to where the new
-    // take starts (handy during the count-in). The OTHER tracks play normally, so
-    // you can record along with them.
-    for (int track = 0; track < audioTracks.size(); ++track)
-        audioTracks[track].addPlayback (buffer, startSample, numSamples, songPositionInBeats, samplesPerBeat,
-                                        (recordingAudio && track == recordTrack) ? transport.recordStartPosition.load()
-                                                                                 : std::numeric_limits<double>::max());
 
     // Move the song forward by the length of this block.
     songPositionInBeats += beatsPerSample * numSamples;
@@ -627,6 +667,12 @@ void MainComponent::applySong (const SongState& song)
     tracksBody.setSongTracks (song.tracks, song.pianoRegions);
     choosePianoInstrument (SongFile::instrumentFromText (song.pianoInstrument), false);
 
+    // Each track's Smart Controls.
+    pianoEffects.setAllKnobs (song.pianoSmartControls);
+    for (size_t i = 0; i < audioEffects.size(); ++i)
+        audioEffects[i].setAllKnobs (i < song.tracks.size() ? song.tracks[i].smartControls : TrackEffects::getDefaults());
+    shownSmartControlsTrack = -2; // refresh the panel
+
     // Carry on the take numbers: if the song has "Take 7", the next take is "Take 8".
     takeNumber = 0;
     const auto checkTakeNumber = [this] (const juce::String& name)
@@ -752,6 +798,9 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.timeSigDenominator = transport.timeSigDenominator;
     song.pianoVolume = (float) tracksBody.getPianoHeader().volumeSlider.getValue();
     song.tracks = tracksBody.getSongTracks();
+    for (size_t i = 0; i < song.tracks.size(); ++i)
+        song.tracks[i].smartControls = audioEffects[i].getAllKnobs();
+    song.pianoSmartControls = pianoEffects.getAllKnobs();
     song.pianoRegions = pianoTrack.getRegions();
     song.pianoInstrument = SongFile::instrumentToText (sfzPiano.getFile());
 
@@ -832,6 +881,7 @@ void MainComponent::timerCallback()
     sfzPiano.collectGarbage();
     updatePianoHeader();
     updateQuantizeControls();
+    updateSmartControls();
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -922,6 +972,26 @@ void MainComponent::updatePianoHeader()
                             : state == SfzInstrument::State::failed  ? "Piano  (couldn't load)"
                                                                      : "Piano";
     tracksBody.getPianoHeader().setTrack (name, {}, juce::Colour (0xff5c9ded));
+}
+
+//==============================================================================
+// Smart Controls
+
+void MainComponent::updateSmartControls()
+{
+    // The panel follows the selected (record) track.
+    const int track = tracksBody.getRecordTrackIndex();
+    if (track == shownSmartControlsTrack)
+        return;
+
+    shownSmartControlsTrack = track;
+
+    if (track == TrackLayout::pianoTrack)
+        smartControls.showTrack ("Piano", juce::Colour (0xff5c9ded), &pianoEffects);
+    else if (track >= 0 && track < audioTracks.size())
+        smartControls.showTrack (audioTracks[track].name, juce::Colour (0xffe0a030), &audioEffects[(size_t) track]);
+    else
+        smartControls.showTrack ({}, juce::Colours::grey, nullptr);
 }
 
 //==============================================================================
@@ -1203,6 +1273,10 @@ void MainComponent::resized()
     auto statusRow = area.removeFromBottom (40);
     midiLabel.setBounds (statusRow.removeFromRight (320));
     statusLabel.setBounds (statusRow);
+    area.removeFromBottom (12);
+
+    // Smart Controls along the bottom, above the status bar.
+    smartControls.setBounds (area.removeFromBottom (130));
     area.removeFromBottom (12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.

@@ -1,0 +1,31 @@
+#pragma once
+// SmartControlsPanel.h - the strip of big knobs along the bottom of the window.
+// It always shows the Smart Controls of the selected (record) track.
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "TrackEffects.h"
+
+class SmartControlsPanel : public juce::Component
+{
+public:
+    SmartControlsPanel();
+
+    // Which track's knobs to show. (nullptr = none.)
+    void showTrack (const juce::String& trackName, juce::Colour trackColour, TrackEffects* effects);
+    TrackEffects* getShownEffects() const { return shownEffects; }
+
+    std::function<void()> onKnobChanged; // so MainComponent can mark the song as changed
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+
+private:
+    std::array<juce::Slider, TrackEffects::numKnobs> knobs;
+    juce::TextButton resetButton { "Reset" };
+
+    juce::String trackName;
+    juce::Colour trackColour { juce::Colours::grey };
+    TrackEffects* shownEffects = nullptr;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmartControlsPanel)
+};

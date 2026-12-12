@@ -40,7 +40,9 @@ target_sources(BandSketch PRIVATE
     Source/TracksComponent.cpp
     Source/SongFile.cpp
     Source/MidiTrack.cpp
-    Source/SfzInstrument.cpp)
+    Source/SfzInstrument.cpp
+    Source/TrackEffects.cpp
+    Source/SmartControlsPanel.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 
@@ -56,6 +58,7 @@ target_link_libraries(BandSketch
     PRIVATE
         juce::juce_gui_extra
         juce::juce_audio_utils
+        juce::juce_dsp
         sfizz::static
     PUBLIC
         juce::juce_recommended_config_flags

@@ -17,6 +17,24 @@
 
 namespace
 {
+    // Smart Controls are saved as one line of numbers: "0.5 0.5 0 0 0.3 0.2"
+    juce::String knobsToText (const TrackEffects::KnobValues& values)
+    {
+        juce::StringArray numbers;
+        for (auto value : values)
+            numbers.add (juce::String (value, 3));
+        return numbers.joinIntoString (" ");
+    }
+
+    TrackEffects::KnobValues knobsFromText (const juce::String& text)
+    {
+        auto values = TrackEffects::getDefaults(); // (older songs have no Smart Controls)
+        const auto numbers = juce::StringArray::fromTokens (text, " ", "");
+        for (int i = 0; i < juce::jmin (numbers.size(), (int) values.size()); ++i)
+            values[(size_t) i] = juce::jlimit (0.0f, 1.0f, numbers[i].getFloatValue());
+        return values;
+    }
+
     constexpr int currentVersion = 1; // bump this if the format changes, so newer versions can read old songs
 
     juce::File getAudioFolder (const juce::File& songFile)
@@ -131,12 +149,14 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
     root.setAttribute ("pianoVolume", song.pianoVolume);
     root.setAttribute ("pianoInstrument", song.pianoInstrument);
+    root.setAttribute ("pianoSmartControls", knobsToText (song.pianoSmartControls));
 
     for (const auto& track : song.tracks)
     {
         auto* trackXml = root.createNewChildElement ("AudioTrack");
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
+        trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
 
         for (const auto& region : track.regions)
         {
@@ -215,6 +235,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
     song.pianoVolume = (float) root->getDoubleAttribute ("pianoVolume", 0.8);
     song.pianoInstrument = root->getStringAttribute ("pianoInstrument"); // (older songs: Simple Keys)
+    song.pianoSmartControls = knobsFromText (root->getStringAttribute ("pianoSmartControls"));
 
     // Several regions can play the same WAV (after a split). Load each file only
     // once, so they share one clip in memory, just like before saving.
@@ -229,6 +250,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         SongState::Track track;
         track.name = trackXml->getStringAttribute ("name", "Audio " + juce::String (song.tracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 1.0);
+        track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
 
         for (auto* regionXml : trackXml->getChildWithTagNameIterator ("Region"))
         {

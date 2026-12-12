@@ -58,6 +58,8 @@ void TracksComponent::addAudioTrack()
     track.volume = 1.0f;
     track.setRegions ({});
     audioTracks.count = index + 1;
+    if (onAudioTrackAdded)
+        onAudioTrackAdded (index);
 
     auto& header = audioHeaders[(size_t) index];
     header.setTrack (track.name, "Audio track  -  click to record here", audioTrackColour);

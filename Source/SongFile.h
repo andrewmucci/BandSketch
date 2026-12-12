@@ -15,6 +15,7 @@
 #include <vector>
 #include "AudioTrack.h"
 #include "MidiTrack.h"
+#include "TrackEffects.h"
 
 // Everything in a song, in plain form. MainComponent fills one of these in to
 // save, and reads one back after opening.
@@ -25,6 +26,7 @@ struct SongState
         juce::String name;
         float volume = 1.0f;
         std::vector<AudioRegion> regions;
+        TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
     };
 
     double bpm = 120.0;
@@ -34,6 +36,7 @@ struct SongState
     std::vector<Track> tracks;
     std::vector<MidiRegion> pianoRegions;
     juce::String pianoInstrument; // an .sfz file (see SongFile::instrumentToText), or empty = Simple Keys
+    TrackEffects::KnobValues pianoSmartControls = TrackEffects::getDefaults();
 };
 
 namespace SongFile
