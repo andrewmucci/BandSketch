@@ -939,6 +939,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     const auto ctrlShift = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
     if (key == juce::KeyPress ('z', ctrl, 0))     { tracksBody.undo(); return true; }
 
+    // Copy / paste / duplicate the selected region.
+    if (key == juce::KeyPress ('c', ctrl, 0))     { tracksBody.copySelectedRegion();      return true; }
+    if (key == juce::KeyPress ('v', ctrl, 0))     { tracksBody.pasteAtPlayhead();         return true; }
+    if (key == juce::KeyPress ('d', ctrl, 0))     { tracksBody.duplicateSelectedRegion(); return true; }
+
     // Songs.
     if (key == juce::KeyPress ('n', ctrl, 0))      { newSong();    return true; }
     if (key == juce::KeyPress ('o', ctrl, 0))      { openSong();   return true; }

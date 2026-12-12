@@ -61,6 +61,9 @@ public:
     // Editing (called by MainComponent's keyboard shortcuts)
     void splitAtPlayhead();      // Ctrl+T / S
     void deleteSelectedRegion(); // Delete / Backspace
+    void copySelectedRegion();      // Ctrl+C
+    void pasteAtPlayhead();         // Ctrl+V: onto the selected track (Piano regions: onto the Piano)
+    void duplicateSelectedRegion(); // Ctrl+D: a copy straight after the original
     bool isDragging() const { return isDraggingRegion; } // the zoom holds still while you drag
 
     // Quantize (for the selected Piano region, if there is one)
@@ -160,6 +163,11 @@ private:
     juce::TextButton addTrackButton { "+ Audio Track" };
     int recordTrackIndex = 0;
     int nextTrackId = 1;
+
+    // The copied region (only one kind at a time). Copies share the audio/notes, so copying is instant.
+    std::optional<AudioRegion> copiedAudioRegion;
+    std::optional<MidiRegion> copiedMidiRegion;
+    void placeCopy (int track, double startBeat); // puts the copied region down (one undo step)
 
     // Where a file being dragged over would land (shown as a highlight).
     struct DropTarget { int track = -1; double beat = 0.0; };

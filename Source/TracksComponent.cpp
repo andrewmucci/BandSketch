@@ -971,6 +971,96 @@ void TracksComponent::splitAtPlayhead()
     repaint();
 }
 
+void TracksComponent::copySelectedRegion()
+{
+    if (selectedRegionId == 0)
+        return;
+
+    if (const auto midi = getSelectedMidiRegion())
+    {
+        copiedMidiRegion = midi;
+        copiedAudioRegion.reset();
+        return;
+    }
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            if (region.id == selectedRegionId)
+            {
+                copiedAudioRegion = region;
+                copiedMidiRegion.reset();
+                return;
+            }
+}
+
+void TracksComponent::placeCopy (int track, double startBeat)
+{
+    if (transport.isRecording)
+        return;
+
+    saveUndoState();
+
+    if (copiedMidiRegion)
+    {
+        auto copy = *copiedMidiRegion;
+        copy.id = AudioRegion::makeNewId(); // a copy is a new region with its own ID
+        copy.startBeat = startBeat;
+        pianoTrack.addRegionOnTop (copy);
+        selectedRegionId = copy.id;
+    }
+    else if (copiedAudioRegion && track >= 0 && track < audioTracks.size())
+    {
+        auto copy = *copiedAudioRegion;
+        copy.id = AudioRegion::makeNewId();
+        copy.startBeat = startBeat;
+        audioTracks[track].addRegionOnTop (copy, transport.bpm);
+        selectedRegionId = copy.id;
+    }
+
+    repaint();
+}
+
+void TracksComponent::pasteAtPlayhead()
+{
+    if (! copiedAudioRegion && ! copiedMidiRegion)
+        return;
+
+    // Audio goes onto the selected audio track (or track 1 if the Piano is selected).
+    const int track = recordTrackIndex == TrackLayout::pianoTrack ? 0 : recordTrackIndex;
+    placeCopy (track, transport.currentPosition.load());
+}
+
+void TracksComponent::duplicateSelectedRegion()
+{
+    if (selectedRegionId == 0)
+        return;
+
+    // Remember what was on the clipboard, so Duplicate doesn't replace your copy.
+    const auto savedAudio = copiedAudioRegion;
+    const auto savedMidi = copiedMidiRegion;
+    copySelectedRegion();
+
+    if (copiedMidiRegion)
+    {
+        placeCopy (TrackLayout::pianoTrack, copiedMidiRegion->getEndBeat());
+    }
+    else if (copiedAudioRegion)
+    {
+        const double samplesPerBeat = copiedAudioRegion->clip->sampleRate * 60.0 / transport.bpm;
+        for (int track = 0; track < audioTracks.size(); ++track)
+            for (const auto& region : audioTracks[track].getRegions())
+                if (region.id == copiedAudioRegion->id)
+                {
+                    placeCopy (track, region.getEndBeat (samplesPerBeat));
+                    track = audioTracks.size(); // done
+                    break;
+                }
+    }
+
+    copiedAudioRegion = savedAudio;
+    copiedMidiRegion = savedMidi;
+}
+
 void TracksComponent::deleteSelectedRegion()
 {
     if (transport.isRecording || selectedRegionId == 0)
