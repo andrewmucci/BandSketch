@@ -3,18 +3,21 @@
 //==============================================================================
 // AudioClip
 
-AudioClip::AudioClip (juce::AudioBuffer<float>&& monoAudio, double rate)
-    : audio (std::move (monoAudio)), sampleRate (rate)
+AudioClip::AudioClip (juce::AudioBuffer<float>&& clipAudio, double rate)
+    : audio (std::move (clipAudio)), sampleRate (rate)
 {
-    // Build the waveform overview once, up front.
-    const auto* data = audio.getReadPointer (0);
+    // Build the waveform overview once, up front (the louder channel wins).
     const int numSamples = audio.getNumSamples();
     peaks.assign ((size_t) (numSamples / samplesPerPeak + 1), 0.0f);
 
-    for (int i = 0; i < numSamples; ++i)
+    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
     {
-        auto& peak = peaks[(size_t) (i / samplesPerPeak)];
-        peak = juce::jmax (peak, std::abs (data[i]));
+        const auto* data = audio.getReadPointer (channel);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            auto& peak = peaks[(size_t) (i / samplesPerPeak)];
+            peak = juce::jmax (peak, std::abs (data[i]));
+        }
     }
 }
 
@@ -39,13 +42,13 @@ juce::File AudioClip::saveToWavFile (const juce::File& folder, const juce::Strin
     folder.createDirectory();
     const auto newFile = folder.getNonexistentChildFile (fileName, ".wav"); // adds " (2)" etc. if the name is taken
 
-    // Mono, 24-bit WAV.
+    // 24-bit WAV, mono or stereo like the clip.
     {
         juce::WavAudioFormat wav;
         std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (newFile);
         auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
                                                        .withSampleRate (sampleRate)
-                                                       .withNumChannels (1)
+                                                       .withNumChannels (audio.getNumChannels())
                                                        .withBitsPerSample (24));
         if (writer == nullptr)
             return {};
@@ -71,16 +74,11 @@ std::shared_ptr<const AudioClip> AudioClip::loadFromWavFile (const juce::File& w
     const auto numChannels = (int) reader->numChannels;
     const auto length = (int) reader->lengthInSamples;
 
-    juce::AudioBuffer<float> fileAudio (numChannels, length);
-    reader->read (&fileAudio, 0, length, 0, true, true);
+    // Mono and stereo files are kept as they are (more channels: just the first two).
+    juce::AudioBuffer<float> fileAudio (juce::jmin (numChannels, 2), length);
+    reader->read (&fileAudio, 0, length, 0, true, numChannels > 1);
 
-    // Mix all channels down to one (our tracks are mono).
-    juce::AudioBuffer<float> mono (1, length);
-    mono.clear();
-    for (int channel = 0; channel < numChannels; ++channel)
-        mono.addFrom (0, 0, fileAudio, channel, 0, length, 1.0f / (float) numChannels);
-
-    auto clip = std::make_shared<AudioClip> (std::move (mono), reader->sampleRate);
+    auto clip = std::make_shared<AudioClip> (std::move (fileAudio), reader->sampleRate);
     clip->file = wavFile;
     return clip;
 }
@@ -103,24 +101,22 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
 
     for (const auto& region : regions)
     {
-        const auto* samples = region.clip->audio.getReadPointer (0);
-
         // Which sample of the region lines up with the first sample of this block?
         // (Negative = the region hasn't started yet.)
         const auto firstIndex = (juce::int64) std::llround ((blockStartBeat - region.startBeat) * samplesPerBeat);
 
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const auto index = firstIndex + i;
-            if (index < 0)
-                continue;
-            if (index >= region.length)
-                break;
+        // The part of this block the region covers: from `begin` up to `end`.
+        const int begin = (int) juce::jlimit ((juce::int64) 0, (juce::int64) numSamples, -firstIndex);
+        const int end = (int) juce::jlimit ((juce::int64) 0, (juce::int64) numSamples, region.length - firstIndex);
+        if (end <= begin)
+            continue;
 
-            const float sample = samples[region.clipOffset + index] * gain;
-            for (int channel = 0; channel < output.getNumChannels(); ++channel)
-                output.addSample (channel, startSample + i, sample);
-        }
+        // A mono clip goes to both speakers; a stereo clip's left and right stay apart.
+        const auto& audio = region.clip->audio;
+        for (int channel = 0; channel < output.getNumChannels(); ++channel)
+            output.addFrom (channel, startSample + begin,
+                            audio, juce::jmin (channel, audio.getNumChannels() - 1),
+                            (int) (region.clipOffset + firstIndex + begin), end - begin, gain);
     }
 }
 

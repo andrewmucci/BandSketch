@@ -1,7 +1,8 @@
 #pragma once
 // AudioTrack.h - the building blocks of the timeline:
 //
-//   AudioClip   = a finished recording (the actual audio). Never changes once made.
+//   AudioClip   = a finished recording or imported file (the actual audio, mono or
+//                 stereo). Never changes once made.
 //   AudioRegion = a box on the timeline that plays (part of) a clip, starting at a bar/beat.
 //                 Several regions can share one clip, which will make splitting easy later.
 //   AudioTrack  = one row of the timeline: a list of regions plus a volume.
@@ -13,7 +14,7 @@
 
 struct AudioClip
 {
-    AudioClip (juce::AudioBuffer<float>&& monoAudio, double sampleRate);
+    AudioClip (juce::AudioBuffer<float>&& audio, double sampleRate); // 1 (mono) or 2 (stereo) channels
 
     juce::int64 getLength() const { return audio.getNumSamples(); }
     float getPeakBetween (juce::int64 startSample, juce::int64 endSample) const; // for drawing the waveform
@@ -21,10 +22,10 @@ struct AudioClip
     // Writes a new WAV file in `folder`, remembers it in `file`, and returns it ({} if it failed).
     juce::File saveToWavFile (const juce::File& folder, const juce::String& fileName) const;
 
-    // Reads a WAV file back in (stereo files are mixed down to mono). nullptr if it can't be read.
+    // Reads a WAV file back in (mono or stereo). nullptr if it can't be read.
     static std::shared_ptr<const AudioClip> loadFromWavFile (const juce::File& wavFile);
 
-    const juce::AudioBuffer<float> audio; // mono
+    const juce::AudioBuffer<float> audio; // 1 or 2 channels
     const double sampleRate;
 
     // Where this clip's audio is saved on disk. The audio itself never changes,

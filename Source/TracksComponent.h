@@ -16,8 +16,10 @@
 #include "MidiTrack.h"
 #include "TrackHeaderComponent.h"
 #include "SongFile.h"
+#include "AudioImport.h"
 
-class TracksComponent : public juce::Component
+class TracksComponent : public juce::Component,
+                        public juce::FileDragAndDropTarget // audio files can be dropped onto the tracks
 {
 public:
     TracksComponent (Transport& transportToUse, const TimelineView& viewToUse,
@@ -30,6 +32,22 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseMove (const juce::MouseEvent& event) override;
+
+    // Dropping audio files from File Explorer.
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override { fileDragMove (files, x, y); }
+    void fileDragMove (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+
+    // Called with the dropped files, the track they go on (== number of tracks
+    // means "a new track") and the beat they start at.
+    std::function<void (juce::Array<juce::File> files, int trackIndex, double startBeat)> onFilesDropped;
+
+    // Puts imported clips on the timeline as ONE undo step: the first on
+    // `trackIndex`, the next on the track below, and so on (new tracks are added as needed).
+    void addImportedClips (const std::vector<std::pair<juce::String, std::shared_ptr<const AudioClip>>>& clips,
+                           int trackIndex, double startBeat);
 
     // Tracks
     void addAudioTrack();
@@ -142,6 +160,11 @@ private:
     juce::TextButton addTrackButton { "+ Audio Track" };
     int recordTrackIndex = 0;
     int nextTrackId = 1;
+
+    // Where a file being dragged over would land (shown as a highlight).
+    struct DropTarget { int track = -1; double beat = 0.0; };
+    std::optional<DropTarget> getDropTarget (int x, int y) const;
+    std::optional<DropTarget> dropHighlight;
 
     // Selecting and dragging regions
     int selectedRegionId = 0;            // 0 = none

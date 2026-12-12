@@ -42,13 +42,15 @@ target_sources(BandSketch PRIVATE
     Source/MidiTrack.cpp
     Source/SfzInstrument.cpp
     Source/TrackEffects.cpp
-    Source/SmartControlsPanel.cpp)
+    Source/SmartControlsPanel.cpp
+    Source/AudioImport.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 
 target_compile_definitions(BandSketch PRIVATE
     JUCE_WEB_BROWSER=0      # we don't need an embedded web browser
     JUCE_USE_CURL=0         # or internet downloads
+    JUCE_USE_MP3AUDIOFORMAT=1 # read MP3 files (for Import; the MP3 patents have expired)
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:BandSketch,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:BandSketch,JUCE_VERSION>")
 

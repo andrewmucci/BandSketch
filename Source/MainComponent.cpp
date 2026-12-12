@@ -120,6 +120,7 @@ MainComponent::MainComponent()
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
     tracksBody.onTracksRearranged = [this] { shownSmartControlsTrack = -2; }; // show the right track's knobs
+    tracksBody.onFilesDropped = [this] (juce::Array<juce::File> files, int track, double beat) { importFiles (files, track, beat); };
 
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (13.0f));
@@ -1055,7 +1056,7 @@ namespace
 
 void MainComponent::exportSong()
 {
-    if (transport.isRecording || exportJob != nullptr)
+    if (transport.isRecording || backgroundJob != nullptr)
         return;
     if (transport.isPlaying)
         togglePlay(); // stop first
@@ -1082,7 +1083,7 @@ void MainComponent::startExport (const juce::File& wavFile)
     auto result = std::make_shared<ExportResult>();
     juce::Component::SafePointer<MainComponent> safeThis (this);
 
-    exportJob = std::make_unique<BackgroundJob> ("Exporting \"" + wavFile.getFileName() + "\"...",
+    backgroundJob = std::make_unique<BackgroundJob> ("Exporting \"" + wavFile.getFileName() + "\"...",
         [this, wavFile, result] (BackgroundJob& job) { *result = renderSongToFile (wavFile, job); },
         [safeThis, wavFile, result] (bool cancelled)
         {
@@ -1091,7 +1092,7 @@ void MainComponent::startExport (const juce::File& wavFile)
             {
                 if (safeThis == nullptr)
                     return;
-                safeThis->exportJob.reset();
+                safeThis->backgroundJob.reset();
 
                 if (cancelled || result->cancelled)
                 {
@@ -1126,7 +1127,7 @@ void MainComponent::startExport (const juce::File& wavFile)
             });
         });
 
-    exportJob->launchThread();
+    backgroundJob->launchThread();
 }
 
 MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job)
@@ -1215,6 +1216,71 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     clearEverything(); // so the export's last reverb tail doesn't play when live audio comes back
     result.ok = ! result.cancelled;
     return result;
+}
+
+//==============================================================================
+// Import: audio files dropped onto the tracks
+
+void MainComponent::importFiles (juce::Array<juce::File> files, int trackIndex, double startBeat)
+{
+    if (backgroundJob != nullptr || transport.isRecording)
+        return;
+
+    // Decoding (especially MP3) can take a few seconds, so it runs in the background.
+    using ImportedClips = std::vector<std::pair<juce::String, std::shared_ptr<const AudioClip>>>;
+    auto clips = std::make_shared<ImportedClips>();
+    auto errors = std::make_shared<juce::StringArray>();
+    const double sampleRate = currentSampleRate;
+    const auto saveFolder = getRecordingsFolder(); // the song's Audio folder, or Recordings if it's not saved yet
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    backgroundJob = std::make_unique<BackgroundJob> (files.size() == 1 ? "Importing \"" + files[0].getFileName() + "\"..."
+                                                                       : "Importing " + juce::String (files.size()) + " files...",
+        [files, sampleRate, saveFolder, clips, errors] (BackgroundJob& job)
+        {
+            for (int i = 0; i < files.size(); ++i)
+            {
+                // The progress bar covers all the files: each one gets its share.
+                const auto progress = [&job, i, &files] (double fileProgress)
+                {
+                    job.setProgress ((i + fileProgress) / files.size());
+                    return ! job.threadShouldExit();
+                };
+
+                auto result = AudioImport::importFile (files[i], sampleRate, saveFolder, progress);
+                if (job.threadShouldExit())
+                    return;
+
+                if (result.clip != nullptr)
+                    clips->push_back ({ files[i].getFileNameWithoutExtension(), result.clip });
+                else
+                    errors->add (result.error);
+            }
+        },
+        [safeThis, clips, errors, trackIndex, startBeat] (bool cancelled)
+        {
+            juce::MessageManager::callAsync ([safeThis, clips, errors, trackIndex, startBeat, cancelled]
+            {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->backgroundJob.reset();
+
+                if (cancelled)
+                {
+                    // Any copies already made are unused, so the next save moves them to the Recycle Bin.
+                    return;
+                }
+
+                safeThis->tracksBody.addImportedClips (*clips, trackIndex, startBeat);
+
+                if (! errors->isEmpty())
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                            "Some files couldn't be imported",
+                                                            errors->joinIntoString ("\n"));
+            });
+        });
+
+    backgroundJob->launchThread();
 }
 
 //==============================================================================

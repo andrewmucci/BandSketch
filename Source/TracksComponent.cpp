@@ -240,6 +240,100 @@ void TracksComponent::setSongTracks (const SongState& song)
 }
 
 //==============================================================================
+// Dropping audio files
+
+bool TracksComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    if (transport.isRecording)
+        return false;
+
+    for (const auto& path : files)
+        if (AudioImport::canImport (juce::File (path)))
+            return true;
+
+    return false;
+}
+
+std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x, int y) const
+{
+    if (x < TrackLayout::laneLeft)
+        return std::nullopt;
+
+    // Which track? An audio lane, or anywhere below the last one = a new track.
+    int track = getAudioTrackAt (y);
+    if (track < 0 && y >= getLaneArea (audioTracks.size()).getBottom())
+        track = audioTracks.size();
+    if (track < 0 || track >= AudioTrackList::maxTracks)
+        return std::nullopt; // the Piano lane (MIDI only), or no room for another track
+
+    // Snap to the nearest beat.
+    const double beat = juce::jmax (0.0, std::round (view.xToBeat ((float) (x - TrackLayout::laneLeft))));
+    return DropTarget { track, beat };
+}
+
+void TracksComponent::fileDragMove (const juce::StringArray&, int x, int y)
+{
+    const auto target = getDropTarget (x, y);
+    const bool changed = target.has_value() != dropHighlight.has_value()
+                          || (target && (target->track != dropHighlight->track || target->beat != dropHighlight->beat));
+    if (changed)
+    {
+        dropHighlight = target;
+        repaint();
+    }
+}
+
+void TracksComponent::fileDragExit (const juce::StringArray&)
+{
+    dropHighlight.reset();
+    repaint();
+}
+
+void TracksComponent::filesDropped (const juce::StringArray& paths, int x, int y)
+{
+    const auto target = getDropTarget (x, y);
+    dropHighlight.reset();
+    repaint();
+
+    juce::Array<juce::File> files;
+    for (const auto& path : paths)
+        if (AudioImport::canImport (juce::File (path)))
+            files.add (juce::File (path));
+
+    if (target && ! files.isEmpty() && onFilesDropped)
+        onFilesDropped (files, target->track, target->beat);
+}
+
+void TracksComponent::addImportedClips (const std::vector<std::pair<juce::String, std::shared_ptr<const AudioClip>>>& clips,
+                                        int trackIndex, double startBeat)
+{
+    if (clips.empty() || transport.isRecording)
+        return;
+
+    saveUndoState(); // one Ctrl+Z takes the whole drop back off (and any tracks it added)
+
+    int track = juce::jmax (0, trackIndex);
+    for (const auto& [name, clip] : clips)
+    {
+        while (track >= audioTracks.size() && audioTracks.size() < AudioTrackList::maxTracks)
+            addAudioTrack();
+        if (track >= audioTracks.size())
+            break; // all 8 tracks are full
+
+        AudioRegion region;
+        region.name = name;
+        region.clip = clip;
+        region.startBeat = startBeat;
+        region.length = clip->getLength();
+        audioTracks[track].addRegionOnTop (region, transport.bpm);
+        ++track;
+    }
+
+    setRecordTrack (juce::jmax (0, trackIndex) < audioTracks.size() ? juce::jmax (0, trackIndex) : 0);
+    repaint();
+}
+
+//==============================================================================
 // Undo / redo
 //
 // Before each change we save a snapshot of all the tracks onto the "undo stack".
@@ -490,6 +584,24 @@ void TracksComponent::paint (juce::Graphics& g)
     // The take being recorded, drawn on top.
     if (recorder.isRecording())
         drawRecordingRegion (g);
+
+    // Dragging files over the tracks: show where they'd land.
+    if (dropHighlight)
+    {
+        const auto lane = getLaneArea (dropHighlight->track + 1).toFloat();
+        g.setColour (audioTrackColour.withAlpha (0.25f));
+        g.fillRect (lane.withLeft (beatToX (dropHighlight->beat)));
+        g.setColour (audioTrackColour);
+        g.drawRect (lane, 2.0f);
+        g.fillRect (juce::Rectangle<float> (beatToX (dropHighlight->beat) - 1.0f, lane.getY(), 3.0f, lane.getHeight()));
+
+        if (dropHighlight->track >= audioTracks.size())
+        {
+            g.setFont (juce::FontOptions (15.0f));
+            g.drawText ("Drop here for a new track", lane.reduced (12.0f, 0.0f).withLeft (beatToX (dropHighlight->beat) + 12.0f),
+                        juce::Justification::centredLeft);
+        }
+    }
 
     // The playhead: a white line through all the lanes.
     const float playheadX = beatToX (transport.currentPosition.load());

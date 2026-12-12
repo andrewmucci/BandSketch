@@ -134,6 +134,7 @@ private:
     // --- Mixing and export ---
     static constexpr int noTrack = -100;
     void exportSong(); // Ctrl+E
+    void importFiles (juce::Array<juce::File> files, int trackIndex, double startBeat);
     void startExport (const juce::File& wavFile);
     struct ExportResult { bool ok = false; bool cancelled = false; float peak = 0.0f; juce::String error; };
     ExportResult renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job);
@@ -199,9 +200,9 @@ private:
     std::atomic<int> noteOnCount { 0 };
     int lastShownNoteOnCount = 0;
 
-    // The export running in the background (if any). Declared LAST so it's
+    // The export or import running in the background (if any). Declared LAST so it's
     // destroyed FIRST, while everything it uses still exists.
-    std::unique_ptr<juce::ThreadWithProgressWindow> exportJob;
+    std::unique_ptr<juce::ThreadWithProgressWindow> backgroundJob;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
