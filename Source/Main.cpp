@@ -1,0 +1,52 @@
+// Main.cpp - the app's starting point.
+// JUCE calls initialise() when the app launches and shutdown() when it quits.
+// Our only job here is to open one window that shows MainComponent.
+
+#include <juce_gui_extra/juce_gui_extra.h>
+#include "MainComponent.h"
+
+class BandSketchApplication : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
+    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
+    bool moreThanOneInstanceAllowed() override          { return false; }
+
+    void initialise (const juce::String&) override
+    {
+        mainWindow = std::make_unique<MainWindow> (getApplicationName());
+    }
+
+    void shutdown() override       { mainWindow = nullptr; } // closes the window
+    void systemRequestedQuit() override { quit(); }
+
+private:
+    // The actual desktop window (title bar, minimise/maximise/close buttons).
+    class MainWindow : public juce::DocumentWindow
+    {
+    public:
+        explicit MainWindow (const juce::String& name)
+            : DocumentWindow (name, juce::Colour (0xff1e1f22), DocumentWindow::allButtons)
+        {
+            setUsingNativeTitleBar (true);              // normal Windows title bar
+            setContentOwned (new MainComponent(), true); // put our UI inside the window
+            setResizable (true, true);
+            centreWithSize (getWidth(), getHeight());
+            setVisible (true);
+            getContentComponent()->grabKeyboardFocus(); // so the spacebar works straight away
+        }
+
+        void closeButtonPressed() override
+        {
+            juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+
+    private:
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
+    };
+
+    std::unique_ptr<MainWindow> mainWindow;
+};
+
+// This macro creates the real Windows "main" function for us.
+START_JUCE_APPLICATION (BandSketchApplication)
