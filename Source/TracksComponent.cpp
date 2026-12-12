@@ -1084,7 +1084,38 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         if (const int track = getAudioTrackAt (event.y); track >= 0)
             setRecordTrack (track);
         else if (const int index = getInstrumentTrackAt (event.y); index >= 0)
+        {
             setRecordTrack (TrackLayout::instrumentTrack (index));
+
+            // Right-click an empty spot on an instrument track: offer a new step pattern
+            // there (one bar, starting at the bar you clicked in).
+            if (event.mods.isPopupMenu() && event.x >= TrackLayout::laneLeft)
+            {
+                const double beatsPerBar = transport.getQuarterNotesPerBar();
+                const double clickedBeat = juce::jmax (0.0, view.xToBeat ((float) (event.x - TrackLayout::laneLeft)));
+                const double barStart = std::floor (clickedBeat / beatsPerBar) * beatsPerBar;
+
+                juce::PopupMenu menu;
+                menu.addItem ("New Step Pattern (bar " + juce::String ((int) (barStart / beatsPerBar) + 1) + ")", [this, index, barStart, beatsPerBar]
+                {
+                    MidiRegion pattern;
+                    pattern.name = "Pattern";
+                    pattern.notes = std::make_shared<const MidiNotes>();
+                    pattern.startBeat = barStart;
+                    pattern.length = beatsPerBar;
+
+                    saveUndoState();
+                    midiOf (index).addRegionOnTop (pattern);
+                    selectedRegionId = pattern.id;
+                    notifySongChanged();
+                    repaint();
+
+                    if (onStepPatternCreated)
+                        onStepPatternCreated (midiOf (index), pattern.id, instrumentTracks[index].name);
+                });
+                menu.showMenuAsync (juce::PopupMenu::Options());
+            }
+        }
     }
 
     repaint();

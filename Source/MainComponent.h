@@ -20,6 +20,7 @@
 #include "RulerComponent.h"
 #include "TracksComponent.h"
 #include "PianoRollComponent.h"
+#include "StepSequencerComponent.h"
 #include "SongFile.h"
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -133,9 +134,13 @@ private:
     // --- Effects (the Smart Controls) ---
     juce::AudioBuffer<float> trackBuffer; // scratch space each track is made in (audio thread)
     SmartControlsPanel smartControls;     // the knobs for the selected track
-    PianoRollComponent pianoRoll { transport }; // takes Smart Controls' place while it's open
+    // The editors: they take Smart Controls' place while one is open.
+    PianoRollComponent pianoRoll { transport };
+    StepSequencerComponent stepSequencer { transport };
     void openPianoRoll (MidiTrack& track, int regionId, const juce::String& trackName);
-    void closePianoRoll();
+    void openStepSequencer (MidiTrack& track, int regionId, const juce::String& trackName);
+    void closePianoRoll(); // (closes whichever editor is open)
+    void previewNoteOn (MidiTrack* track, int noteNumber, int velocity);
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
 

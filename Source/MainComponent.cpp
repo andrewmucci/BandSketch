@@ -108,23 +108,41 @@ MainComponent::MainComponent()
     pianoRoll.onCloseClicked = [this] { closePianoRoll(); };
     pianoRoll.onBeforeEdit = [this] { tracksBody.saveUndoState(); };
     pianoRoll.onEdited = [this] { markSongChanged(); tracksBody.repaint(); };
-    pianoRoll.onPreviewNote = [this] (int noteNumber, int velocity)
+    pianoRoll.onPreviewNote = [this] (int noteNumber, int velocity) { previewNoteOn (pianoRoll.getShownTrack(), noteNumber, velocity); };
+    pianoRoll.onSwitchToStepSequencer = [this]
     {
-        // Play it on the track being edited (whichever track is selected).
-        // The MIDI channel tells the audio thread which track that is.
-        for (int index = 0; index < instrumentTracks.size(); ++index)
-            if (&instrumentTracks[index].midi == pianoRoll.getShownTrack())
-            {
-                const int channel = index + 1;
-                auto message = velocity > 0 ? juce::MidiMessage::noteOn (channel, noteNumber, (juce::uint8) velocity)
-                                            : juce::MidiMessage::noteOff (channel, noteNumber);
-                message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
-                previewCollector.addMessageToQueue (message);
-            }
+        if (auto* track = pianoRoll.getShownTrack())
+            openStepSequencer (*track, pianoRoll.getShownRegionId(), pianoRoll.getTrackName());
     };
+
+    // --- Step Sequencer ---
+    addChildComponent (stepSequencer);
+    stepSequencer.onCloseClicked = [this] { closePianoRoll(); };
+    stepSequencer.onBeforeEdit = [this] { tracksBody.saveUndoState(); };
+    stepSequencer.onEdited = [this] { markSongChanged(); tracksBody.repaint(); };
+    stepSequencer.onPreviewNote = [this] (int noteNumber, int velocity) { previewNoteOn (stepSequencer.getShownTrack(), noteNumber, velocity); };
+    stepSequencer.onSwitchToPianoRoll = [this]
+    {
+        if (auto* track = stepSequencer.getShownTrack())
+            openPianoRoll (*track, stepSequencer.getShownRegionId(), stepSequencer.getTrackName());
+    };
+
+    // Double-click a region: drum tracks open in the Step Sequencer, everything else in the Piano Roll.
     tracksBody.onMidiRegionDoubleClicked = [this] (MidiTrack& track, int regionId, const juce::String& name)
     {
-        openPianoRoll (track, regionId, name);
+        bool isDrumTrack = false;
+        for (int index = 0; index < instrumentTracks.size(); ++index)
+            if (&instrumentTracks[index].midi == &track)
+                isDrumTrack = instrumentTracks[index].builtIn.load() == InstrumentTrack::drumsSound;
+
+        if (isDrumTrack)
+            openStepSequencer (track, regionId, name);
+        else
+            openPianoRoll (track, regionId, name);
+    };
+    tracksBody.onStepPatternCreated = [this] (MidiTrack& track, int regionId, const juce::String& name)
+    {
+        openStepSequencer (track, regionId, name);
     };
     tracksBody.onTracksRearranged = [this] { shownSmartControlsTrack = -2; }; // show the right track's knobs
     tracksBody.onFilesDropped = [this] (juce::Array<juce::File> files, int track, double beat) { importFiles (files, track, beat); };
@@ -1053,6 +1071,8 @@ void MainComponent::timerCallback()
     updateSmartControls();
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
+    if (stepSequencer.isVisible())
+        stepSequencer.repaint();
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -1622,8 +1642,35 @@ void MainComponent::drawBeatIndicator (juce::Graphics& g)
                 area, juce::Justification::centredLeft);
 }
 
+void MainComponent::previewNoteOn (MidiTrack* track, int noteNumber, int velocity)
+{
+    // Play it on the track being edited (whichever track is selected).
+    // The MIDI channel tells the audio thread which track that is.
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (&instrumentTracks[index].midi == track)
+        {
+            const int channel = index + 1;
+            auto message = velocity > 0 ? juce::MidiMessage::noteOn (channel, noteNumber, (juce::uint8) velocity)
+                                        : juce::MidiMessage::noteOff (channel, noteNumber);
+            message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+            previewCollector.addMessageToQueue (message);
+        }
+}
+
+void MainComponent::openStepSequencer (MidiTrack& track, int regionId, const juce::String& trackName)
+{
+    pianoRoll.close();
+    pianoRoll.setVisible (false);
+    smartControls.setVisible (false);
+    stepSequencer.setVisible (true);
+    resized();
+    stepSequencer.showRegion (track, regionId, trackName);
+}
+
 void MainComponent::openPianoRoll (MidiTrack& track, int regionId, const juce::String& trackName)
 {
+    stepSequencer.close();
+    stepSequencer.setVisible (false);
     smartControls.setVisible (false);
     pianoRoll.setVisible (true);
     resized();                                 // make room for it (sets its size)...
@@ -1634,6 +1681,8 @@ void MainComponent::closePianoRoll()
 {
     pianoRoll.close();
     pianoRoll.setVisible (false);
+    stepSequencer.close();
+    stepSequencer.setVisible (false);
     smartControls.setVisible (true);
     resized();
     grabKeyboardFocus();
@@ -1678,7 +1727,8 @@ void MainComponent::resized()
     // (or the Piano Roll in their place, taller, while it's open).
     smartControls.setBounds (area.removeFromBottom (130));
     pianoRoll.setBounds (smartControls.getBounds().withTop (smartControls.getBottom() - juce::jmin (320, area.getHeight() / 2)));
-    if (pianoRoll.isVisible())
+    stepSequencer.setBounds (pianoRoll.getBounds());
+    if (pianoRoll.isVisible() || stepSequencer.isVisible())
         area.removeFromBottom (pianoRoll.getHeight() - smartControls.getHeight());
     area.removeFromBottom (12);
 

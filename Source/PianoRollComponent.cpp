@@ -21,6 +21,10 @@ PianoRollComponent::PianoRollComponent (Transport& transportToUse) : transport (
     addAndMakeVisible (closeButton);
     closeButton.setTooltip ("Close the Piano Roll");
     closeButton.onClick = [this] { if (onCloseClicked) onCloseClicked(); };
+    addAndMakeVisible (stepSequencerButton);
+    stepSequencerButton.setTooltip ("Edit this region as a drum pattern on a grid of steps");
+    stepSequencerButton.setWantsKeyboardFocus (false);
+    stepSequencerButton.onClick = [this] { if (onSwitchToStepSequencer) onSwitchToStepSequencer(); };
     setWantsKeyboardFocus (true); // for the Delete key
 
     // Velocity: how hard the selected notes are played (1-127).
@@ -121,6 +125,7 @@ void PianoRollComponent::resized()
     closeButton.setBounds (getWidth() - 30, 4, 26, headerHeight - 8);
     velocitySlider.setBounds (getWidth() - 40 - 220, 4, 220, headerHeight - 8);
     velocityLabel.setBounds (velocitySlider.getX() - 70, 4, 66, headerHeight - 8);
+    stepSequencerButton.setBounds (velocityLabel.getX() - 130, 4, 120, headerHeight - 8);
 }
 
 void PianoRollComponent::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
@@ -164,7 +169,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     g.drawText ("Piano Roll" + (region ? "  -  " + region->name + "  (" + trackName + ")" : juce::String()),
-                header.withTrimmedLeft (10).withTrimmedRight (340), juce::Justification::centredLeft);
+                header.withTrimmedLeft (10).withTrimmedRight (470), juce::Justification::centredLeft);
 
     if (! region)
     {

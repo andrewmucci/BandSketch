@@ -52,7 +52,8 @@ target_sources(BandSketch PRIVATE
     Source/AudioImport.cpp
     Source/Bass808.cpp
     Source/DrumMachine808.cpp
-    Source/PianoRollComponent.cpp)
+    Source/PianoRollComponent.cpp
+    Source/StepSequencerComponent.cpp)
 
 target_compile_features(BandSketch PRIVATE cxx_std_20)
 

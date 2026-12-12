@@ -98,6 +98,9 @@ public:
     // You double-clicked a MIDI region (to open it in the Piano Roll).
     std::function<void (MidiTrack& track, int regionId, const juce::String& trackName)> onMidiRegionDoubleClicked;
 
+    // You made a new (empty) step pattern: open it in the Step Sequencer.
+    std::function<void (MidiTrack& track, int regionId, const juce::String& trackName)> onStepPatternCreated;
+
     // Undo / redo
     void saveUndoState(); // call this just BEFORE making a change
     void undo();          // Ctrl+Z

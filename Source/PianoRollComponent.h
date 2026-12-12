@@ -44,8 +44,11 @@ public:
     void close();
     bool isShowingRegion() const { return midiTrack != nullptr; }
     MidiTrack* getShownTrack() const { return midiTrack; }
+    int getShownRegionId() const { return shownRegionId; }
+    const juce::String& getTrackName() const { return trackName; }
 
     std::function<void()> onCloseClicked;
+    std::function<void()> onSwitchToStepSequencer;
     std::function<void()> onBeforeEdit; // about to change the notes (save an undo step)
     std::function<void()> onEdited;     // the notes changed (the song needs saving)
     std::function<void (int noteNumber, int velocity)> onPreviewNote; // play a key so you hear it (velocity 0 = let go)
@@ -125,6 +128,7 @@ private:
     int soundingKey = -1;             // the key we're previewing (-1 = none)
 
     juce::TextButton closeButton { "x" };
+    juce::TextButton stepSequencerButton { "Step Sequencer" };
     juce::Label velocityLabel { {}, "Velocity" };
     juce::Slider velocitySlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     bool velocityUndoSaved = false;
