@@ -4,6 +4,10 @@
 # ---------------------------------------------------------------------------
 cmake_minimum_required(VERSION 3.22)
 
+# Build Microsoft's C++ runtime INTO the .exe (instead of needing its DLLs),
+# so BandSketch starts on any Windows PC without installing anything extra.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 project(BandSketch VERSION 1.0.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
@@ -20,6 +24,7 @@ set(SFIZZ_SHARED  OFF CACHE BOOL "" FORCE) # no DLL
 set(SFIZZ_STATIC  ON  CACHE BOOL "" FORCE) # a static library we link in
 set(SFIZZ_INSTALL OFF CACHE BOOL "" FORCE)
 set(ENABLE_LTO    OFF CACHE BOOL "" FORCE) # keeps our Debug builds fast
+set(ABSL_MSVC_STATIC_RUNTIME ON CACHE BOOL "" FORCE) # sfizz's helper library: match our built-in C++ runtime
 add_subdirectory(${SFIZZ_DIR} sfizz EXCLUDE_FROM_ALL)
 
 # Create a desktop GUI application called BandSketch.

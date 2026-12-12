@@ -1,3 +1,7 @@
 build/
 .vs/
 *.user
+
+# Installer build output (made by Installer/build-installer.ps1)
+Installer/Output/
+Installer/BandSketch.ico

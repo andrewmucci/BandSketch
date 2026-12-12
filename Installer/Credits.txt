@@ -1,0 +1,25 @@
+BandSketch 1.0
+A musician-first sketchpad for songs, for Windows.
+
+-------------------------------------------------------------------------------
+Included piano sound
+-------------------------------------------------------------------------------
+"KeyPleezer - LivingRoom Upright Piano - Micro Edition" by Anders Eklov
+(KeyPleezer), https://keypleezer.com
+
+  - The audio recordings are licensed under Creative Commons
+    Attribution-ShareAlike 4.0 (CC BY-SA 4.0):
+    https://creativecommons.org/licenses/by-sa/4.0/
+  - The SFZ instrument files are public domain.
+
+The piano is installed to Documents\BandSketch\Instruments\LivingRoom Upright,
+together with its original licence files (_License folder).
+
+-------------------------------------------------------------------------------
+Built with
+-------------------------------------------------------------------------------
+  - JUCE (https://juce.com) - audio and user-interface framework
+  - sfizz (https://sfz.tools/sfizz) - SFZ instrument player, BSD-2-Clause licence
+
+The built-in Simple Keys synth, 808 Bass and 808 Drum Machine are
+synthesized by BandSketch itself (no samples).
