@@ -9,7 +9,7 @@
 //   </AudioTrack>
 //   <PianoTrack>
 //     <Notes id="1">                                   <- a recording's notes (shared by its split pieces)
-//       <Note key="60" velocity="90" start="0" length="0.5"/>
+//       <Note key="60" velocity="90" start="0" length="0.5"/>    <- key 128 = the sustain pedal
 //     </Notes>
 //     <Region name="Take 2" notes="1" startBeat="8" contentOffset="0" length="16"/>
 //   </PianoTrack>
@@ -152,6 +152,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         regionXml->setAttribute ("startBeat", region.startBeat);
         regionXml->setAttribute ("contentOffset", region.contentOffset);
         regionXml->setAttribute ("length", region.length);
+        regionXml->setAttribute ("quantizeGrid", region.quantizeGrid);
+        regionXml->setAttribute ("quantizeStrength", region.quantizeStrength);
     }
 
     if (! root.writeTo (songFile))
@@ -242,7 +244,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         {
             MidiNotes notes;
             for (auto* noteXml : notesXml->getChildWithTagNameIterator ("Note"))
-                notes.push_back ({ juce::jlimit (0, 127, noteXml->getIntAttribute ("key", 60)),
+                notes.push_back ({ juce::jlimit (0, MidiNote::sustainPedal, noteXml->getIntAttribute ("key", 60)), // 128 = sustain pedal
                                    juce::jlimit (1, 127, noteXml->getIntAttribute ("velocity", 100)),
                                    juce::jmax (0.0, noteXml->getDoubleAttribute ("start")),
                                    juce::jmax (1.0 / 64.0, noteXml->getDoubleAttribute ("length", 0.25)) });
@@ -263,6 +265,8 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             region.startBeat = juce::jmax (0.0, regionXml->getDoubleAttribute ("startBeat"));
             region.contentOffset = juce::jmax (0.0, regionXml->getDoubleAttribute ("contentOffset"));
             region.length = juce::jmax (1.0 / 8.0, regionXml->getDoubleAttribute ("length", 4.0));
+            region.quantizeGrid = juce::jmax (0.0, regionXml->getDoubleAttribute ("quantizeGrid", 0.0)); // (older songs: off)
+            region.quantizeStrength = (float) juce::jlimit (0.0, 1.0, regionXml->getDoubleAttribute ("quantizeStrength", 1.0));
             song.pianoRegions.push_back (region);
         }
     }

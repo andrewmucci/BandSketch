@@ -18,6 +18,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
     addAndMakeVisible (pianoHeader);
     pianoHeader.setTrack ("Piano", "Simple Keys  -  MIDI track", midiTrackColour);
     pianoHeader.onClick = [this] { setRecordTrack (TrackLayout::pianoTrack); };
+    pianoHeader.setShowsMeter (false); // the Piano records your keyboard, not the mic
 
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
     {
@@ -852,8 +853,7 @@ void TracksComponent::drawMidiRegion (juce::Graphics& g, const MidiRegion& regio
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText (region.name, box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
-    drawNotes (g, box, *region.notes, region.contentOffset, region.contentOffset + region.length,
-               region.startBeat, midiTrackColour.brighter (selected ? 0.6f : 0.3f));
+    drawNotes (g, box, region, midiTrackColour.brighter (selected ? 0.6f : 0.3f));
 }
 
 void TracksComponent::drawMidiRecording (juce::Graphics& g)
@@ -875,44 +875,94 @@ void TracksComponent::drawMidiRecording (juce::Graphics& g)
     g.setColour (recordingColour);
     g.drawRoundedRectangle (box, 5.0f, 1.5f);
 
-    drawNotes (g, box, midiRecorder.getNotes(), 0.0, endBeat - startBeat, startBeat, recordingColour.brighter (0.3f));
+    // Show the notes so far, as a temporary region.
+    MidiRegion recording;
+    recording.notes = std::make_shared<const MidiNotes> (midiRecorder.getNotes());
+    recording.startBeat = startBeat;
+    recording.length = endBeat - startBeat;
+    drawNotes (g, box, recording, recordingColour.brighter (0.3f));
 }
 
-void TracksComponent::drawNotes (juce::Graphics& g, juce::Rectangle<float> box, const MidiNotes& notes,
-                                 double firstBeat, double lastBeat, double timelineBeatOfFirst, juce::Colour colour)
+void TracksComponent::drawNotes (juce::Graphics& g, juce::Rectangle<float> box, const MidiRegion& region, juce::Colour colour)
 {
     // A mini piano roll: one small bar per note. Higher notes are drawn higher up,
     // scaled so the lowest and highest notes in view fit the box.
+    const auto isInRegion = [&region] (const MidiNote& note)
+    {
+        return note.startBeat >= region.contentOffset && note.startBeat < region.contentOffset + region.length;
+    };
+
     int lowest = 127, highest = 0;
-    for (const auto& note : notes)
-        if (note.startBeat >= firstBeat && note.startBeat < lastBeat)
+    for (const auto& note : *region.notes)
+        if (isInRegion (note) && ! note.isPedal())
         {
             lowest = juce::jmin (lowest, note.noteNumber);
             highest = juce::jmax (highest, note.noteNumber);
         }
 
-    if (lowest > highest)
-        return; // no notes in view
-
     // Show at least an octave, so a few notes don't look huge.
     const int range = juce::jmax (12, highest - lowest + 1);
     lowest = juce::jmax (0, (lowest + highest) / 2 - range / 2);
 
-    const auto area = box.reduced (4.0f).withTrimmedTop (12.0f); // leave room for the name
+    const auto area = box.reduced (4.0f).withTrimmedTop (12.0f).withTrimmedBottom (3.0f); // room for the name and pedal line
     const float rowHeight = area.getHeight() / (float) range;
 
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (box.toNearestInt()); // nothing draws outside the region
-    g.setColour (colour);
 
-    for (const auto& note : notes)
+    for (const auto& note : *region.notes)
     {
-        if (note.startBeat < firstBeat || note.startBeat >= lastBeat)
+        if (! isInRegion (note))
             continue;
 
-        const float x = beatToX (timelineBeatOfFirst + note.startBeat - firstBeat);
+        const float x = beatToX (region.getNoteStart (note)); // where it PLAYS (after quantize)
         const float width = juce::jmax (2.0f, (float) (note.lengthInBeats * view.pixelsPerBeat));
+
+        if (note.isPedal())
+        {
+            // Sustain pedal: a thin line along the bottom while it's held down.
+            g.setColour (colour.withAlpha (0.6f));
+            g.fillRect (x, box.getBottom() - 4.0f, width, 2.0f);
+            continue;
+        }
+
         const float y = area.getBottom() - (float) (note.noteNumber - lowest + 1) * rowHeight;
+        g.setColour (colour);
         g.fillRect (x, y, width, juce::jmax (1.5f, rowHeight - 1.0f));
     }
+}
+
+//==============================================================================
+// Quantize
+
+std::optional<MidiRegion> TracksComponent::getSelectedMidiRegion() const
+{
+    for (const auto& region : pianoTrack.getRegions())
+        if (region.id == selectedRegionId)
+            return region;
+
+    return std::nullopt;
+}
+
+void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
+{
+    const auto selected = getSelectedMidiRegion();
+    if (transport.isRecording || ! selected
+         || (selected->quantizeGrid == grid && selected->quantizeStrength == strength))
+        return;
+
+    saveUndoState();
+
+    // Only the region's SETTINGS change. Its notes stay exactly as you played
+    // them, which is why switching from 1/8 to 1/16 (or back to Off) is lossless.
+    auto regions = pianoTrack.getRegions();
+    for (auto& region : regions)
+        if (region.id == selectedRegionId)
+        {
+            region.quantizeGrid = grid;
+            region.quantizeStrength = strength;
+        }
+
+    pianoTrack.setRegions (std::move (regions));
+    repaint();
 }

@@ -85,6 +85,11 @@ private:
 
     // Timeline
     void updateZoom();
+
+    // Quantize controls (they follow the selected Piano region)
+    void updateQuantizeControls();
+    void applyQuantizeFromControls();
+    void toggleQuantize(); // the Q key
     void drawBeatIndicator (juce::Graphics& g);
 
     //==============================================================================
@@ -128,6 +133,10 @@ private:
     juce::Slider bpmSlider;
     juce::ComboBox timeSigMenu;
     juce::ToggleButton clickToggle { "Click" };
+
+    juce::Label regionLabel;
+    juce::ComboBox quantizeMenu, strengthMenu;
+    double lastQuantizeGrid = 0.25; // what Q turns on (1/16 until you pick something else)
     juce::Rectangle<int> beatIndicatorArea;
     int lastShownClick = 0;
 

@@ -17,7 +17,15 @@
 
 struct MidiNote
 {
-    int noteNumber = 60;         // which key (60 = middle C)
+    // The sustain pedal is stored as a "note" too, on this made-up key number
+    // (real keys are 0-127): it starts when you press the pedal and lasts until
+    // you let go. That way recording, editing and saving all just work for it.
+    static constexpr int sustainPedal = 128;
+    static constexpr int numKeys = 129; // 128 real keys + the pedal
+
+    bool isPedal() const { return noteNumber == sustainPedal; }
+
+    int noteNumber = 60;         // which key (60 = middle C), or sustainPedal
     int velocity = 100;          // how hard it was played (1-127)
     double startBeat = 0.0;      // from the start of the recording
     double lengthInBeats = 0.25; // how long the key was held
@@ -34,7 +42,24 @@ struct MidiRegion
     double contentOffset = 0.0;             // how far into the notes the box starts (for trimming)
     double length = 4.0;                    // how long the box is, in beats
 
+    // Quantize: pull each note's start towards the nearest grid line.
+    // The notes themselves never change; this is just how they're PLAYED, so
+    // you can change your mind (or turn it off) and get your original timing back.
+    double quantizeGrid = 0.0;    // in beats: 0.5 = 1/8 notes, 0.25 = 1/16, 0 = off
+    float quantizeStrength = 1.0f; // 1 = right onto the grid, 0.5 = halfway there
+
     double getEndBeat() const { return startBeat + length; }
+
+    // Where a note actually starts on the timeline, after quantizing.
+    double getNoteStart (const MidiNote& note) const
+    {
+        const double played = startBeat + (note.startBeat - contentOffset);
+        if (quantizeGrid <= 0.0 || note.isPedal()) // (the pedal keeps your timing)
+            return played;
+
+        const double nearestGridLine = std::round (played / quantizeGrid) * quantizeGrid;
+        return juce::jmax (startBeat, played + (nearestGridLine - played) * quantizeStrength);
+    }
 };
 
 class MidiTrack
@@ -67,7 +92,7 @@ private:
     // We decide that the moment the key goes down, so it ALWAYS comes back up,
     // even if you move or delete the region while the note is sounding.
     static constexpr double notHeld = -1.0;
-    std::array<double, 128> keyUpAt;
+    std::array<double, MidiNote::numKeys> keyUpAt;
 };
 
 class MidiRecorder

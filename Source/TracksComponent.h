@@ -44,6 +44,10 @@ public:
     void deleteSelectedRegion(); // Delete / Backspace
     bool isDragging() const { return isDraggingRegion; } // the zoom holds still while you drag
 
+    // Quantize (for the selected Piano region, if there is one)
+    std::optional<MidiRegion> getSelectedMidiRegion() const;
+    void setSelectedRegionQuantize (double grid, float strength); // undoable
+
     // Songs: read out every track, or replace them all (after New or Open).
     std::vector<SongState::Track> getSongTracks() const;
     void setSongTracks (const std::vector<SongState::Track>& tracks, const std::vector<MidiRegion>& pianoRegions);
@@ -104,8 +108,7 @@ private:
     void drawRecordingRegion (juce::Graphics& g);
     void drawMidiRegion (juce::Graphics& g, const MidiRegion& region);
     void drawMidiRecording (juce::Graphics& g);
-    void drawNotes (juce::Graphics& g, juce::Rectangle<float> box, const MidiNotes& notes,
-                    double firstBeat, double lastBeat, double timelineBeatOfFirst, juce::Colour colour);
+    void drawNotes (juce::Graphics& g, juce::Rectangle<float> box, const MidiRegion& region, juce::Colour colour);
     void updateLayout();
 
     Transport& transport;

@@ -3,6 +3,16 @@
 //==============================================================================
 // MidiTrack: playback
 
+namespace
+{
+    // "Let go": a note-off for a key, or "pedal up" for the sustain pedal.
+    juce::MidiMessage makeKeyUp (int key)
+    {
+        return key == MidiNote::sustainPedal ? juce::MidiMessage::controllerEvent (1, 64, 0)
+                                             : juce::MidiMessage::noteOff (1, key);
+    }
+}
+
 void MidiTrack::addPlayback (juce::MidiBuffer& output, int numSamples, double blockStartBeat,
                              double samplesPerBeat, double muteFromBeat)
 {
@@ -29,8 +39,8 @@ void MidiTrack::addPlayback (juce::MidiBuffer& output, int numSamples, double bl
                     if (note.startBeat < region.contentOffset)
                         continue; // trimmed off the left of the region
 
-                    // Where this note lands on the timeline.
-                    const double noteStart = region.startBeat + (note.startBeat - region.contentOffset);
+                    // Where this note lands on the timeline (after quantizing).
+                    const double noteStart = region.getNoteStart (note);
                     if (noteStart >= regionEnd || noteStart < blockStartBeat || noteStart >= blockEndBeat)
                         continue; // not in this block (or trimmed off the right)
 
@@ -38,9 +48,11 @@ void MidiTrack::addPlayback (juce::MidiBuffer& output, int numSamples, double bl
                     auto& keyUp = keyUpAt[(size_t) note.noteNumber];
 
                     if (keyUp != notHeld) // same key still down from an earlier note: lift it first
-                        output.addEvent (juce::MidiMessage::noteOff (1, note.noteNumber), position);
+                        output.addEvent (makeKeyUp (note.noteNumber), position);
 
-                    output.addEvent (juce::MidiMessage::noteOn (1, note.noteNumber, (juce::uint8) note.velocity), position);
+                    output.addEvent (note.isPedal() ? juce::MidiMessage::controllerEvent (1, 64, 127)
+                                                    : juce::MidiMessage::noteOn (1, note.noteNumber, (juce::uint8) note.velocity),
+                                     position);
                     keyUp = juce::jmin (noteStart + note.lengthInBeats, regionEnd); // a note never outlasts its region
                 }
             }
@@ -48,12 +60,12 @@ void MidiTrack::addPlayback (juce::MidiBuffer& output, int numSamples, double bl
     }
 
     // 2. Keys coming UP in this block.
-    for (int key = 0; key < 128; ++key)
+    for (int key = 0; key < MidiNote::numKeys; ++key)
     {
         auto& keyUp = keyUpAt[(size_t) key];
         if (keyUp != notHeld && keyUp < blockEndBeat)
         {
-            output.addEvent (juce::MidiMessage::noteOff (1, key), sampleFor (keyUp));
+            output.addEvent (makeKeyUp (key), sampleFor (keyUp));
             keyUp = notHeld;
         }
     }
@@ -61,11 +73,11 @@ void MidiTrack::addPlayback (juce::MidiBuffer& output, int numSamples, double bl
 
 void MidiTrack::releaseAllNotes (juce::MidiBuffer& output)
 {
-    for (int key = 0; key < 128; ++key)
+    for (int key = 0; key < MidiNote::numKeys; ++key)
     {
         if (keyUpAt[(size_t) key] != notHeld)
         {
-            output.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+            output.addEvent (makeKeyUp (key), 0);
             keyUpAt[(size_t) key] = notHeld;
         }
     }
@@ -167,7 +179,7 @@ MidiNotes MidiRecorder::getNotes() const
     const int count = numEvents;
 
     MidiNotes notes;
-    std::array<int, 128> noteStillDown; // index into `notes`, or -1
+    std::array<int, MidiNote::numKeys> noteStillDown; // index into `notes`, or -1
     noteStillDown.fill (-1);
 
     const auto release = [&] (int key, double beat)
@@ -192,7 +204,7 @@ MidiNotes MidiRecorder::getNotes() const
     }
 
     // Keys still held: they last until now.
-    for (int key = 0; key < 128; ++key)
+    for (int key = 0; key < MidiNote::numKeys; ++key)
         if (noteStillDown[(size_t) key] >= 0)
             release (key, endBeat);
 

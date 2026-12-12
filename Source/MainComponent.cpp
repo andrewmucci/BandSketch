@@ -63,6 +63,30 @@ MainComponent::MainComponent()
     clickToggle.setWantsKeyboardFocus (false);
     clickToggle.onClick = [this] { transport.clickEnabled = clickToggle.getToggleState(); };
 
+    // --- Quantize (for the selected Piano region) ---
+    // Each menu item's ID is the grid size in 1/1000ths of a beat (0 = Off),
+    // or the strength in percent.
+    addAndMakeVisible (regionLabel);
+    regionLabel.setFont (juce::FontOptions (14.0f));
+    regionLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+
+    addAndMakeVisible (quantizeMenu);
+    quantizeMenu.addItem ("Quantize: Off", 1);
+    quantizeMenu.addItem ("Quantize: 1/4", 1000);
+    quantizeMenu.addItem ("Quantize: 1/8", 500);
+    quantizeMenu.addItem ("Quantize: 1/16", 250);
+    quantizeMenu.addItem ("Quantize: 1/8 triplet", 333);
+    quantizeMenu.addItem ("Quantize: 1/16 triplet", 167);
+    quantizeMenu.setWantsKeyboardFocus (false);
+    quantizeMenu.onChange = [this] { applyQuantizeFromControls(); };
+
+    addAndMakeVisible (strengthMenu);
+    for (int percent : { 100, 75, 50, 25 })
+        strengthMenu.addItem ("Strength: " + juce::String (percent) + "%", percent);
+    strengthMenu.setSelectedId (100, juce::dontSendNotification);
+    strengthMenu.setWantsKeyboardFocus (false);
+    strengthMenu.onChange = [this] { applyQuantizeFromControls(); };
+
     // --- Timeline: the ruler, and the tracks inside a scrolling viewport ---
     addAndMakeVisible (ruler);
     addAndMakeVisible (tracksViewport);
@@ -249,12 +273,14 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         for (const auto metadata : liveMidiBlock)
         {
             const auto message = metadata.getMessage();
-            if (! message.isNoteOnOrOff())
-                continue;
-
             const double beat = songPositionInBeats + metadata.samplePosition / samplesPerBeat - latencyBeats;
-            if (beat >= transport.recordStartPosition) // not during the count-in
+            if (beat < transport.recordStartPosition)
+                continue; // still the count-in
+
+            if (message.isNoteOnOrOff())
                 midiRecorder.addKey (beat, message.getNoteNumber(), message.isNoteOn() ? message.getVelocity() : 0);
+            else if (message.isSustainPedalOn() || message.isSustainPedalOff())
+                midiRecorder.addKey (beat, MidiNote::sustainPedal, message.isSustainPedalOn() ? 127 : 0);
         }
 
         midiRecorder.setCurrentBeat (songPositionInBeats + numSamples / samplesPerBeat);
@@ -725,6 +751,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
+    if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
@@ -758,6 +785,7 @@ void MainComponent::timerCallback()
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
     addFinishedMidiTakeToTimeline();
+    updateQuantizeControls();
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -788,6 +816,59 @@ void MainComponent::timerCallback()
         midiLabel.setText ("Note: " + noteName + "   velocity " + juce::String (lastVelocity.load()),
                            juce::dontSendNotification);
     }
+}
+
+//==============================================================================
+// Quantize
+
+namespace
+{
+    // Menu item IDs <-> grid sizes in beats (see the menu set-up in the constructor).
+    double gridForMenuId (int id)    { return id <= 1 ? 0.0 : (id == 333 ? 1.0 / 3.0 : id == 167 ? 1.0 / 6.0 : id / 1000.0); }
+    int menuIdForGrid (double grid)  { return grid <= 0.0 ? 1 : juce::roundToInt (grid * 1000.0); }
+}
+
+void MainComponent::updateQuantizeControls()
+{
+    // Called 30 times a second: make the menus show the selected region's settings.
+    const auto region = tracksBody.getSelectedMidiRegion();
+
+    quantizeMenu.setEnabled (region.has_value());
+    strengthMenu.setEnabled (region.has_value() && region->quantizeGrid > 0.0);
+
+    if (! region)
+    {
+        regionLabel.setText ("Select a Piano region to quantize it", juce::dontSendNotification);
+        return;
+    }
+
+    regionLabel.setText (region->name + ":", juce::dontSendNotification);
+    // dontSendNotification: we're SHOWING the setting, not changing it.
+    quantizeMenu.setSelectedId (menuIdForGrid (region->quantizeGrid), juce::dontSendNotification);
+    strengthMenu.setSelectedId (juce::roundToInt (region->quantizeStrength * 100.0f), juce::dontSendNotification);
+}
+
+void MainComponent::applyQuantizeFromControls()
+{
+    const double grid = gridForMenuId (quantizeMenu.getSelectedId());
+    if (grid > 0.0)
+        lastQuantizeGrid = grid;
+
+    tracksBody.setSelectedRegionQuantize (grid, strengthMenu.getSelectedId() / 100.0f);
+    updateQuantizeControls();
+}
+
+void MainComponent::toggleQuantize()
+{
+    // Q flips the selected region between your original timing and quantized,
+    // so you can easily compare the two.
+    const auto region = tracksBody.getSelectedMidiRegion();
+    if (! region)
+        return;
+
+    tracksBody.setSelectedRegionQuantize (region->quantizeGrid > 0.0 ? 0.0 : lastQuantizeGrid,
+                                          region->quantizeStrength);
+    updateQuantizeControls();
 }
 
 void MainComponent::updateZoom()
@@ -1019,7 +1100,14 @@ void MainComponent::resized()
     area.removeFromBottom (12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.
-    area.removeFromTop (20);
+    // Region row: "Take 3:  [Quantize: 1/16 v]  [Strength: 100% v]"
+    area.removeFromTop (12);
+    auto regionRow = area.removeFromTop (28);
+    regionLabel.setBounds (regionRow.removeFromLeft (TrackLayout::laneLeft));
+    quantizeMenu.setBounds (regionRow.removeFromLeft (190));
+    regionRow.removeFromLeft (8);
+    strengthMenu.setBounds (regionRow.removeFromLeft (150));
+    area.removeFromTop (8);
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)

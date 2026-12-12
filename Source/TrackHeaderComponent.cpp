@@ -71,7 +71,7 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     g.drawText ("Vol", sliderBounds.withX (sliderBounds.getX() - 40).withWidth (34), juce::Justification::centredRight);
 
     // Mic level meter (record track only): green normally, red when close to clipping.
-    if (isRecordTarget)
+    if (isRecordTarget && showsMeter)
     {
         const auto meter = juce::Rectangle<float> ((float) getWidth() - 16.0f, 10.0f, 8.0f, (float) getHeight() - 20.0f);
         g.setColour (juce::Colour (0xff17181b));

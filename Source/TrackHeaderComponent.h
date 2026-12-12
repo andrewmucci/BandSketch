@@ -15,6 +15,7 @@ public:
     void setDescription (const juce::String& newDescription);
     void setRecordTarget (bool shouldBeRecordTarget);
     void setMeterLevel (float newLevel); // 0.0 to 1.0, shown only on the record track
+    void setShowsMeter (bool shouldShow) { showsMeter = shouldShow; repaint(); } // false for MIDI tracks (no mic)
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -27,6 +28,7 @@ private:
     juce::String name, description;
     juce::Colour stripeColour;
     bool isRecordTarget = false;
+    bool showsMeter = true;
     float meterLevel = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackHeaderComponent)
