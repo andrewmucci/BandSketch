@@ -12,6 +12,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_graphics/juce_graphics.h> // (juce::Colour: each track has a colour)
 #include "TrackEffects.h"
+#include "Automation.h"
 
 struct AudioClip
 {
@@ -116,6 +117,8 @@ public:
 
     std::atomic<float> volume { 1.0f };
     std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right
+    TrackAutomation volumeAutomation; // the volume curve (see Automation.h)
+    bool showAutomation = false;      // UI: is the curve shown on the timeline (the A button)?
     std::atomic<bool> muted { false }, soloed { false };
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     TrackEffects effects; // this track's Smart Controls

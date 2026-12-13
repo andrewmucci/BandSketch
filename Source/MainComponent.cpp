@@ -517,6 +517,17 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
     if (numSamples > trackBuffer.getNumSamples())
         return; // (never happens: the scratch buffer is made bigger than any block)
 
+    // Volume automation: slide smoothly from the curve's level at the start of
+    // this block to its level at the end (blocks are a few milliseconds long).
+    const auto applyAutomation = [&] (const TrackAutomation& automation)
+    {
+        if (! automation.isActive())
+            return;
+        const float startLevel = automation.valueAt (songPosition);
+        const float endLevel = playing ? automation.valueAt (songPosition + numSamples / samplesPerBeat) : startLevel;
+        trackBuffer.applyGainRamp (0, numSamples, startLevel, endLevel);
+    };
+
     // Mute and Solo: if ANY track is soloed, only soloed tracks are heard.
     // A muted track still runs (so it's ready the moment you unmute); we just don't add it to the mix.
     bool anySolo = false;
@@ -587,6 +598,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         }
 
         trackBuffer.applyGain (0, numSamples, track.volume.load());
+        applyAutomation (track.volumeAutomation);
         track.effects.process (trackBuffer, numSamples, samplesPerBeat);
 
         if (isHeard (track.midi.muted, track.midi.soloed))
@@ -631,6 +643,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
                                             track == silentFromTrack ? silentFromBeat : std::numeric_limits<double>::max());
 
         auto& audioTrack = audioTracks[track];
+        applyAutomation (audioTrack.volumeAutomation);
         audioTrack.effects.process (trackBuffer, numSamples, samplesPerBeat);
         if (isHeard (audioTrack.muted, audioTrack.soloed))
         {

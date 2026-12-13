@@ -223,6 +223,35 @@ namespace
     }
 }
 
+
+namespace
+{
+    // <VolumeAutomation><Point beat="4" value="1"/><Point beat="8" value="0"/></VolumeAutomation>
+    void writeAutomation (juce::XmlElement& trackXml, const AutomationPoints& points)
+    {
+        if (points.empty())
+            return;
+        auto* automationXml = trackXml.createNewChildElement ("VolumeAutomation");
+        for (const auto& point : points)
+        {
+            auto* pointXml = automationXml->createNewChildElement ("Point");
+            pointXml->setAttribute ("beat", point.beat);
+            pointXml->setAttribute ("value", point.value);
+        }
+    }
+
+    AutomationPoints readAutomation (const juce::XmlElement& trackXml)
+    {
+        AutomationPoints points;
+        if (auto* automationXml = trackXml.getChildByName ("VolumeAutomation"))
+            for (auto* pointXml : automationXml->getChildWithTagNameIterator ("Point"))
+                points.push_back ({ juce::jmax (0.0, pointXml->getDoubleAttribute ("beat")),
+                                    juce::jlimit (0.0f, 1.0f, (float) pointXml->getDoubleAttribute ("value", 1.0)) });
+        AutomationCurve::sort (points);
+        return points;
+    }
+}
+
 juce::Result SongFile::save (const SongState& song, const juce::File& songFile, CleanupReport& cleanup)
 {
     if (! songFile.getParentDirectory().createDirectory())
@@ -248,6 +277,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
+        writeAutomation (*trackXml, track.volumeAutomation);
 
         for (const auto& region : track.regions)
         {
@@ -280,6 +310,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
         writeMidiRegions (*trackXml, track.regions);
+        writeAutomation (*trackXml, track.volumeAutomation);
     }
 
     if (! root.writeTo (songFile))
@@ -373,6 +404,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             track.regions.push_back (region);
         }
 
+        track.volumeAutomation = readAutomation (*trackXml);
         song.tracks.push_back (std::move (track));
     }
 
@@ -391,6 +423,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.regions = readMidiRegions (*trackXml);
+        track.volumeAutomation = readAutomation (*trackXml);
         song.instrumentTracks.push_back (std::move (track));
     }
 

@@ -34,6 +34,9 @@ public:
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseMove (const juce::MouseEvent& event) override;
     void mouseExit (const juce::MouseEvent& event) override;
+
+    // Volume automation (the A button on each header). Track numbers as in TrackLayout.
+    void toggleAutomation (int track);
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
     // Dropping audio files from File Explorer.
@@ -140,6 +143,8 @@ private:
         std::vector<AudioRegion> regions;
         juce::Colour colour { 0xffe0a030 };
         float pan = 0.0f;
+        AutomationPoints volumeAutomation;
+        bool showAutomation = false;
     };
 
     struct InstrumentState
@@ -153,6 +158,8 @@ private:
         std::vector<MidiRegion> regions;
         juce::Colour colour { 0xff5c9ded };
         float pan = 0.0f;
+        AutomationPoints volumeAutomation;
+        bool showAutomation = false;
     };
 
     struct Snapshot
@@ -292,6 +299,23 @@ private:
     double getDraggedRegionLengthInBeats() const;
     double getDraggedRegionEndBeat() const;
     void placeLoopRepeats();
+
+    // --- Volume automation ---
+    static constexpr int noTrack = std::numeric_limits<int>::min();
+    TrackAutomation& automationOf (int track);
+    bool isAutomationShown (int track) const;
+    int getAutomationTrackAt (juce::Point<int> position) const; // a lane showing automation, or noTrack
+    float automationValueToY (juce::Rectangle<int> lane, float value) const;
+    float yToAutomationValue (juce::Rectangle<int> lane, float y) const;
+    int findAutomationPointAt (int track, juce::Point<int> position) const; // or -1
+    double automationBeatAt (const juce::MouseEvent& event) const;
+    bool automationMouseDown (const juce::MouseEvent& event); // true = it was for the automation
+    void dragAutomationPoint (const juce::MouseEvent& event);
+    void deleteAutomationPoint (int track, int pointIndex);
+    void drawAutomation (juce::Graphics& g, int track);
+    bool isDraggingAutomation = false;
+    int automationDragTrack = 0, automationDragPoint = -1;
+    int hoveredAutomationTrack = noTrack, hoveredAutomationPoint = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TracksComponent)
 };

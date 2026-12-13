@@ -29,6 +29,7 @@ public:
 
     juce::Slider volumeSlider;
     juce::TextButton muteButton { "M" }, soloButton { "S" }; // toggle on/off when clicked
+    juce::TextButton automationButton { "A" }; // show/hide the volume automation (the owner toggles it)
     std::function<void()> onRightClick; // e.g. to show "Delete Track"
     juce::ComboBox instrumentMenu; // only shown on the Piano track (in place of the description)
     void setShowsInstrumentMenu (bool shouldShow) { instrumentMenu.setVisible (shouldShow); repaint(); }

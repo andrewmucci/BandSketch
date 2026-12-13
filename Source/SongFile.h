@@ -31,6 +31,7 @@ struct SongState
         bool muted = false, soloed = false;
         juce::Colour colour { 0xffe0a030 };
         float pan = 0.0f; // -1 = left, +1 = right
+        AutomationPoints volumeAutomation;
     };
 
     double bpm = 120.0;
@@ -49,6 +50,7 @@ struct SongState
         bool muted = false, soloed = false;
         juce::Colour colour { 0xff5c9ded };
         float pan = 0.0f;
+        AutomationPoints volumeAutomation;
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;

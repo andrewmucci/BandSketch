@@ -45,6 +45,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             midiOf (i).soloed = instrumentHeaders[(size_t) i].soloButton.getToggleState();
             notifySongChanged();
         };
+        header.automationButton.onClick = [this, i] { toggleAutomation (TrackLayout::instrumentTrack (i)); };
         header.onRenameRequested = [this, i] { instrumentHeaders[(size_t) i].startRenaming (instrumentTracks[i].name); };
         header.onRename = [this, i] (const juce::String& newName)
         {
@@ -112,6 +113,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             audioTracks[i].soloed = audioHeaders[(size_t) i].soloButton.getToggleState();
             notifySongChanged();
         };
+        header.automationButton.onClick = [this, i] { toggleAutomation (i); };
         header.onRenameRequested = [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); };
         header.onRename = [this, i] (const juce::String& newName)
         {
@@ -274,7 +276,8 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
 {
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
-             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour, track.pan.load() };
+             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour, track.pan.load(),
+             track.volumeAutomation.getPoints(), track.showAutomation };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -289,12 +292,15 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     track.midi.setRegions (state.regions);
     track.colour = state.colour;
     track.pan = state.pan;
+    track.volumeAutomation.setPoints (state.volumeAutomation);
+    track.showAutomation = state.showAutomation;
 
     auto& header = instrumentHeaders[(size_t) index];
     header.setTrack (state.name, {}, state.colour);
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
+    header.automationButton.setToggleState (state.showAutomation, juce::dontSendNotification);
     shownInstrumentStates[(size_t) index] = SfzInstrument::State::none; // (refresh the "loading..." text)
 
     chooseInstrument (index, state.instrument, false);
@@ -422,7 +428,8 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
 {
     const auto& track = audioTracks[trackIndex];
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
-             track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load() };
+             track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load(),
+             track.volumeAutomation.getPoints(), track.showAutomation };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -437,6 +444,8 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.setRegions (state.regions);
     track.colour = state.colour;
     track.pan = state.pan;
+    track.volumeAutomation.setPoints (state.volumeAutomation);
+    track.showAutomation = state.showAutomation;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
@@ -444,6 +453,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
+    header.automationButton.setToggleState (state.showAutomation, juce::dontSendNotification);
 }
 
 void TracksComponent::setAllTracks (const std::vector<TrackState>& tracks)
@@ -511,7 +521,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation });
     }
 
     return tracks;
@@ -524,7 +534,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation });
     }
 
     return tracks;
@@ -537,13 +547,15 @@ void TracksComponent::setSongTracks (const SongState& song)
     std::vector<InstrumentState> instruments;
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                                 loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan });
+                                 loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan,
+                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty() });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                            loaded.smartControls, loaded.regions, loaded.colour, loaded.pan });
+                            loaded.smartControls, loaded.regions, loaded.colour, loaded.pan,
+                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty() });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });
@@ -1004,6 +1016,14 @@ void TracksComponent::paint (juce::Graphics& g)
         }
     }
 
+    // Automation curves, on top of the regions of tracks that show them.
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (instrumentTracks[index].showAutomation)
+            drawAutomation (g, TrackLayout::instrumentTrack (index));
+    for (int track = 0; track < audioTracks.size(); ++track)
+        if (audioTracks[track].showAutomation)
+            drawAutomation (g, track);
+
     // The playhead: a white line through all the lanes.
     const float playheadX = beatToX (transport.currentPosition.load());
     if (playheadX >= (float) TrackLayout::laneLeft && playheadX <= (float) getWidth())
@@ -1123,6 +1143,9 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (transport.isRecording)
         return; // no editing in the middle of a recording
+
+    if (automationMouseDown (event))
+        return; // (a lane showing automation: clicks edit the curve, not the regions)
 
     // Right-click a loop-recorded region: pick one of its takes.
     if (event.mods.isPopupMenu())
@@ -1256,6 +1279,12 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 
 void TracksComponent::mouseDrag (const juce::MouseEvent& event)
 {
+    if (isDraggingAutomation)
+    {
+        dragAutomationPoint (event);
+        return;
+    }
+
     if (! isDraggingRegion)
         return;
 
@@ -1406,6 +1435,19 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
 
 void TracksComponent::mouseUp (const juce::MouseEvent&)
 {
+    if (isDraggingAutomation)
+    {
+        if (dragChangedSomething)
+        {
+            pushUndoSnapshot (snapshotBeforeDrag);
+            notifySongChanged();
+        }
+        isDraggingAutomation = false;
+        dragChangedSomething = false;
+        repaint();
+        return;
+    }
+
     if (isDraggingRegion && dragMode == DragMode::loop && loopEndBeat)
         placeLoopRepeats();
     loopEndBeat.reset();
@@ -1503,6 +1545,25 @@ void TracksComponent::placeLoopRepeats()
 
 void TracksComponent::mouseMove (const juce::MouseEvent& event)
 {
+    // Over a lane showing automation: a + pointer (click adds a point), or a hand over a point.
+    if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack)
+    {
+        const int point = findAutomationPointAt (track, event.getPosition());
+        setMouseCursor (point >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor);
+        if (track != hoveredAutomationTrack || point != hoveredAutomationPoint)
+        {
+            hoveredAutomationTrack = track;
+            hoveredAutomationPoint = point;
+            repaint();
+        }
+        return;
+    }
+    if (hoveredAutomationPoint >= 0)
+    {
+        hoveredAutomationPoint = -1;
+        repaint();
+    }
+
     // The pointer shows what a drag will do: <-> at the edges (trim), a hand in the middle (move).
     auto pointer = juce::MouseCursor::NormalCursor;
 
@@ -1920,6 +1981,14 @@ void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
 
 void TracksComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
+    // Double-click an automation point: delete it.
+    if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack)
+    {
+        if (const int point = findAutomationPointAt (track, event.getPosition()); point >= 0)
+            deleteAutomationPoint (track, point);
+        return;
+    }
+
     if (const auto midiHit = findMidiRegionAt (event.getPosition()); midiHit && onMidiRegionDoubleClicked)
         onMidiRegionDoubleClicked (midiOf (midiHit->index), midiHit->region.id, instrumentTracks[midiHit->index].name);
 }
@@ -2176,5 +2245,245 @@ void TracksComponent::refreshHeaderControls()
         header.volumeSlider.setValue (audioTracks[i].volume.load(), juce::dontSendNotification);
         header.muteButton.setToggleState (audioTracks[i].muted.load(), juce::dontSendNotification);
         header.soloButton.setToggleState (audioTracks[i].soloed.load(), juce::dontSendNotification);
+    }
+}
+
+//==============================================================================
+// Volume automation: with a track's A button on, its curve is drawn over the
+// regions. Click to add a point, drag points to move them (they snap to the
+// grid; hold Alt for free movement), double-click or right-click to delete.
+
+TrackAutomation& TracksComponent::automationOf (int track)
+{
+    return TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].volumeAutomation
+                                                  : audioTracks[track].volumeAutomation;
+}
+
+bool TracksComponent::isAutomationShown (int track) const
+{
+    return TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].showAutomation
+                                                  : audioTracks[track].showAutomation;
+}
+
+void TracksComponent::toggleAutomation (int track)
+{
+    const bool show = ! isAutomationShown (track);
+
+    if (TrackLayout::isInstrumentTrack (track))
+    {
+        const int index = TrackLayout::instrumentIndex (track);
+        instrumentTracks[index].showAutomation = show;
+        instrumentHeaders[(size_t) index].automationButton.setToggleState (show, juce::dontSendNotification);
+    }
+    else
+    {
+        audioTracks[track].showAutomation = show;
+        audioHeaders[(size_t) track].automationButton.setToggleState (show, juce::dontSendNotification);
+    }
+    repaint();
+}
+
+int TracksComponent::getAutomationTrackAt (juce::Point<int> position) const
+{
+    if (position.x < TrackLayout::laneLeft)
+        return noTrack;
+
+    int track = noTrack;
+    if (const int index = getInstrumentTrackAt (position.y); index >= 0)
+        track = TrackLayout::instrumentTrack (index);
+    else if (const int audio = getAudioTrackAt (position.y); audio >= 0)
+        track = audio;
+
+    return track != noTrack && isAutomationShown (track) ? track : noTrack;
+}
+
+// The curve uses the lane's height: 100% near the top, silent near the bottom.
+float TracksComponent::automationValueToY (juce::Rectangle<int> lane, float value) const
+{
+    return (float) lane.getBottom() - 10.0f - value * ((float) lane.getHeight() - 26.0f);
+}
+
+float TracksComponent::yToAutomationValue (juce::Rectangle<int> lane, float y) const
+{
+    return juce::jlimit (0.0f, 1.0f, ((float) lane.getBottom() - 10.0f - y) / ((float) lane.getHeight() - 26.0f));
+}
+
+int TracksComponent::findAutomationPointAt (int track, juce::Point<int> position) const
+{
+    const auto lane = getLaneArea (getRowOf (track));
+    const auto points = const_cast<TracksComponent*> (this)->automationOf (track).getPoints();
+    const auto mouse = position.toFloat();
+
+    for (int i = (int) points.size(); --i >= 0;) // (topmost first)
+        if (mouse.getDistanceFrom ({ beatToX (points[(size_t) i].beat), automationValueToY (lane, points[(size_t) i].value) }) <= 7.0f)
+            return i;
+    return -1;
+}
+
+double TracksComponent::automationBeatAt (const juce::MouseEvent& event) const
+{
+    double beat = view.xToBeat ((float) (event.x - TrackLayout::laneLeft));
+    if (! event.mods.isAltDown())
+        beat = view.snap (beat, transport.getQuarterNotesPerClick());
+    return juce::jmax (0.0, beat);
+}
+
+bool TracksComponent::automationMouseDown (const juce::MouseEvent& event)
+{
+    const int track = getAutomationTrackAt (event.getPosition());
+    if (track == noTrack)
+        return false;
+
+    const auto lane = getLaneArea (getRowOf (track));
+    auto points = automationOf (track).getPoints();
+    const int hit = findAutomationPointAt (track, event.getPosition());
+
+    if (event.mods.isPopupMenu())
+    {
+        juce::PopupMenu menu;
+        if (hit >= 0)
+            menu.addItem ("Delete Point", [this, track, hit] { deleteAutomationPoint (track, hit); });
+        menu.addItem ("Clear Volume Automation", ! points.empty(), false, [this, track]
+        {
+            saveUndoState();
+            automationOf (track).setPoints ({});
+            notifySongChanged();
+            repaint();
+        });
+        menu.addSeparator();
+        menu.addItem ("Hide Automation", [this, track] { toggleAutomation (track); });
+        menu.showMenuAsync (juce::PopupMenu::Options());
+        return true;
+    }
+
+    snapshotBeforeDrag = takeSnapshot(); // (for undo, if this click changes anything)
+    dragChangedSomething = false;
+    int index = hit;
+
+    if (hit < 0)
+    {
+        // Clicked somewhere else in the lane: add a point there, and keep dragging it.
+        const AutomationPoint added { automationBeatAt (event), yToAutomationValue (lane, (float) event.y) };
+        points.push_back (added);
+        AutomationCurve::sort (points);
+
+        for (int i = (int) points.size(); --i >= 0;)
+            if (points[(size_t) i].beat == added.beat && points[(size_t) i].value == added.value)
+            {
+                index = i;
+                break;
+            }
+
+        automationOf (track).setPoints (points);
+        dragChangedSomething = true;
+    }
+
+    isDraggingAutomation = true;
+    automationDragTrack = track;
+    automationDragPoint = index;
+    hoveredAutomationTrack = track;
+    hoveredAutomationPoint = index;
+    repaint();
+    return true;
+}
+
+void TracksComponent::dragAutomationPoint (const juce::MouseEvent& event)
+{
+    auto points = automationOf (automationDragTrack).getPoints();
+    if (automationDragPoint < 0 || automationDragPoint >= (int) points.size())
+        return;
+
+    // A point can't pass its neighbours (so the curve always reads left to right).
+    const auto i = (size_t) automationDragPoint;
+    const double earliest = i > 0 ? points[i - 1].beat : 0.0;
+    const double latest = i + 1 < points.size() ? points[i + 1].beat : std::numeric_limits<double>::max();
+
+    AutomationPoint moved { juce::jlimit (earliest, latest, automationBeatAt (event)),
+                            yToAutomationValue (getLaneArea (getRowOf (automationDragTrack)), (float) event.y) };
+
+    if (moved.beat != points[i].beat || moved.value != points[i].value)
+    {
+        points[i] = moved;
+        automationOf (automationDragTrack).setPoints (points); // (still in order: no re-sorting needed)
+        dragChangedSomething = true;
+        repaint();
+    }
+}
+
+void TracksComponent::deleteAutomationPoint (int track, int pointIndex)
+{
+    auto points = automationOf (track).getPoints();
+    if (pointIndex < 0 || pointIndex >= (int) points.size())
+        return;
+
+    saveUndoState();
+    points.erase (points.begin() + pointIndex);
+    automationOf (track).setPoints (points);
+    hoveredAutomationPoint = -1;
+    notifySongChanged();
+    repaint();
+}
+
+void TracksComponent::drawAutomation (juce::Graphics& g, int track)
+{
+    const auto laneInt = getLaneArea (getRowOf (track));
+    const auto lane = laneInt.toFloat();
+    const auto points = automationOf (track).getPoints();
+    const auto yellow = juce::Colour (0xffe8c547);
+
+    // Dim the regions, so the curve stands out.
+    g.setColour (juce::Colours::black.withAlpha (0.4f));
+    g.fillRoundedRectangle (lane, 6.0f);
+
+    g.setColour (yellow);
+    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.drawText ("VOLUME", lane.reduced (8.0f, 3.0f), juce::Justification::topLeft);
+
+    if (points.empty())
+    {
+        // No points yet: the track plays at its fader level (100%).
+        const float y = automationValueToY (laneInt, 1.0f);
+        const float dashes[] = { 6.0f, 4.0f };
+        g.setColour (yellow.withAlpha (0.7f));
+        g.drawDashedLine ({ lane.getX(), y, lane.getRight(), y }, dashes, 2, 1.5f);
+        g.setColour (juce::Colours::lightgrey);
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText ("Click to add volume points, then drag them (double-click one to delete it)",
+                    lane.reduced (12.0f, 0.0f).withTrimmedTop (lane.getHeight() * 0.35f), juce::Justification::centredLeft);
+        return;
+    }
+
+    // The curve: flat before the first point and after the last, straight lines between.
+    juce::Path curve;
+    const auto pointAt = [&] (const AutomationPoint& p) { return juce::Point<float> (beatToX (p.beat), automationValueToY (laneInt, p.value)); };
+    curve.startNewSubPath (juce::jmin (lane.getX(), pointAt (points.front()).x), pointAt (points.front()).y);
+    for (const auto& point : points)
+        curve.lineTo (pointAt (point));
+    curve.lineTo (juce::jmax (lane.getRight(), pointAt (points.back()).x), pointAt (points.back()).y);
+
+    g.setColour (yellow);
+    g.strokePath (curve, juce::PathStrokeType (2.0f));
+
+    // The points (bigger when the mouse is on one, with its level shown).
+    for (int i = 0; i < (int) points.size(); ++i)
+    {
+        const auto centre = pointAt (points[(size_t) i]);
+        const bool active = track == hoveredAutomationTrack && i == hoveredAutomationPoint;
+        const float radius = active ? 6.0f : 4.5f;
+        g.setColour (yellow);
+        g.fillEllipse (centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f);
+        g.setColour (juce::Colour (0xff1c1d21));
+        g.drawEllipse (centre.x - radius, centre.y - radius, radius * 2.0f, radius * 2.0f, 1.5f);
+
+        if (active)
+        {
+            const float value = points[(size_t) i].value;
+            const auto text = value <= 0.0001f ? juce::String ("Silent")
+                                               : juce::String (juce::roundToInt (value * 100.0f)) + "%  ("
+                                                     + juce::String (juce::Decibels::gainToDecibels (value), 1) + " dB)";
+            g.setColour (juce::Colours::white);
+            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.drawText (text, juce::Rectangle<float> (centre.x + 9.0f, centre.y - 18.0f, 140.0f, 16.0f), juce::Justification::centredLeft);
+        }
     }
 }

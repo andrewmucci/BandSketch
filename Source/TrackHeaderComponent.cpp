@@ -19,6 +19,11 @@ TrackHeaderComponent::TrackHeaderComponent()
     }
     muteButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff42a5f5));
     soloButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffca28));
+    addAndMakeVisible (automationButton);
+    automationButton.setWantsKeyboardFocus (false);
+    automationButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe8c547));
+    automationButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+    automationButton.setTooltip ("Automation: draw how this track's volume changes over time");
     muteButton.setTooltip ("Mute: silence this track");
     soloButton.setTooltip ("Solo: hear only this track (and other soloed ones)");
 
@@ -119,6 +124,8 @@ void TrackHeaderComponent::resized()
     soloButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
     bottomRow.removeFromRight (4);
     muteButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
+    bottomRow.removeFromRight (4);
+    automationButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
     bottomRow.removeFromRight (8);
     volumeSlider.setBounds (bottomRow);
     instrumentMenu.setBounds (20, 31, getWidth() - 70, 20); // the description's line
