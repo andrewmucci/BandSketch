@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Theme.h"
 #include "MidiExport.h"
 
 MainComponent::MainComponent()
@@ -767,11 +768,11 @@ void MainComponent::updateTransportButtons()
 
     playButton.setButtonText (playing ? "Stop" : "Play");
     playButton.setColour (juce::TextButton::buttonColourId,
-                          playing ? juce::Colour (0xff555a63) : juce::Colour (0xff2e7d32)); // grey / green
+                          playing ? Theme::raisedDown : Theme::play.darker (0.35f)); // grey while playing / green
 
     recordButton.setButtonText (recording ? "Recording" : "Record");
     recordButton.setColour (juce::TextButton::buttonColourId,
-                            recording ? juce::Colour (0xffe53935) : juce::Colour (0xff7a2a2a)); // bright / dark red
+                            recording ? Theme::record : Theme::recordDim); // bright red while recording
 }
 
 void MainComponent::addFinishedTakeToTimeline()
@@ -1933,7 +1934,7 @@ void MainComponent::showAudioSettings()
 
 void MainComponent::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff1e1f22));
+    g.fillAll (Theme::background);
 
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (26.0f, juce::Font::bold));

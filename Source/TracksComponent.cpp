@@ -1,9 +1,10 @@
 #include "TracksComponent.h"
+#include "Theme.h"
 #include "TrackColours.h"
 
 namespace
 {
-    const juce::Colour laneColour       { 0xff17181b };
+    const juce::Colour laneColour       = Theme::surface;
     const juce::Colour gridColour       { 0xff26282d };
     const juce::Colour midiTrackColour  { 0xff5c9ded }; // blue = MIDI track
     const juce::Colour audioTrackColour { 0xffe0a030 }; // amber = audio track

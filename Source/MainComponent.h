@@ -191,6 +191,7 @@ private:
     RulerComponent ruler { transport, timelineView };
     TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, instrumentTracks, midiRecorder };
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
+    juce::TooltipWindow tooltipWindow { this, 500 }; // shows the tooltips (after half a second's hover)
     juce::ScrollBar timelineScrollBar { false }; // scrolls the timeline left and right (when zoomed in)
     juce::TextButton zoomFitButton { "Zoom to Fit" };
 

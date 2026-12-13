@@ -1,4 +1,5 @@
 #include "TrackHeaderComponent.h"
+#include "Theme.h"
 
 TrackHeaderComponent::TrackHeaderComponent()
 {
@@ -74,7 +75,7 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     const juce::Colour recordRed (0xffe53935);
 
     // Panel + colour stripe.
-    g.setColour (juce::Colour (0xff2b2d33));
+    g.setColour (Theme::surface);
     g.fillRoundedRectangle (bounds, 8.0f);
     g.setColour (stripeColour);
     g.fillRoundedRectangle (bounds.withWidth (8.0f), 4.0f);

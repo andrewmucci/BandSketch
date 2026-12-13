@@ -1,4 +1,5 @@
 #include "MixerComponent.h"
+#include "Theme.h"
 
 namespace
 {
@@ -121,7 +122,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        g.setColour (juce::Colour (0xff2b2d33));
+        g.setColour (Theme::raised);
         g.fillRoundedRectangle (bounds, 6.0f);
 
         // The track's colour along the top, and its name.
@@ -236,7 +237,7 @@ void MixerComponent::refresh()
 
 void MixerComponent::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff222327));
+    g.setColour (Theme::surface);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
 
     // A line between the tracks and the Master strip.

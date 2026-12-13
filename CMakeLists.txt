@@ -58,6 +58,7 @@ target_sources(BandSketch PRIVATE
     Source/MidiTrack.cpp
     Source/MidiExport.cpp
     Source/MixerComponent.cpp
+    Source/BandSketchLookAndFeel.cpp
     Source/SfzInstrument.cpp
     Source/TrackEffects.cpp
     Source/SmartControlsPanel.cpp

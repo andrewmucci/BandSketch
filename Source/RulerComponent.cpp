@@ -1,4 +1,5 @@
 #include "RulerComponent.h"
+#include "Theme.h"
 
 RulerComponent::RulerComponent (Transport& transportToUse, const TimelineView& viewToUse)
     : transport (transportToUse), view (viewToUse)
@@ -7,7 +8,7 @@ RulerComponent::RulerComponent (Transport& transportToUse, const TimelineView& v
 
 void RulerComponent::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff2b2d33));
+    g.setColour (Theme::surface);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
 
     // The cycle: a yellow bar along the top (grey when it's switched off).

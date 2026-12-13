@@ -1,4 +1,5 @@
 #include "SmartControlsPanel.h"
+#include "Theme.h"
 
 namespace
 {
@@ -118,8 +119,8 @@ void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colo
 
 void SmartControlsPanel::paint (juce::Graphics& g)
 {
-    g.setColour (juce::Colour (0xff26282d));
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
+    g.setColour (Theme::surface);
+    g.fillRoundedRectangle (getLocalBounds().toFloat(), Theme::radiusLarge);
 
     // Title on the left: "Smart Controls" and the track's name.
     auto title = getLocalBounds().removeFromLeft (titleWidth).reduced (20, 16);

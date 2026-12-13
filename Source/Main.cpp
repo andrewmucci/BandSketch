@@ -4,6 +4,8 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "MainComponent.h"
+#include "BandSketchLookAndFeel.h"
+#include "Theme.h"
 
 class BandSketchApplication : public juce::JUCEApplication
 {
@@ -14,10 +16,16 @@ public:
 
     void initialise (const juce::String&) override
     {
+        // Every control in the app (and its dialogs) is drawn in BandSketch's style.
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
     }
 
-    void shutdown() override       { mainWindow = nullptr; } // closes the window
+    void shutdown() override
+    {
+        mainWindow = nullptr;                              // closes the window
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr); // (before lookAndFeel itself goes)
+    }
     // Closing the window (or Windows asking us to quit): check for unsaved changes first.
     void systemRequestedQuit() override
     {
@@ -37,7 +45,7 @@ private:
     {
     public:
         explicit MainWindow (const juce::String& name)
-            : DocumentWindow (name, juce::Colour (0xff1e1f22), DocumentWindow::allButtons)
+            : DocumentWindow (name, Theme::background, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);              // normal Windows title bar
             setContentOwned (new MainComponent(), true); // put our UI inside the window
@@ -75,6 +83,7 @@ private:
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 
+    BandSketchLookAndFeel lookAndFeel; // (declared first, so it outlives the window)
     std::unique_ptr<MainWindow> mainWindow;
 };
 
