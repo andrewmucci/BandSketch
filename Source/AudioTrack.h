@@ -115,6 +115,7 @@ public:
                                                 const AudioRegion& topRegion, double bpm);
 
     std::atomic<float> volume { 1.0f };
+    std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right
     std::atomic<bool> muted { false }, soloed { false };
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     TrackEffects effects; // this track's Smart Controls

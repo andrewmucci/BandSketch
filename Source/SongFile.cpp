@@ -234,6 +234,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
     root.setAttribute ("cycleEnabled", song.cycleEnabled);
+    if (song.masterVolume != 1.0f) root.setAttribute ("masterVolume", song.masterVolume);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
 
@@ -242,6 +243,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         auto* trackXml = root.createNewChildElement ("AudioTrack");
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
+        if (track.pan != 0.0f) trackXml->setAttribute ("pan", track.pan);
         trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         trackXml->setAttribute ("muted", track.muted);
@@ -271,6 +273,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         auto* trackXml = root.createNewChildElement ("InstrumentTrack");
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
+        if (track.pan != 0.0f) trackXml->setAttribute ("pan", track.pan);
         trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("instrument", track.instrument);
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
@@ -310,6 +313,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.timeSigNumerator = root->getIntAttribute ("timeSigNumerator", 4);
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
     song.cycleEnabled = root->getBoolAttribute ("cycleEnabled");
+    song.masterVolume = juce::jlimit (0.0f, 2.0f, (float) root->getDoubleAttribute ("masterVolume", 1.0));
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
 
@@ -326,6 +330,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         SongState::Track track;
         track.name = trackXml->getStringAttribute ("name", "Audio " + juce::String (song.tracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 1.0);
+        track.pan = juce::jlimit (-1.0f, 1.0f, (float) trackXml->getDoubleAttribute ("pan", 0.0));
         track.colour = TrackColours::fromText (trackXml->getStringAttribute ("colour"), TrackColours::defaultAudio);
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
         track.muted = trackXml->getBoolAttribute ("muted");
@@ -379,6 +384,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         SongState::InstrumentTrack track;
         track.name = trackXml->getStringAttribute ("name", "Instrument " + juce::String (song.instrumentTracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 0.8);
+        track.pan = juce::jlimit (-1.0f, 1.0f, (float) trackXml->getDoubleAttribute ("pan", 0.0));
         track.colour = TrackColours::fromText (trackXml->getStringAttribute ("colour"), TrackColours::defaultInstrument);
         track.instrument = trackXml->getStringAttribute ("instrument");
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));

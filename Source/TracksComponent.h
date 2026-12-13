@@ -105,6 +105,10 @@ public:
     juce::String getInstrumentTrackName (int index) const { return instrumentTracks[index].name; }
     bool isDrumTrack (int index) const;
 
+    // The mixer changed a volume or mute/solo: show it on the track headers too.
+    void refreshHeaderControls();
+    int getNumInstrumentTracks() const { return instrumentTracks.size(); }
+
     // Zooming and scrolling (MainComponent does the work). x is in lane pixels (0 = the lanes' left edge).
     std::function<void (float x, float wheelAmount)> onZoom;
     std::function<void (float x, float scaleFactor)> onZoomBy;
@@ -135,6 +139,7 @@ private:
         TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
         std::vector<AudioRegion> regions;
         juce::Colour colour { 0xffe0a030 };
+        float pan = 0.0f;
     };
 
     struct InstrumentState
@@ -147,6 +152,7 @@ private:
         juce::String instrument; // see InstrumentTrack::instrumentChoice
         std::vector<MidiRegion> regions;
         juce::Colour colour { 0xff5c9ded };
+        float pan = 0.0f;
     };
 
     struct Snapshot

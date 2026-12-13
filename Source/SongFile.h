@@ -30,6 +30,7 @@ struct SongState
         TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
         bool muted = false, soloed = false;
         juce::Colour colour { 0xffe0a030 };
+        float pan = 0.0f; // -1 = left, +1 = right
     };
 
     double bpm = 120.0;
@@ -47,10 +48,12 @@ struct SongState
         TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
         bool muted = false, soloed = false;
         juce::Colour colour { 0xff5c9ded };
+        float pan = 0.0f;
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;
     double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
+    float masterVolume = 1.0f; // the mixer's Master fader
 };
 
 namespace SongFile

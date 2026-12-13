@@ -42,6 +42,7 @@ struct InstrumentTrack
     std::atomic<int> builtIn { simpleKeysSound };
 
     std::atomic<float> volume { 0.8f };
+    std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     int lastEngine = simpleKeysSound;         // what played last block (audio thread only)
 

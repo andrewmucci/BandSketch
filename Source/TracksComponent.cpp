@@ -274,7 +274,7 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
 {
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
-             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour };
+             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour, track.pan.load() };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -288,6 +288,7 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     track.effects.setAllKnobs (state.knobs);
     track.midi.setRegions (state.regions);
     track.colour = state.colour;
+    track.pan = state.pan;
 
     auto& header = instrumentHeaders[(size_t) index];
     header.setTrack (state.name, {}, state.colour);
@@ -421,7 +422,7 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
 {
     const auto& track = audioTracks[trackIndex];
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
-             track.effects.getAllKnobs(), track.getRegions(), track.colour };
+             track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load() };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -435,6 +436,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.effects.setAllKnobs (state.knobs);
     track.setRegions (state.regions);
     track.colour = state.colour;
+    track.pan = state.pan;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
@@ -509,7 +511,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan });
     }
 
     return tracks;
@@ -522,7 +524,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan });
     }
 
     return tracks;
@@ -535,13 +537,13 @@ void TracksComponent::setSongTracks (const SongState& song)
     std::vector<InstrumentState> instruments;
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                                 loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour });
+                                 loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                            loaded.smartControls, loaded.regions, loaded.colour });
+                            loaded.smartControls, loaded.regions, loaded.colour, loaded.pan });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });
@@ -2155,4 +2157,24 @@ std::vector<TracksComponent::MidiPart> TracksComponent::getMidiParts() const
         if (auto regions = instrumentTracks[index].midi.getRegions(); ! regions.empty())
             parts.push_back ({ instrumentTracks[index].name, std::move (regions), isDrumTrack (index) });
     return parts;
+}
+
+void TracksComponent::refreshHeaderControls()
+{
+    // dontSendNotification: we're SHOWING the settings, not changing them.
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+    {
+        auto& header = instrumentHeaders[(size_t) i];
+        header.volumeSlider.setValue (instrumentTracks[i].volume.load(), juce::dontSendNotification);
+        header.muteButton.setToggleState (instrumentTracks[i].midi.muted.load(), juce::dontSendNotification);
+        header.soloButton.setToggleState (instrumentTracks[i].midi.soloed.load(), juce::dontSendNotification);
+    }
+
+    for (int i = 0; i < audioTracks.size(); ++i)
+    {
+        auto& header = audioHeaders[(size_t) i];
+        header.volumeSlider.setValue (audioTracks[i].volume.load(), juce::dontSendNotification);
+        header.muteButton.setToggleState (audioTracks[i].muted.load(), juce::dontSendNotification);
+        header.soloButton.setToggleState (audioTracks[i].soloed.load(), juce::dontSendNotification);
+    }
 }

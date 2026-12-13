@@ -129,6 +129,18 @@ MainComponent::MainComponent()
     zoomFitButton.setTooltip ("Show the whole song (Z)");
     zoomFitButton.onClick = [this] { zoomToFit(); };
 
+    // The mixer, and the button that switches to it (or press X).
+    addChildComponent (mixer);
+    mixer.onChanged = [this]
+    {
+        tracksBody.refreshHeaderControls();
+        markSongChanged();
+    };
+    addAndMakeVisible (mixerButton);
+    mixerButton.setWantsKeyboardFocus (false);
+    mixerButton.setTooltip ("Switch between the tracks and the mixer (X)");
+    mixerButton.onClick = [this] { showMixer (! showingMixer); };
+
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
@@ -490,10 +502,16 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
 {
     // Each track is made in its own scratch buffer, sent through that track's
     // effects (the Smart Controls), and then added to the output.
-    const auto mixTrackIntoOutput = [&]
+    // Pan: turning right turns the left side down (and the other way round),
+    // so the middle stays at full volume.
+    const auto mixTrackIntoOutput = [&] (float pan)
     {
+        const bool stereoOut = buffer.getNumChannels() >= 2;
         for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
-            buffer.addFrom (channel, startSample, trackBuffer, juce::jmin (channel, 1), 0, numSamples);
+        {
+            const float panGain = ! stereoOut ? 1.0f : channel == 0 ? juce::jmin (1.0f, 1.0f - pan) : juce::jmin (1.0f, 1.0f + pan);
+            buffer.addFrom (channel, startSample, trackBuffer, juce::jmin (channel, 1), 0, numSamples, panGain);
+        }
     };
 
     if (numSamples > trackBuffer.getNumSamples())
@@ -573,7 +591,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
 
         if (isHeard (track.midi.muted, track.midi.soloed))
         {
-            mixTrackIntoOutput();
+            mixTrackIntoOutput (track.pan.load());
             track.outputLevel = trackBuffer.getMagnitude (0, numSamples);
         }
         else
@@ -616,7 +634,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         audioTrack.effects.process (trackBuffer, numSamples, samplesPerBeat);
         if (isHeard (audioTrack.muted, audioTrack.soloed))
         {
-            mixTrackIntoOutput();
+            mixTrackIntoOutput (audioTrack.pan.load());
             audioTrack.outputLevel = trackBuffer.getMagnitude (0, numSamples);
         }
         else
@@ -624,6 +642,13 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
             audioTrack.outputLevel = 0.0f;
         }
     }
+
+    // The Master fader: the whole mix, louder or quieter.
+    buffer.applyGain (startSample, numSamples, masterVolume.load());
+    float masterPeak = 0.0f;
+    for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+        masterPeak = juce::jmax (masterPeak, buffer.getMagnitude (channel, startSample, numSamples));
+    masterLevel = masterPeak;
 }
 
 void MainComponent::releaseResources()
@@ -950,6 +975,7 @@ void MainComponent::applySong (const SongState& song)
 
     tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
     transport.cycleEnabled = song.cycleEnabled;
+    masterVolume = song.masterVolume;
     transport.cycleStart = song.cycleStart;
     transport.cycleEnd = song.cycleEnd;
     ruler.repaint();
@@ -1082,6 +1108,7 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.tracks = tracksBody.getSongTracks();
     song.instrumentTracks = tracksBody.getSongInstrumentTracks();
     song.cycleEnabled = transport.cycleEnabled;
+    song.masterVolume = masterVolume.load();
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
 
@@ -1127,6 +1154,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
     if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
     if (key == juce::KeyPress ('z'))              { zoomToFit();      return true; }
+    if (key == juce::KeyPress ('x'))              { showMixer (! showingMixer); return true; }
     if (key == juce::KeyPress ('=') || key == juce::KeyPress ('+'))
                                                   { zoomAround (ruler.getWidth() / 2.0f, 1.5); return true; }
     if (key == juce::KeyPress ('-'))              { zoomAround (ruler.getWidth() / 2.0f, 1.0 / 1.5); return true; }
@@ -1219,6 +1247,13 @@ void MainComponent::timerCallback()
 
         smooth (shownTrackLevels[(size_t) track], level);
         tracksBody.getAudioHeader (track).setMeterLevel (shownTrackLevels[(size_t) track]);
+    }
+
+    smooth (shownMasterLevel, masterLevel.load());
+    if (showingMixer)
+    {
+        updateMixerStrips(); // (only rebuilds if tracks were added, removed or renamed)
+        mixer.refresh();
     }
 
     // Last note played.
@@ -1701,6 +1736,47 @@ void MainComponent::scrollTimelineBy (float pixels)
     tracksBody.repaint();
 }
 
+void MainComponent::showMixer (bool shouldShow)
+{
+    showingMixer = shouldShow;
+    mixerButton.setButtonText (showingMixer ? "Tracks" : "Mixer");
+
+    if (showingMixer)
+    {
+        updateMixerStrips();
+        mixer.refresh();
+    }
+
+    mixer.setVisible (showingMixer);
+    for (auto* timelinePart : std::initializer_list<juce::Component*> { &ruler, &tracksViewport, &timelineScrollBar, &zoomFitButton })
+        timelinePart->setVisible (! showingMixer);
+}
+
+void MainComponent::updateMixerStrips()
+{
+    // Instrument tracks first, then audio tracks: the same order as the timeline.
+    std::vector<MixerComponent::StripInfo> strips;
+
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        auto& track = instrumentTracks[index];
+        strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.midi.muted, &track.midi.soloed,
+                            [this, index] { return shownInstrumentLevels[(size_t) index]; }, 1.0, 0.8 });
+    }
+
+    for (int index = 0; index < audioTracks.size(); ++index)
+    {
+        auto& track = audioTracks[index];
+        strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.muted, &track.soloed,
+                            [this, index] { return shownTrackLevels[(size_t) index]; }, 1.0, 1.0 });
+    }
+
+    MixerComponent::StripInfo master { "Master", juce::Colours::white, &masterVolume, nullptr, nullptr, nullptr,
+                                       [this] { return shownMasterLevel; }, 2.0, 1.0 };
+
+    mixer.setStrips (std::move (strips), std::move (master));
+}
+
 void MainComponent::zoomToFit()
 {
     fitWholeSong = true;
@@ -1984,7 +2060,10 @@ void MainComponent::resized()
     regionRow.removeFromLeft (8);
     strengthMenu.setBounds (regionRow.removeFromLeft (150));
     zoomFitButton.setBounds (regionRow.removeFromRight (110).withTrimmedRight (tracksViewport.getScrollBarThickness()));
+    regionRow.removeFromRight (8);
+    mixerButton.setBounds (regionRow.removeFromRight (90).withTrimmedRight (tracksViewport.getScrollBarThickness()));
     area.removeFromTop (8);
+    mixer.setBounds (area); // (the mixer takes the whole timeline area when it's showing)
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)

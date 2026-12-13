@@ -18,6 +18,7 @@
 #include "SmartControlsPanel.h"
 #include "TimelineView.h"
 #include "MidiExport.h"
+#include "MixerComponent.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
 #include "PianoRollComponent.h"
@@ -178,6 +179,8 @@ private:
     AudioRecorder recorder;
     std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (see TrackLayout)
     std::atomic<int> recordLatencySamples { 0 };
+    std::atomic<float> masterVolume { 1.0f };  // the mixer's Master fader
+    std::atomic<float> masterLevel { 0.0f };   // loudest sample of the latest mix (for the Master meter)
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
     std::array<float, InstrumentTrackList::maxTracks> shownInstrumentLevels {};
     std::array<float, AudioTrackList::maxTracks> shownTrackLevels {};
@@ -190,6 +193,14 @@ private:
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
     juce::ScrollBar timelineScrollBar { false }; // scrolls the timeline left and right (when zoomed in)
     juce::TextButton zoomFitButton { "Zoom to Fit" };
+
+    // The mixer (X): shown in place of the timeline.
+    MixerComponent mixer;
+    juce::TextButton mixerButton { "Mixer" };
+    bool showingMixer = false;
+    float shownMasterLevel = 0.0f;
+    void showMixer (bool shouldShow);
+    void updateMixerStrips();
 
     juce::TextButton playButton { "Play" };
     juce::TextButton recordButton { "Record" };
