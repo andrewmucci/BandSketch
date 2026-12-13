@@ -1028,7 +1028,8 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
+    g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f).withTrimmedLeft (box.getWidth() >= 40.0f ? 10.0f : 0.0f), // (room for the fade-in handle)
+                juce::Justification::topLeft);
 
     // The waveform: one vertical line per pixel, as tall as the loudest sound there.
     g.setColour (trackColour.brighter (selected ? 0.4f : 0.0f));
@@ -1042,6 +1043,35 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
         const auto last  = region.clipOffset + (juce::int64) ((x + 1.0f - left) * samplesPerPixel);
         const float halfHeight = juce::jmax (0.5f, juce::jmin (1.0f, region.clip->getPeakBetween (first, last)) * maxHalfHeight);
         g.fillRect (x, centreY - halfHeight, 1.0f, halfHeight * 2.0f);
+    }
+
+    // Fades: the part above the fade line is shaded, like the volume "leaning" in or out.
+    const float top = box.getY() + 1.0f, bottom = box.getBottom() - 1.0f;
+    const auto drawFade = [&] (float silentX, float fullX)
+    {
+        juce::Path shade;
+        shade.addTriangle (silentX, bottom, silentX, top, fullX, top);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillPath (shade);
+        g.setColour (juce::Colours::white.withAlpha (0.8f));
+        g.drawLine (silentX, bottom, fullX, top, 1.5f);
+    };
+    if (region.getFadeIn() > 0)
+        drawFade (left, left + view.beatsToWidth ((double) region.getFadeIn() / samplesPerBeat));
+    if (region.getFadeOut() > 0)
+        drawFade (right, right - view.beatsToWidth ((double) region.getFadeOut() / samplesPerBeat));
+
+    // The fade handles, while the mouse is over the region (or it's selected).
+    if ((region.id == hoveredAudioRegionId || selected) && box.getWidth() >= 40.0f)
+    {
+        for (const bool fadeIn : { true, false })
+        {
+            const auto handle = getFadeHandle (track, region, fadeIn);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (handle.x - 4.0f, handle.y - 4.0f, 8.0f, 8.0f);
+            g.setColour (trackColour.darker (0.3f));
+            g.drawEllipse (handle.x - 4.0f, handle.y - 4.0f, 8.0f, 8.0f, 1.0f);
+        }
     }
 }
 
@@ -1156,7 +1186,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         isDraggingRegion = true;
         draggingTrack = hit->track;
         draggingRegionId = hit->region.id;
-        dragMode = getDragModeAt (getRegionBounds (hit->track, hit->region), event.getPosition());
+        const auto fadeHandle = getFadeHandleAt (hit->track, hit->region, event.getPosition());
+        dragMode = fadeHandle ? *fadeHandle : getDragModeAt (getRegionBounds (hit->track, hit->region), event.getPosition());
         regionBeforeDrag = hit->region;
         snapshotBeforeDrag = takeSnapshot();
         dragChangedSomething = false;
@@ -1332,7 +1363,20 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
         changed.length = before.length - shift;
     }
 
-    if (changed.startBeat != before.startBeat || changed.clipOffset != before.clipOffset || changed.length != before.length)
+    else if (dragMode == DragMode::fadeIn)
+    {
+        // Fades don't snap: slide them wherever sounds right.
+        const auto moved = (juce::int64) std::llround (dragBeats * samplesPerBeat);
+        changed.fadeIn = juce::jlimit ((juce::int64) 0, before.length - before.getFadeOut(), before.getFadeIn() + moved);
+    }
+    else if (dragMode == DragMode::fadeOut)
+    {
+        const auto moved = (juce::int64) std::llround (dragBeats * samplesPerBeat);
+        changed.fadeOut = juce::jlimit ((juce::int64) 0, before.length - before.getFadeIn(), before.getFadeOut() - moved);
+    }
+
+    if (changed.startBeat != before.startBeat || changed.clipOffset != before.clipOffset || changed.length != before.length
+         || changed.fadeIn != before.fadeIn || changed.fadeOut != before.fadeOut)
         dragChangedSomething = true;
 
     // Put the changed region back on its track. (The audio thread hears it on its next block.)
@@ -1448,13 +1492,27 @@ void TracksComponent::mouseMove (const juce::MouseEvent& event)
     auto pointer = juce::MouseCursor::NormalCursor;
 
     std::optional<juce::Rectangle<float>> box;
+    std::optional<DragMode> fadeHandle;
+    int hoveredAudio = 0;
 
     if (const auto midiHit = findMidiRegionAt (event.getPosition()))
         box = getMidiRegionBounds (midiHit->index, midiHit->region);
     else if (const auto hit = findRegionAt (event.getPosition()))
+    {
         box = getRegionBounds (hit->track, hit->region);
+        fadeHandle = getFadeHandleAt (hit->track, hit->region, event.getPosition());
+        hoveredAudio = hit->region.id;
+    }
 
-    if (box)
+    if (hoveredAudio != hoveredAudioRegionId)
+    {
+        hoveredAudioRegionId = hoveredAudio; // show (or hide) its fade handles
+        repaint();
+    }
+
+    if (fadeHandle)
+        pointer = juce::MouseCursor::PointingHandCursor; // a fade handle
+    else if (box)
     {
         const auto mode = getDragModeAt (*box, event.getPosition());
         pointer = mode == DragMode::move ? juce::MouseCursor::DraggingHandCursor
@@ -1522,9 +1580,11 @@ void TracksComponent::splitAtPlayhead()
     rightPiece.startBeat = region.startBeat + cut / samplesPerBeat;
     rightPiece.clipOffset = region.clipOffset + cut;
     rightPiece.length = region.length - cut;
+    rightPiece.fadeIn = 0; // the fade-out stays at the very end, on this piece
 
-    // The left-hand piece: the original region, made shorter.
+    // The left-hand piece: the original region, made shorter (its fade-in stays).
     region.length = cut;
+    region.fadeOut = 0;
 
     regions.insert (regions.begin() + targetIndex + 1, rightPiece);
     selectedRegionId = rightPiece.id; // select the right half, ready to move or delete
@@ -2026,4 +2086,43 @@ void TracksComponent::mouseWheelMove (const juce::MouseEvent& event, const juce:
 void TracksComponent::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
     if (onZoomBy) onZoomBy ((float) (event.x - TrackLayout::laneLeft), scaleFactor);
+}
+
+//==============================================================================
+// Fades: a round handle at each top corner of an audio region (the fade-out one
+// sits just left of the loop corner). Drag them inwards to fade in or out.
+
+juce::Point<float> TracksComponent::getFadeHandle (int track, const AudioRegion& region, bool fadeIn) const
+{
+    const auto box = getRegionBounds (track, region);
+    const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
+    const float y = box.getY() + 5.0f;
+
+    if (fadeIn)
+        return { box.getX() + juce::jmax (6.0f, view.beatsToWidth ((double) region.getFadeIn() / samplesPerBeat)), y };
+
+    return { box.getRight() - juce::jmax (18.0f, view.beatsToWidth ((double) region.getFadeOut() / samplesPerBeat)), y };
+}
+
+std::optional<TracksComponent::DragMode> TracksComponent::getFadeHandleAt (int track, const AudioRegion& region,
+                                                                            juce::Point<int> position) const
+{
+    if (getRegionBounds (track, region).getWidth() < 40.0f)
+        return std::nullopt; // too small to have handles: leave room to move and trim it
+
+    const auto mouse = position.toFloat();
+    constexpr float grabRadius = 7.0f;
+
+    if (mouse.getDistanceFrom (getFadeHandle (track, region, true)) <= grabRadius)  return DragMode::fadeIn;
+    if (mouse.getDistanceFrom (getFadeHandle (track, region, false)) <= grabRadius) return DragMode::fadeOut;
+    return std::nullopt;
+}
+
+void TracksComponent::mouseExit (const juce::MouseEvent&)
+{
+    if (hoveredAudioRegionId != 0)
+    {
+        hoveredAudioRegionId = 0;
+        repaint();
+    }
 }

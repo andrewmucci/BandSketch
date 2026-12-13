@@ -113,10 +113,31 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
 
         // A mono clip goes to both speakers; a stereo clip's left and right stay apart.
         const auto& audio = region.clip->audio;
-        for (int channel = 0; channel < output.getNumChannels(); ++channel)
-            output.addFrom (channel, startSample + begin,
-                            audio, juce::jmin (channel, audio.getNumChannels() - 1),
-                            (int) (region.clipOffset + firstIndex + begin), end - begin, gain);
+        const auto copy = [&] (int from, int to) // samples from..to of this block, with fades
+        {
+            if (to <= from)
+                return;
+            const float startGain = gain * region.getFadeGain (firstIndex + from);
+            const float endGain   = gain * region.getFadeGain (firstIndex + to);
+            for (int channel = 0; channel < output.getNumChannels(); ++channel)
+                output.addFromWithRamp (channel, startSample + from,
+                                        audio.getReadPointer (juce::jmin (channel, audio.getNumChannels() - 1),
+                                                              (int) (region.clipOffset + firstIndex + from)),
+                                        to - from, startGain, endGain);
+        };
+
+        // Split the block where the fades start and end, so each piece is one
+        // straight ramp (or a steady volume between the fades).
+        const auto toBlock = [&] (juce::int64 regionPosition)
+        {
+            return (int) juce::jlimit ((juce::int64) begin, (juce::int64) end, regionPosition - firstIndex);
+        };
+        const int fadeInEnd = toBlock (region.getFadeIn());
+        const int fadeOutStart = toBlock (region.length - region.getFadeOut());
+
+        copy (begin, fadeInEnd);
+        copy (fadeInEnd, fadeOutStart);
+        copy (fadeOutStart, end);
     }
 }
 
@@ -156,6 +177,7 @@ std::vector<AudioRegion> AudioTrack::placeOnTop (const std::vector<AudioRegion>&
         {
             AudioRegion leftPiece = old;
             leftPiece.length = (juce::int64) std::llround ((newStart - oldStart) * samplesPerBeat);
+            leftPiece.fadeOut = 0; // (its end was cut off)
             if (leftPiece.length > 0)
                 result.push_back (leftPiece);
         }
@@ -170,6 +192,7 @@ std::vector<AudioRegion> AudioTrack::placeOnTop (const std::vector<AudioRegion>&
             rightPiece.startBeat = oldStart + cut / samplesPerBeat;
             rightPiece.clipOffset = old.clipOffset + cut;
             rightPiece.length = old.length - cut;
+            rightPiece.fadeIn = 0; // (its start was cut off)
             if (rightPiece.length > 0)
                 result.push_back (rightPiece);
         }

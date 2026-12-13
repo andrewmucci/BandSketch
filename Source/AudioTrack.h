@@ -67,6 +67,26 @@ struct AudioRegion
     }
 
     double getEndBeat (double samplesPerBeat) const { return startBeat + (double) length / samplesPerBeat; }
+
+    // Fades, in samples: the volume rises from silent over the first fadeIn
+    // samples, and falls to silent over the last fadeOut. (0 = no fade.)
+    juce::int64 fadeIn = 0, fadeOut = 0;
+
+    // The fades as they actually play: never longer than the region (if it's
+    // trimmed shorter than its fades, they shrink to fit, fade-in first).
+    juce::int64 getFadeIn() const  { return juce::jlimit ((juce::int64) 0, length, fadeIn); }
+    juce::int64 getFadeOut() const { return juce::jlimit ((juce::int64) 0, length - getFadeIn(), fadeOut); }
+
+    // How loud (0 to 1) the fades make sample `position` of the region.
+    float getFadeGain (juce::int64 position) const
+    {
+        float gain = 1.0f;
+        if (const auto in = getFadeIn(); in > 0 && position < in)
+            gain *= (float) position / (float) in;
+        if (const auto out = getFadeOut(); out > 0 && position > length - out)
+            gain *= (float) (length - position) / (float) out;
+        return juce::jlimit (0.0f, 1.0f, gain);
+    }
 };
 
 class AudioTrack

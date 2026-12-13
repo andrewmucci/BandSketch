@@ -33,6 +33,7 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseMove (const juce::MouseEvent& event) override;
+    void mouseExit (const juce::MouseEvent& event) override;
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
     // Dropping audio files from File Explorer.
@@ -186,7 +187,13 @@ private:
     static constexpr size_t maxUndoSteps = 200;
 
     // What a mouse drag on a region is doing.
-    enum class DragMode { none, move, trimStart, trimEnd, loop }; // loop = the top-right corner: repeat the region
+    enum class DragMode { none, move, trimStart, trimEnd, loop, // loop = the top-right corner: repeat the region
+                          fadeIn, fadeOut };                     // the round handles along an audio region's top edge
+
+    // Audio regions' fade handles: where they are, and whether the mouse is on one.
+    juce::Point<float> getFadeHandle (int track, const AudioRegion& region, bool fadeIn) const;
+    std::optional<DragMode> getFadeHandleAt (int track, const AudioRegion& region, juce::Point<int> position) const;
+    int hoveredAudioRegionId = 0; // (its fade handles are shown)
 
     // "The region under the mouse, and which track it's on."
     struct RegionHit

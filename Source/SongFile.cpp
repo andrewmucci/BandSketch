@@ -255,6 +255,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
             regionXml->setAttribute ("startBeat", region.startBeat);
             regionXml->setAttribute ("clipOffset", juce::String (region.clipOffset)); // as text: XML has no 64-bit numbers
             regionXml->setAttribute ("length", juce::String (region.length));
+            if (region.fadeIn > 0)  regionXml->setAttribute ("fadeIn", juce::String (region.fadeIn));
+            if (region.fadeOut > 0) regionXml->setAttribute ("fadeOut", juce::String (region.fadeOut));
             if (region.numTakes > 1)
             {
                 regionXml->setAttribute ("numTakes", region.numTakes);
@@ -356,6 +358,8 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             // Guard against a hand-edited file pointing past the end of the audio.
             region.clipOffset = juce::jlimit ((juce::int64) 0, clip->getLength() - 1, region.clipOffset);
             region.length = juce::jlimit ((juce::int64) 1, clip->getLength() - region.clipOffset, region.length);
+            region.fadeIn  = juce::jlimit ((juce::int64) 0, region.length, regionXml->getStringAttribute ("fadeIn").getLargeIntValue());
+            region.fadeOut = juce::jlimit ((juce::int64) 0, region.length, regionXml->getStringAttribute ("fadeOut").getLargeIntValue());
 
             region.takeSpacing = juce::jmax ((juce::int64) 0, regionXml->getStringAttribute ("takeSpacing").getLargeIntValue());
             region.numTakes = region.takeSpacing > 0 ? juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1)) : 1;
