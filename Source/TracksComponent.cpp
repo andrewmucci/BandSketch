@@ -585,7 +585,7 @@ std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x
         return std::nullopt; // the Piano lane (MIDI only), or no room for another track
 
     // Snap to the nearest beat.
-    const double beat = juce::jmax (0.0, std::round (view.xToBeat ((float) (x - TrackLayout::laneLeft))));
+    const double beat = juce::jmax (0.0, view.snap (view.xToBeat ((float) (x - TrackLayout::laneLeft)), transport.getQuarterNotesPerClick()));
     return DropTarget { track, beat };
 }
 
@@ -894,6 +894,9 @@ void TracksComponent::paint (juce::Graphics& g)
     const double beatsPerBar = transport.getQuarterNotesPerBar();
     const int numRows = getNumRows();
 
+    // Nothing in the lanes may spill left over the track headers when you scroll.
+    g.reduceClipRegion (getLocalBounds().withTrimmedLeft (TrackLayout::laneLeft));
+
     // Lane backgrounds, with faint bar lines so you can see where bars fall.
     for (int row = 0; row < numRows; ++row)
     {
@@ -901,8 +904,22 @@ void TracksComponent::paint (juce::Graphics& g)
         g.setColour (laneColour);
         g.fillRoundedRectangle (lane.toFloat(), 6.0f);
 
+        // Fainter lines for the snap grid (beats, and finer as you zoom in).
+        const double beatsPerClick = transport.getQuarterNotesPerClick();
+        const double grid = view.gridBeats (beatsPerClick);
+        if (view.beatsToWidth (grid) >= 12.0f)
+        {
+            for (double beat = std::ceil (juce::jmax (0.0, view.scrollBeat) / grid) * grid;
+                 beatToX (beat) < (float) lane.getRight(); beat += grid)
+            {
+                const bool onBeat = std::abs (beat / beatsPerClick - std::round (beat / beatsPerClick)) < 1.0e-6;
+                g.setColour (gridColour.withMultipliedAlpha (onBeat ? 0.6f : 0.3f));
+                g.fillRect (beatToX (beat), (float) lane.getY() + 6.0f, 1.0f, (float) lane.getHeight() - 12.0f);
+            }
+        }
+
         g.setColour (gridColour);
-        for (int bar = 1; beatToX (bar * beatsPerBar) < (float) lane.getRight(); ++bar)
+        for (int bar = juce::jmax (1, (int) view.firstVisibleBar (beatsPerBar)); beatToX (bar * beatsPerBar) < (float) lane.getRight(); ++bar)
             g.fillRect (beatToX (bar * beatsPerBar), (float) lane.getY(), 1.0f, (float) lane.getHeight());
     }
 
@@ -1202,7 +1219,7 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
         const double dragBeats = event.getDistanceFromDragStartX() / view.pixelsPerBeat;
         double end = getDraggedRegionEndBeat() + dragBeats;
         if (! event.mods.isAltDown())
-            end = transport.snapToGrid (end);
+            end = view.snap (end, transport.getQuarterNotesPerClick());
 
         if (end > getDraggedRegionEndBeat() + 1.0e-6)
             loopEndBeat = end;
@@ -1227,7 +1244,7 @@ void TracksComponent::dragMidiRegion (const juce::MouseEvent& event)
     constexpr double minimumLength = 1.0 / 8.0; // a 32nd note
     const bool snap = ! event.mods.isAltDown();
     const double dragBeats = event.getDistanceFromDragStartX() / view.pixelsPerBeat;
-    const auto snapped = [&] (double beat) { return snap ? transport.snapToGrid (beat) : beat; };
+    const auto snapped = [&] (double beat) { return snap ? view.snap (beat, transport.getQuarterNotesPerClick()) : beat; };
 
     MidiRegion changed = before;
 
@@ -1280,7 +1297,7 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
     {
         double newStart = before.startBeat + dragBeats;
         if (snap)
-            newStart = transport.snapToGrid (newStart);
+            newStart = view.snap (newStart, transport.getQuarterNotesPerClick());
 
         changed.startBeat = juce::jmax (0.0, newStart); // can't go before bar 1
     }
@@ -1289,7 +1306,7 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
         // Move the right edge: just change how much of the clip we play.
         double newEnd = before.getEndBeat (samplesPerBeat) + dragBeats;
         if (snap)
-            newEnd = transport.snapToGrid (newEnd);
+            newEnd = view.snap (newEnd, transport.getQuarterNotesPerClick());
 
         const auto newLength = (juce::int64) std::llround ((newEnd - before.startBeat) * samplesPerBeat);
         const auto longestAllowed = before.clip->getLength() - before.clipOffset; // can't go past the end of the recording
@@ -1301,7 +1318,7 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
         // start moves right by N samples, we also skip N more samples of the clip.
         double newStart = before.startBeat + dragBeats;
         if (snap)
-            newStart = transport.snapToGrid (newStart);
+            newStart = view.snap (newStart, transport.getQuarterNotesPerClick());
 
         auto shift = (juce::int64) std::llround ((newStart - before.startBeat) * samplesPerBeat);
 
@@ -1979,4 +1996,34 @@ void TracksComponent::addColourMenu (juce::PopupMenu& menu, juce::Colour current
         colours.addItem (std::move (item));
     }
     menu.addSubMenu ("Colour", colours);
+}
+
+//==============================================================================
+// Zooming and scrolling: Ctrl + wheel (or a touchpad pinch) zooms, a sideways
+// swipe or Shift + wheel scrolls through the song, and a plain wheel scrolls
+// the tracks up and down as before.
+
+void TracksComponent::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    const float laneX = (float) (event.x - TrackLayout::laneLeft);
+
+    if (event.mods.isCtrlDown() || event.mods.isCommandDown())
+    {
+        if (onZoom) onZoom (laneX, wheel.deltaY);
+    }
+    else if (event.mods.isShiftDown())
+    {
+        if (onScroll) onScroll (-(wheel.deltaY != 0.0f ? wheel.deltaY : wheel.deltaX));
+    }
+    else if (std::abs (wheel.deltaX) > std::abs (wheel.deltaY))
+    {
+        if (onScroll) onScroll (-wheel.deltaX);
+    }
+    else
+        juce::Component::mouseWheelMove (event, wheel); // up/down: the Viewport handles it
+}
+
+void TracksComponent::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+{
+    if (onZoomBy) onZoomBy ((float) (event.x - TrackLayout::laneLeft), scaleFactor);
 }

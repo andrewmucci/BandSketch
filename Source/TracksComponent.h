@@ -95,6 +95,13 @@ public:
     // Called when tracks are added, deleted or moved (so the Smart Controls can follow).
     std::function<void()> onTracksRearranged;
 
+    // Zooming and scrolling (MainComponent does the work). x is in lane pixels (0 = the lanes' left edge).
+    std::function<void (float x, float wheelAmount)> onZoom;
+    std::function<void (float x, float scaleFactor)> onZoomBy;
+    std::function<void (float wheelAmount)> onScroll;
+    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
+
     // You double-clicked a MIDI region (to open it in the Piano Roll).
     std::function<void (MidiTrack& track, int regionId, const juce::String& trackName)> onMidiRegionDoubleClicked;
 

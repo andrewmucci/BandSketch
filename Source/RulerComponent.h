@@ -15,8 +15,15 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
+    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
     std::function<void()> onCycleChanged; // so the song shows "unsaved changes"
+
+    // Zooming and scrolling (MainComponent does the work). x is in ruler pixels.
+    std::function<void (float x, float wheelAmount)> onZoom;  // mouse wheel / Ctrl+wheel
+    std::function<void (float x, float scaleFactor)> onZoomBy; // touchpad pinch
+    std::function<void (float wheelAmount)> onScroll;          // sideways
 
 private:
     void movePlayheadTo (float x);

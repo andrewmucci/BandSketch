@@ -21,14 +21,14 @@ void RulerComponent::paint (juce::Graphics& g)
 
     const double beatsPerBar = transport.getQuarterNotesPerBar();
     const double beatsPerClick = transport.getQuarterNotesPerClick();
-    const float barWidth = view.beatToX (beatsPerBar);
+    const float barWidth = view.beatsToWidth (beatsPerBar);
 
     // If bars are narrow, only number every 2nd or 4th bar so the labels don't overlap.
     const int labelEvery = barWidth >= 28.0f ? 1 : (barWidth >= 14.0f ? 2 : 4);
 
     g.setFont (juce::FontOptions (13.0f));
 
-    for (int bar = 0; ; ++bar)
+    for (int bar = (int) view.firstVisibleBar (beatsPerBar); ; ++bar)
     {
         const float x = view.beatToX (bar * beatsPerBar);
         if (x > getWidth())
@@ -45,12 +45,32 @@ void RulerComponent::paint (juce::Graphics& g)
                         juce::Justification::centredLeft);
         }
 
-        // Small ticks for each beat (click) inside the bar, if there's room.
-        if (view.beatToX (beatsPerClick) >= 6.0f)
+        // Small ticks for each beat (click) inside the bar, if there's room,
+        // and tiny ones for the finer snap grid when you're zoomed in.
+        if (view.beatsToWidth (beatsPerClick) >= 6.0f)
         {
-            g.setColour (juce::Colour (0xff55585f));
-            for (int click = 1; click < transport.timeSigNumerator.load(); ++click)
-                g.fillRect (view.beatToX (bar * beatsPerBar + click * beatsPerClick), (float) getHeight() - 6.0f, 1.0f, 6.0f);
+            const double grid = view.gridBeats (beatsPerClick);
+            const int ticksPerClick = juce::jmax (1, (int) std::round (beatsPerClick / grid));
+            for (int tick = 1; tick < transport.timeSigNumerator.load() * ticksPerClick; ++tick)
+            {
+                const bool onBeat = tick % ticksPerClick == 0;
+                g.setColour (juce::Colour (onBeat ? 0xff6a6d75 : 0xff4a4d54));
+                const float height = onBeat ? 6.0f : 3.0f;
+                g.fillRect (view.beatToX (bar * beatsPerBar + tick * grid), (float) getHeight() - height, 1.0f, height);
+            }
+
+            // Beat numbers (1.2, 1.3...) once there's room for them.
+            if (view.beatsToWidth (beatsPerClick) >= 60.0f)
+            {
+                g.setColour (juce::Colours::grey);
+                g.setFont (juce::FontOptions (11.0f));
+                for (int click = 1; click < transport.timeSigNumerator.load(); ++click)
+                    g.drawText (juce::String (bar + 1) + "." + juce::String (click + 1),
+                                juce::Rectangle<float> (view.beatToX (bar * beatsPerBar + click * beatsPerClick) + 3.0f,
+                                                        (float) getHeight() / 2.0f, 40.0f, (float) getHeight() / 2.0f - 4.0f),
+                                juce::Justification::centredLeft);
+                g.setFont (juce::FontOptions (13.0f));
+            }
         }
     }
 
@@ -125,7 +145,7 @@ void RulerComponent::movePlayheadTo (float x)
         return; // don't move the playhead in the middle of a recording
 
     // Snap to the nearest beat, so takes always start neatly on the grid.
-    const double beat = juce::jmax (0.0, transport.snapToGrid (view.xToBeat (x)));
+    const double beat = juce::jmax (0.0, view.snap (view.xToBeat (x), transport.getQuarterNotesPerClick()));
 
     transport.startPosition = beat;
 
@@ -135,4 +155,20 @@ void RulerComponent::movePlayheadTo (float x)
         transport.currentPosition = beat;
 
     repaint();
+}
+
+// Scrolling on the ruler zooms in and out (around the mouse); a sideways swipe scrolls.
+void RulerComponent::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    if (std::abs (wheel.deltaX) > std::abs (wheel.deltaY))
+    {
+        if (onScroll) onScroll (-wheel.deltaX);
+    }
+    else if (onZoom)
+        onZoom ((float) event.x, wheel.deltaY);
+}
+
+void RulerComponent::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+{
+    if (onZoomBy) onZoomBy ((float) event.x, scaleFactor); // touchpad pinch
 }

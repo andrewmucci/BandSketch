@@ -26,7 +26,8 @@
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
                       private juce::MidiInputCallback,  // lets us receive MIDI messages
                       private juce::ChangeListener,     // tells us when audio devices change
-                      private juce::Timer               // calls us ~30 times a second to refresh the UI
+                      private juce::Timer,              // calls us ~30 times a second to refresh the UI
+                      private juce::ScrollBar::Listener // the timeline's left/right scrollbar
 {
 public:
     MainComponent();
@@ -89,8 +90,15 @@ private:
     void updateWindowTitle();
     juce::File getRecordingsFolder() const; // where new takes are written
 
-    // Timeline
-    void updateZoom();
+    // Timeline zoom and scrolling
+    void updateZoom();                                 // ~30 times a second, and when resized
+    void zoomAround (float x, double factor);          // keeps the beat under x (lane pixels) still
+    void scrollTimelineBy (float pixels);
+    void zoomToFit();
+    void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;
+    bool fitWholeSong = true;     // the automatic "whole song fits" zoom (until you zoom yourself)
+    double fitPixelsPerBeat = 20.0;
+    double timelineLengthBeats = 32.0; // how far you can scroll
 
     // Quantize controls (they follow the selected Piano region)
     void updateQuantizeControls();
@@ -176,6 +184,8 @@ private:
     RulerComponent ruler { transport, timelineView };
     TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, instrumentTracks, midiRecorder };
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
+    juce::ScrollBar timelineScrollBar { false }; // scrolls the timeline left and right (when zoomed in)
+    juce::TextButton zoomFitButton { "Zoom to Fit" };
 
     juce::TextButton playButton { "Play" };
     juce::TextButton recordButton { "Record" };

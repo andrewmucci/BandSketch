@@ -99,6 +99,23 @@ MainComponent::MainComponent()
     tracksBody.onSongChanged = [this] { markSongChanged(); };
     ruler.onCycleChanged = [this] { markSongChanged(); };
 
+    // Zooming: wheel on the ruler, Ctrl + wheel or pinch on the tracks. Scrolling:
+    // a sideways swipe, Shift + wheel, or the scrollbar under the tracks.
+    const auto wheelZoom = [this] (float x, float wheelAmount) { zoomAround (x, std::exp (wheelAmount * 2.0)); };
+    const auto pinchZoom = [this] (float x, float scaleFactor) { zoomAround (x, scaleFactor); };
+    const auto wheelScroll = [this] (float wheelAmount) { scrollTimelineBy (wheelAmount * 400.0f); };
+    ruler.onZoom = wheelZoom;        tracksBody.onZoom = wheelZoom;
+    ruler.onZoomBy = pinchZoom;      tracksBody.onZoomBy = pinchZoom;
+    ruler.onScroll = wheelScroll;    tracksBody.onScroll = wheelScroll;
+
+    addAndMakeVisible (timelineScrollBar);
+    timelineScrollBar.setAutoHide (false);
+    timelineScrollBar.addListener (this);
+    addAndMakeVisible (zoomFitButton);
+    zoomFitButton.setWantsKeyboardFocus (false);
+    zoomFitButton.setTooltip ("Show the whole song (Z)");
+    zoomFitButton.onClick = [this] { zoomToFit(); };
+
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
@@ -909,6 +926,7 @@ void MainComponent::newSong()
 
 void MainComponent::applySong (const SongState& song)
 {
+    fitWholeSong = true; // a song opens showing all of it
     // Setting the controls below triggers their "changed" callbacks, which would
     // mark the song as unsaved. Opening a song isn't a change, so we pause that.
     loadingSong = true;
@@ -1095,6 +1113,10 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
     if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
+    if (key == juce::KeyPress ('z'))              { zoomToFit();      return true; }
+    if (key == juce::KeyPress ('=') || key == juce::KeyPress ('+'))
+                                                  { zoomAround (ruler.getWidth() / 2.0f, 1.5); return true; }
+    if (key == juce::KeyPress ('-'))              { zoomAround (ruler.getWidth() / 2.0f, 1.0 / 1.5); return true; }
     if (key == juce::KeyPress ('c'))              // cycle on/off (if one has been set)
     {
         if (transport.cycleEnd > transport.cycleStart)
@@ -1551,8 +1573,80 @@ void MainComponent::updateZoom()
 
     const double beatsPerBar = transport.getQuarterNotesPerBar();
     const double visibleBars = juce::jmax (8.0, std::ceil (songEnd / beatsPerBar) + 2.0);
+    const double width = juce::jmax (1, ruler.getWidth());
 
-    timelineView.pixelsPerBeat = juce::jmax (1, ruler.getWidth()) / (visibleBars * beatsPerBar);
+    fitPixelsPerBeat = width / (visibleBars * beatsPerBar);
+    timelineLengthBeats = visibleBars * beatsPerBar;
+
+    if (fitWholeSong)
+    {
+        timelineView.pixelsPerBeat = fitPixelsPerBeat;
+        timelineView.scrollBeat = 0.0;
+    }
+    else
+    {
+        // While playing or recording, turn the page when the playhead reaches the right edge.
+        const double shownBeats = width / timelineView.pixelsPerBeat;
+        const double playhead = transport.currentPosition.load();
+        if ((transport.isPlaying || transport.isRecording)
+             && (playhead > timelineView.scrollBeat + shownBeats * 0.95 || playhead < timelineView.scrollBeat))
+            timelineView.scrollBeat = playhead - shownBeats * 0.05;
+
+        // Room to scroll a few bars past the end of the song.
+        timelineLengthBeats = juce::jmax (timelineLengthBeats, timelineView.scrollBeat + shownBeats);
+        timelineView.scrollBeat = juce::jlimit (0.0, juce::jmax (0.0, timelineLengthBeats - shownBeats), timelineView.scrollBeat);
+    }
+
+    // The scrollbar shows which part of the song you're looking at.
+    timelineScrollBar.setRangeLimits (0.0, timelineLengthBeats, juce::dontSendNotification);
+    timelineScrollBar.setCurrentRange (timelineView.scrollBeat, width / timelineView.pixelsPerBeat, juce::dontSendNotification);
+    zoomFitButton.setEnabled (! fitWholeSong);
+}
+
+void MainComponent::zoomAround (float x, double factor)
+{
+    // Zoom in or out, keeping the beat under the mouse where it is.
+    const double beatUnderMouse = timelineView.xToBeat (x);
+    constexpr double maxPixelsPerBeat = 480.0; // (a 1/16 note is 120 pixels wide)
+    const double newPixelsPerBeat = juce::jlimit (fitPixelsPerBeat, juce::jmax (fitPixelsPerBeat, maxPixelsPerBeat),
+                                                  timelineView.pixelsPerBeat * factor);
+
+    fitWholeSong = newPixelsPerBeat <= fitPixelsPerBeat * 1.001; // zoomed all the way out = back to "fit"
+    timelineView.pixelsPerBeat = newPixelsPerBeat;
+    timelineView.scrollBeat = beatUnderMouse - x / newPixelsPerBeat;
+
+    updateZoom();
+    ruler.repaint();
+    tracksBody.repaint();
+}
+
+void MainComponent::scrollTimelineBy (float pixels)
+{
+    if (fitWholeSong)
+        return; // the whole song is showing: nothing to scroll to
+
+    timelineView.scrollBeat += pixels / timelineView.pixelsPerBeat;
+    updateZoom();
+    ruler.repaint();
+    tracksBody.repaint();
+}
+
+void MainComponent::zoomToFit()
+{
+    fitWholeSong = true;
+    updateZoom();
+    ruler.repaint();
+    tracksBody.repaint();
+}
+
+void MainComponent::scrollBarMoved (juce::ScrollBar*, double newRangeStart)
+{
+    if (fitWholeSong)
+        return;
+
+    timelineView.scrollBeat = newRangeStart;
+    ruler.repaint();
+    tracksBody.repaint();
 }
 
 //==============================================================================
@@ -1819,12 +1913,16 @@ void MainComponent::resized()
     quantizeMenu.setBounds (regionRow.removeFromLeft (190));
     regionRow.removeFromLeft (8);
     strengthMenu.setBounds (regionRow.removeFromLeft (150));
+    zoomFitButton.setBounds (regionRow.removeFromRight (110).withTrimmedRight (tracksViewport.getScrollBarThickness()));
     area.removeFromTop (8);
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)
                          .withWidth (tracksWidth - TrackLayout::laneLeft));
     area.removeFromTop (8);
+    timelineScrollBar.setBounds (area.removeFromBottom (14).withTrimmedLeft (TrackLayout::laneLeft)
+                                                           .withWidth (ruler.getWidth()));
+    area.removeFromBottom (4);
     tracksViewport.setBounds (area);
     tracksBody.setSize (tracksWidth, tracksBody.getRequiredHeight());
 
