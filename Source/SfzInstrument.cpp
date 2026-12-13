@@ -1,7 +1,21 @@
 #include "SfzInstrument.h"
+#include <mutex>
 #include <sfizz.hpp>
 
 SfzInstrument::SfzInstrument() = default;
+
+namespace
+{
+    // sfizz isn't safe to set up two instruments AT THE SAME TIME (on different
+    // threads): it shares some internal tables between them. With several
+    // instrument tracks loading at once (e.g. opening a song with a piano and
+    // two samplers) that corrupted memory. So loads take turns: one at a time.
+    std::mutex& sfizzLoadingLock()
+    {
+        static std::mutex lock;
+        return lock;
+    }
+}
 
 SfzInstrument::~SfzInstrument()
 {
@@ -27,6 +41,12 @@ void SfzInstrument::load (const juce::File& sfzFile)
     {
         // This runs on the background thread. Nobody else knows about this
         // sfizz object yet, so it's safe to take our time setting it up.
+        // (One load at a time across ALL tracks: see sfizzLoadingLock.)
+        const std::lock_guard<std::mutex> oneAtATime (sfizzLoadingLock());
+
+        if (myLoadNumber != loadNumber)
+            return; // you picked something else while we waited our turn
+
         auto instrument = std::make_unique<sfz::Sfizz>();
         instrument->setSampleRate ((float) rate);
         instrument->setSamplesPerBlock (blockSize);

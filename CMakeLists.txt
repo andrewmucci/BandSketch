@@ -8,7 +8,17 @@ cmake_minimum_required(VERSION 3.22)
 # so BandSketch starts on any Windows PC without installing anything extra.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(BandSketch VERSION 1.0.0 LANGUAGES C CXX)
+# For hunting memory bugs: configure a SEPARATE build folder with
+#   cmake -S . -B build-asan -DBANDSKETCH_ASAN=ON
+# and the compiler's AddressSanitizer reports any bad memory access, with the line.
+option(BANDSKETCH_ASAN "Build with AddressSanitizer (finds memory bugs; slower)" OFF)
+if (BANDSKETCH_ASAN)
+    # Everything (JUCE, sfizz, BandSketch) must be built the same way.
+    add_compile_options(/fsanitize=address /Zi)
+    add_link_options(/INCREMENTAL:NO /DEBUG)
+endif()
+
+project(BandSketch VERSION 1.1.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")

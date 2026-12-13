@@ -117,6 +117,7 @@ private:
         bool muted = false, soloed = false;
         TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
         std::vector<AudioRegion> regions;
+        juce::Colour colour { 0xffe0a030 };
     };
 
     struct InstrumentState
@@ -128,6 +129,7 @@ private:
         TrackEffects::KnobValues knobs = TrackEffects::getDefaults();
         juce::String instrument; // see InstrumentTrack::instrumentChoice
         std::vector<MidiRegion> regions;
+        juce::Colour colour { 0xff5c9ded };
     };
 
     struct Snapshot
@@ -166,6 +168,11 @@ private:
     // The Sampler: turn an audio region into an instrument you can play on your
     // keyboard (on a new instrument track). See TracksComponent.cpp.
     void makeInstrumentFromRegion (const AudioRegion& region);
+
+    // Track colours (see TrackColours.h).
+    juce::Colour pickNewTrackColour() const;
+    void redrawInstrumentHeader (int index); // shows its name and colour as they are now
+    void addColourMenu (juce::PopupMenu& menu, juce::Colour current, std::function<void (juce::Colour)> choose);
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
 
     std::vector<Snapshot> undoStack, redoStack;

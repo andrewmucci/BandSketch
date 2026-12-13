@@ -200,8 +200,19 @@ MainComponent::MainComponent()
         appSettings->saveIfNeeded();
     };
 
-    if (appSettings->getValue ("lastSongFile").isNotEmpty() && lastSong.existsAsFile())
-        loadSongFrom (lastSong);
+    // A song given on the command line opens instead (e.g. BandSketch.exe "C:\...\My Song.bandsketch").
+    // --dont-remember: don't make it the "last song" (for testing with a copy).
+    juce::File songToOpen = lastSong;
+    for (const auto& argument : juce::JUCEApplicationBase::getCommandLineParameterArray())
+    {
+        if (argument == "--dont-remember")
+            dontRememberSongs = true;
+        else if (juce::File::isAbsolutePath (argument.unquoted()) && argument.unquoted().endsWithIgnoreCase (".bandsketch"))
+            songToOpen = juce::File (argument.unquoted());
+    }
+
+    if (songToOpen.existsAsFile() && (songToOpen != lastSong || appSettings->getValue ("lastSongFile").isNotEmpty()))
+        loadSongFrom (songToOpen);
     else
         tracksBody.chooseInstrument (0, appSettings->getValue ("defaultPianoInstrument"), false);
 
@@ -825,6 +836,9 @@ void MainComponent::markSongChanged()
 
 void MainComponent::rememberLastSong()
 {
+    if (dontRememberSongs)
+        return;
+
     // Stored in the settings file, so the next launch can reopen it.
     appSettings->setValue ("lastSongFile", currentSongFile.getFullPathName());
     appSettings->saveIfNeeded();
@@ -1453,9 +1467,9 @@ void MainComponent::updateSmartControls()
     shownSmartControlsTrack = track;
 
     if (const int index = TrackLayout::instrumentIndex (track); TrackLayout::isInstrumentTrack (track) && index < instrumentTracks.size())
-        smartControls.showTrack (instrumentTracks[index].name, juce::Colour (0xff5c9ded), &instrumentTracks[index].effects);
+        smartControls.showTrack (instrumentTracks[index].name, instrumentTracks[index].colour, &instrumentTracks[index].effects);
     else if (track >= 0 && track < audioTracks.size())
-        smartControls.showTrack (audioTracks[track].name, juce::Colour (0xffe0a030), &audioTracks[track].effects);
+        smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects);
     else
         smartControls.showTrack ({}, juce::Colours::grey, nullptr);
 }

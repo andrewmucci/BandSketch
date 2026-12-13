@@ -121,6 +121,7 @@ private:
     juce::MidiMessageCollector previewCollector;
     juce::MidiBuffer previewMidiBlock;
 
+    bool dontRememberSongs = false; // (--dont-remember on the command line)
     double loopRecordLength = 0.0; // loop recording: one pass, in beats (set before recording starts)
     juce::MidiBuffer trackMidi;     // one instrument track's notes, this block (reused the same way)
     InstrumentTrackList instrumentTracks;

@@ -10,6 +10,7 @@
 #include <array>
 #include <limits>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_graphics/juce_graphics.h> // (juce::Colour: each track has a colour)
 #include "TrackEffects.h"
 
 struct AudioClip
@@ -99,6 +100,7 @@ public:
     TrackEffects effects; // this track's Smart Controls
 
     juce::String name; // e.g. "Audio 2" (used by the UI thread only)
+    juce::Colour colour { 0xffe0a030 }; // the header stripe and regions (UI thread only)
     int id = 0;        // tells tracks apart, even after one is deleted and the rest move up (UI thread only)
 
 private:

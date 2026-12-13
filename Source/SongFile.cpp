@@ -1,4 +1,5 @@
 #include "SongFile.h"
+#include "TrackColours.h"
 #include <map>
 
 // The file looks like this (you can open it in Notepad):
@@ -241,6 +242,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         auto* trackXml = root.createNewChildElement ("AudioTrack");
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
+        trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
@@ -267,6 +269,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         auto* trackXml = root.createNewChildElement ("InstrumentTrack");
         trackXml->setAttribute ("name", track.name);
         trackXml->setAttribute ("volume", track.volume);
+        trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("instrument", track.instrument);
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         trackXml->setAttribute ("muted", track.muted);
@@ -321,6 +324,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         SongState::Track track;
         track.name = trackXml->getStringAttribute ("name", "Audio " + juce::String (song.tracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 1.0);
+        track.colour = TrackColours::fromText (trackXml->getStringAttribute ("colour"), TrackColours::defaultAudio);
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
@@ -371,6 +375,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         SongState::InstrumentTrack track;
         track.name = trackXml->getStringAttribute ("name", "Instrument " + juce::String (song.instrumentTracks.size() + 1));
         track.volume = (float) trackXml->getDoubleAttribute ("volume", 0.8);
+        track.colour = TrackColours::fromText (trackXml->getStringAttribute ("colour"), TrackColours::defaultInstrument);
         track.instrument = trackXml->getStringAttribute ("instrument");
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
         track.muted = trackXml->getBoolAttribute ("muted");

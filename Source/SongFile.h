@@ -29,6 +29,7 @@ struct SongState
         std::vector<AudioRegion> regions;
         TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
         bool muted = false, soloed = false;
+        juce::Colour colour { 0xffe0a030 };
     };
 
     double bpm = 120.0;
@@ -45,6 +46,7 @@ struct SongState
         std::vector<MidiRegion> regions;
         TrackEffects::KnobValues smartControls = TrackEffects::getDefaults();
         bool muted = false, soloed = false;
+        juce::Colour colour { 0xff5c9ded };
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;

@@ -1,4 +1,5 @@
 #include "TracksComponent.h"
+#include "TrackColours.h"
 
 namespace
 {
@@ -48,8 +49,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         header.onRename = [this, i] (const juce::String& newName)
         {
             instrumentTracks[i].name = newName;
-            shownInstrumentStates[(size_t) i] = SfzInstrument::State::none; // redraw the header's name
-            updateInstrumentHeaders();
+            redrawInstrumentHeader (i); // (its new name)
             notifySongChanged();
             if (onTracksRearranged)
                 onTracksRearranged(); // (the Smart Controls panel shows the name too)
@@ -58,6 +58,11 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         {
             juce::PopupMenu menu;
             menu.addItem ("Rename Track", [this, i] { instrumentHeaders[(size_t) i].startRenaming (instrumentTracks[i].name); });
+            addColourMenu (menu, instrumentTracks[i].colour, [this, i] (juce::Colour colour)
+            {
+                instrumentTracks[i].colour = colour;
+                redrawInstrumentHeader (i); // (its new colour)
+            });
             menu.addItem ("Delete Track", instrumentTracks.size() > 1 && ! transport.isRecording,
                           false, [this, i] { deleteInstrumentTrack (i); });
             menu.showMenuAsync (juce::PopupMenu::Options());
@@ -111,7 +116,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         header.onRename = [this, i] (const juce::String& newName)
         {
             audioTracks[i].name = newName;
-            audioHeaders[(size_t) i].setTrack (newName, "Audio track  -  click to record here", audioTrackColour);
+            audioHeaders[(size_t) i].setTrack (newName, "Audio track  -  click to record here", audioTracks[i].colour);
             notifySongChanged();
             if (onTracksRearranged)
                 onTracksRearranged();
@@ -120,6 +125,11 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         {
             juce::PopupMenu menu;
             menu.addItem ("Rename Track", [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); });
+            addColourMenu (menu, audioTracks[i].colour, [this, i] (juce::Colour colour)
+            {
+                audioTracks[i].colour = colour;
+                audioHeaders[(size_t) i].setTrack (audioTracks[i].name, "Audio track  -  click to record here", colour);
+            });
             menu.addItem ("Delete Track", audioTracks.size() > 1 && ! transport.isRecording,
                           false, [this, i] { deleteAudioTrack (i); });
             menu.showMenuAsync (juce::PopupMenu::Options());
@@ -159,6 +169,7 @@ void TracksComponent::addAudioTrack()
     TrackState fresh; // volume 1, not muted, knobs at normal, no regions
     fresh.id = nextTrackId++;
     fresh.name = makeNewTrackName();
+    fresh.colour = audioTracks.size() == 0 && instrumentTracks.size() <= 1 ? TrackColours::defaultAudio : pickNewTrackColour();
 
     // Set the track up FIRST, then increase the count, so the audio thread
     // never sees a half-ready track.
@@ -207,6 +218,7 @@ void TracksComponent::addInstrumentTrack()
     InstrumentState fresh; // Simple Keys, volume 0.8, knobs at normal, no regions
     fresh.id = nextTrackId++;
     fresh.name = makeNewInstrumentName();
+    fresh.colour = instrumentTracks.size() == 0 ? TrackColours::defaultInstrument : pickNewTrackColour();
 
     setInstrumentState (index, fresh);
     instrumentTracks.count = index + 1;
@@ -262,7 +274,7 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
 {
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
-             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions() };
+             track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -275,9 +287,10 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     track.midi.soloed = state.soloed;
     track.effects.setAllKnobs (state.knobs);
     track.midi.setRegions (state.regions);
+    track.colour = state.colour;
 
     auto& header = instrumentHeaders[(size_t) index];
-    header.setTrack (state.name, {}, midiTrackColour);
+    header.setTrack (state.name, {}, state.colour);
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
@@ -372,19 +385,22 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
 void TracksComponent::updateInstrumentHeaders()
 {
     // Show "loading..." while the samples load (it can take a few seconds).
+    // (This runs many times a second, so only headers whose state changed are redrawn.)
     for (int i = 0; i < instrumentTracks.size(); ++i)
-    {
-        const auto state = instrumentTracks[i].sfz.getState();
-        if (state == shownInstrumentStates[(size_t) i])
-            continue;
+        if (instrumentTracks[i].sfz.getState() != shownInstrumentStates[(size_t) i])
+            redrawInstrumentHeader (i);
+}
 
-        shownInstrumentStates[(size_t) i] = state;
-        const auto& name = instrumentTracks[i].name;
-        instrumentHeaders[(size_t) i].setTrack (state == SfzInstrument::State::loading ? name + "  (loading...)"
-                                                : state == SfzInstrument::State::failed  ? name + "  (couldn't load)"
-                                                                                         : name,
-                                                {}, midiTrackColour);
-    }
+void TracksComponent::redrawInstrumentHeader (int i)
+{
+    // The name (plus "loading..." etc.) and colour, as they are right now.
+    const auto state = instrumentTracks[i].sfz.getState();
+    shownInstrumentStates[(size_t) i] = state;
+    const auto& name = instrumentTracks[i].name;
+    instrumentHeaders[(size_t) i].setTrack (state == SfzInstrument::State::loading ? name + "  (loading...)"
+                                            : state == SfzInstrument::State::failed  ? name + "  (couldn't load)"
+                                                                                     : name,
+                                            {}, instrumentTracks[i].colour);
 }
 
 juce::String TracksComponent::makeNewTrackName() const
@@ -405,7 +421,7 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
 {
     const auto& track = audioTracks[trackIndex];
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
-             track.effects.getAllKnobs(), track.getRegions() };
+             track.effects.getAllKnobs(), track.getRegions(), track.colour };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -418,10 +434,11 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.soloed = state.soloed;
     track.effects.setAllKnobs (state.knobs);
     track.setRegions (state.regions);
+    track.colour = state.colour;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
-    header.setTrack (state.name, "Audio track  -  click to record here", audioTrackColour);
+    header.setTrack (state.name, "Audio track  -  click to record here", state.colour);
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
@@ -492,7 +509,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour });
     }
 
     return tracks;
@@ -505,7 +522,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour });
     }
 
     return tracks;
@@ -518,13 +535,13 @@ void TracksComponent::setSongTracks (const SongState& song)
     std::vector<InstrumentState> instruments;
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                                 loaded.smartControls, loaded.instrument, loaded.regions });
+                                 loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
-                            loaded.smartControls, loaded.regions });
+                            loaded.smartControls, loaded.regions, loaded.colour });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });
@@ -987,16 +1004,17 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
 
     // The box: a translucent fill with a solid outline, like GarageBand.
     // The selected region is brighter, with a white outline.
-    g.setColour (audioTrackColour.withAlpha (selected ? 0.5f : 0.25f));
+    const auto trackColour = audioTracks[track].colour; // (this track's colour)
+    g.setColour (trackColour.withAlpha (selected ? 0.5f : 0.25f));
     g.fillRoundedRectangle (box, 5.0f);
-    g.setColour (selected ? juce::Colours::white : audioTrackColour);
+    g.setColour (selected ? juce::Colours::white : trackColour);
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
     // The waveform: one vertical line per pixel, as tall as the loudest sound there.
-    g.setColour (audioTrackColour.brighter (selected ? 0.4f : 0.0f));
+    g.setColour (trackColour.brighter (selected ? 0.4f : 0.0f));
     const double samplesPerPixel = samplesPerBeat / view.pixelsPerBeat;
     const float centreY = box.getCentreY() + 5.0f; // a bit lower, to leave room for the name
     const float maxHalfHeight = box.getHeight() * 0.38f;
@@ -1681,15 +1699,16 @@ void TracksComponent::drawMidiRegion (juce::Graphics& g, int index, const MidiRe
     const auto box = getMidiRegionBounds (index, region);
     const bool selected = region.id == selectedRegionId;
 
-    g.setColour (midiTrackColour.withAlpha (selected ? 0.5f : 0.25f));
+    const auto trackColour = instrumentTracks[index].colour; // (this track's colour)
+    g.setColour (trackColour.withAlpha (selected ? 0.5f : 0.25f));
     g.fillRoundedRectangle (box, 5.0f);
-    g.setColour (selected ? juce::Colours::white : midiTrackColour);
+    g.setColour (selected ? juce::Colours::white : trackColour);
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
     g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
     g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
-    drawNotes (g, box, region, midiTrackColour.brighter (selected ? 0.6f : 0.3f));
+    drawNotes (g, box, region, trackColour.brighter (selected ? 0.6f : 0.3f));
 }
 
 void TracksComponent::drawMidiRecording (juce::Graphics& g)
@@ -1912,9 +1931,52 @@ void TracksComponent::makeInstrumentFromRegion (const AudioRegion& region)
     refreshInstrumentMenus(); // (so it's in every menu, and this track's menu shows it)
     chooseInstrument (index, SongFile::instrumentToText (sfzFile), false);
     refreshInstrumentMenus();
-    shownInstrumentStates[(size_t) index] = SfzInstrument::State::none; // redraw the header (its new name)
-    updateInstrumentHeaders();
+    redrawInstrumentHeader (index); // (its new name)
     notifySongChanged();
     if (onTracksRearranged)
         onTracksRearranged();
+}
+
+//==============================================================================
+// Track colours
+
+juce::Colour TracksComponent::pickNewTrackColour() const
+{
+    juce::Array<juce::Colour> inUse;
+    for (int i = 0; i < audioTracks.size(); ++i)
+        inUse.add (audioTracks[i].colour);
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+        inUse.add (instrumentTracks[i].colour);
+    return TrackColours::leastUsed (inUse);
+}
+
+void TracksComponent::addColourMenu (juce::PopupMenu& menu, juce::Colour current, std::function<void (juce::Colour)> choose)
+{
+    juce::PopupMenu colours;
+    for (size_t i = 0; i < TrackColours::palette.size(); ++i)
+    {
+        const auto colour = TrackColours::get (i);
+
+        // A little square of the colour next to its name.
+        juce::Image swatch (juce::Image::ARGB, 14, 14, true);
+        {
+            juce::Graphics g (swatch);
+            g.setColour (colour);
+            g.fillRoundedRectangle (1.0f, 1.0f, 12.0f, 12.0f, 3.0f);
+        }
+
+        juce::PopupMenu::Item item (TrackColours::palette[i].name);
+        item.setImage (std::make_unique<juce::DrawableImage> (swatch));
+        item.setTicked (colour == current);
+        item.setAction ([this, choose, colour]
+        {
+            choose (colour);
+            notifySongChanged();
+            repaint(); // (the regions)
+            if (onTracksRearranged)
+                onTracksRearranged(); // (the Smart Controls title)
+        });
+        colours.addItem (std::move (item));
+    }
+    menu.addSubMenu ("Colour", colours);
 }
