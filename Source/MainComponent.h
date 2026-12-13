@@ -17,6 +17,7 @@
 #include "TrackEffects.h"
 #include "SmartControlsPanel.h"
 #include "TimelineView.h"
+#include "MidiExport.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
 #include "PianoRollComponent.h"
@@ -88,6 +89,9 @@ private:
     void markSongChanged();
     void rememberLastSong();
     void updateWindowTitle();
+    void exportSongAsMidi();
+    void chooseMidiFileAndWrite (const juce::String& title, const juce::String& suggestedName,
+                                 std::vector<MidiExport::Part> parts, double startBeat);
     juce::File getRecordingsFolder() const; // where new takes are written
 
     // Timeline zoom and scrolling

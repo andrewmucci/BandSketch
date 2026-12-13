@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "MidiExport.h"
 
 MainComponent::MainComponent()
 {
@@ -16,8 +17,20 @@ MainComponent::MainComponent()
     openButton.onClick = [this] { openSong(); };
     saveButton.onClick = [this] { saveSong(); };
     saveAsButton.onClick = [this] { saveSongAs(); };
-    exportButton.onClick = [this] { exportSong(); };
-    exportButton.setTooltip ("Mix the whole song down to a WAV file (Ctrl+E)");
+    exportButton.onClick = [this]
+    {
+        juce::PopupMenu menu;
+        menu.addItem ("Song as Audio (WAV)...  Ctrl+E", [this] { exportSong(); });
+        menu.addItem ("Song as MIDI (.mid)...", [this] { exportSongAsMidi(); });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (exportButton));
+    };
+    exportButton.setTooltip ("Export the song as audio (WAV) or as MIDI");
+    tracksBody.onExportMidiRegion = [this] (int index, const MidiRegion& region)
+    {
+        std::vector<MidiExport::Part> parts { { tracksBody.getInstrumentTrackName (index), { region }, tracksBody.isDrumTrack (index) } };
+        chooseMidiFileAndWrite ("Export the region as a MIDI file", region.name.isNotEmpty() ? region.name : juce::String ("Region"),
+                                std::move (parts), region.startBeat);
+    };
 
     // --- Transport controls ---
     addAndMakeVisible (playButton);
@@ -1264,6 +1277,63 @@ void MainComponent::exportSong()
                                   const auto file = chooser.getResult();
                                   if (file != juce::File())
                                       startExport (file.withFileExtension ("wav"));
+                              });
+}
+
+void MainComponent::exportSongAsMidi()
+{
+    std::vector<MidiExport::Part> parts;
+    for (auto& part : tracksBody.getMidiParts())
+        parts.push_back ({ part.name, std::move (part.regions), part.isDrums });
+
+    if (parts.empty())
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Nothing to export",
+                                                "There are no instrument parts in this song yet. MIDI export saves the notes "
+                                                "of your instrument tracks (audio recordings can't be turned into MIDI).");
+        return;
+    }
+
+    const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+    chooseMidiFileAndWrite ("Export the song as a MIDI file", songName, std::move (parts), 0.0);
+}
+
+void MainComponent::chooseMidiFileAndWrite (const juce::String& title, const juce::String& suggestedName,
+                                            std::vector<MidiExport::Part> parts, double startBeat)
+{
+    if (transport.isRecording)
+        return;
+
+    // Suggest Documents\BandSketch\Exports\<name>.mid
+    const auto exportsFolder = SongFile::getDefaultSongsFolder().getSiblingFile ("Exports");
+    exportsFolder.createDirectory();
+
+    fileChooser = std::make_unique<juce::FileChooser> (title, exportsFolder.getChildFile (juce::File::createLegalFileName (suggestedName) + ".mid"), "*.mid");
+    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this, parts = std::move (parts), startBeat] (const juce::FileChooser& chooser)
+                              {
+                                  auto file = chooser.getResult();
+                                  if (file == juce::File())
+                                      return; // cancelled
+
+                                  file = file.withFileExtension ("mid");
+                                  const auto error = MidiExport::write (file, parts, transport.bpm.load(),
+                                                                        transport.timeSigNumerator.load(), transport.timeSigDenominator.load(),
+                                                                        startBeat);
+                                  if (error.isNotEmpty())
+                                      juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't export MIDI", error);
+                                  else
+                                  {
+                                      // "Exported ..." in the status bar for a few seconds.
+                                      statusLabel.setText ("Exported " + file.getFullPathName() + "  (" + juce::String ((int) parts.size())
+                                                           + (parts.size() == 1 ? " part)" : " parts)"), juce::dontSendNotification);
+                                      juce::Timer::callAfterDelay (5000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+                                      {
+                                          if (safeThis != nullptr)
+                                              safeThis->updateStatusText();
+                                      });
+                                  }
                               });
 }
 

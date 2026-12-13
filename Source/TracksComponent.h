@@ -96,6 +96,15 @@ public:
     // Called when tracks are added, deleted or moved (so the Smart Controls can follow).
     std::function<void()> onTracksRearranged;
 
+    // Right-click an instrument region > Export Region as MIDI (MainComponent asks where to save it).
+    std::function<void (int instrumentIndex, const MidiRegion& region)> onExportMidiRegion;
+
+    // For exporting the whole song as MIDI: each instrument track's name, parts and whether it's the drum machine.
+    struct MidiPart { juce::String name; std::vector<MidiRegion> regions; bool isDrums; };
+    std::vector<MidiPart> getMidiParts() const;
+    juce::String getInstrumentTrackName (int index) const { return instrumentTracks[index].name; }
+    bool isDrumTrack (int index) const;
+
     // Zooming and scrolling (MainComponent does the work). x is in lane pixels (0 = the lanes' left edge).
     std::function<void (float x, float wheelAmount)> onZoom;
     std::function<void (float x, float scaleFactor)> onZoomBy;

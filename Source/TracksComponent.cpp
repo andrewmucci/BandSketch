@@ -1125,9 +1125,20 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     // Right-click a loop-recorded region: pick one of its takes.
     if (event.mods.isPopupMenu())
     {
-        if (const auto midiHit = findMidiRegionAt (event.getPosition()); midiHit && midiHit->region.numTakes > 1)
+        if (const auto midiHit = findMidiRegionAt (event.getPosition()))
         {
-            showTakeMenu (midiHit->region.numTakes, midiHit->region.currentTake, [this, index = midiHit->index, id = midiHit->region.id] (int take)
+            // Right-click an instrument region: export it as MIDI, or pick a take.
+            juce::PopupMenu menu;
+            menu.addItem ("Export Region as MIDI...", [this, index = midiHit->index, region = midiHit->region]
+            {
+                if (onExportMidiRegion)
+                    onExportMidiRegion (index, region);
+            });
+
+            if (midiHit->region.numTakes > 1)
+            {
+            menu.addSeparator();
+            addTakeItems (menu, midiHit->region.numTakes, midiHit->region.currentTake, [this, index = midiHit->index, id = midiHit->region.id] (int take)
             {
                 saveUndoState();
                 auto regions = midiOf (index).getRegions();
@@ -1138,6 +1149,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
                 notifySongChanged();
                 repaint();
             });
+            }
+            menu.showMenuAsync (juce::PopupMenu::Options());
             return;
         }
         if (const auto hit = findRegionAt (event.getPosition()))
@@ -2125,4 +2138,21 @@ void TracksComponent::mouseExit (const juce::MouseEvent&)
         hoveredAudioRegionId = 0;
         repaint();
     }
+}
+
+//==============================================================================
+// MIDI export
+
+bool TracksComponent::isDrumTrack (int index) const
+{
+    return instrumentTracks[index].instrumentChoice == InstrumentTrack::builtInDrums;
+}
+
+std::vector<TracksComponent::MidiPart> TracksComponent::getMidiParts() const
+{
+    std::vector<MidiPart> parts;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (auto regions = instrumentTracks[index].midi.getRegions(); ! regions.empty())
+            parts.push_back ({ instrumentTracks[index].name, std::move (regions), isDrumTrack (index) });
+    return parts;
 }
