@@ -11,12 +11,21 @@ void RulerComponent::paint (juce::Graphics& g)
     g.setColour (Theme::surface);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
 
+    // The cycle strip (the top half): lights up under the mouse, so you can see it's there.
+    const auto strip = juce::Rectangle<float> (0.0f, 2.0f, (float) getWidth(), (float) getHeight() / 2.0f - 2.0f);
+    if (hoverInCycleStrip && ! draggingCycle)
+    {
+        g.setColour (Theme::raised);
+        g.fillRoundedRectangle (strip, 3.0f);
+    }
+
     // The cycle: a yellow bar along the top (grey when it's switched off).
-    if (transport.cycleEnd > transport.cycleStart)
+    const bool hasCycle = transport.cycleEnd > transport.cycleStart;
+    if (hasCycle)
     {
         const float left = view.beatToX (transport.cycleStart), right = view.beatToX (transport.cycleEnd);
         const auto bar = juce::Rectangle<float> (left, 2.0f, right - left, (float) getHeight() / 2.0f - 2.0f);
-        g.setColour (transport.cycleEnabled ? juce::Colour (0xffe8c547) : juce::Colour (0xff55575d));
+        g.setColour (transport.cycleEnabled ? Theme::cycle : Theme::raisedDown);
         g.fillRoundedRectangle (bar, 3.0f);
     }
 
@@ -75,12 +84,31 @@ void RulerComponent::paint (juce::Graphics& g)
         }
     }
 
-    // The playhead's triangle handle.
-    const float playheadX = view.beatToX (transport.currentPosition.load());
-    if (playheadX >= 0.0f && playheadX <= (float) getWidth())
+    // No cycle yet and the mouse is in the strip: say what it's for.
+    if (hoverInCycleStrip && ! hasCycle && ! draggingCycle && hoverX >= 0)
     {
+        g.setColour (Theme::text);
+        g.setFont (juce::FontOptions (Theme::textCaption, juce::Font::bold));
+        g.drawText ("Drag here to set a loop", juce::Rectangle<float> ((float) hoverX + 12.0f, strip.getY(), 200.0f, strip.getHeight()),
+                    juce::Justification::centredLeft);
+    }
+
+    // The playhead's handle: a rounded pin, easy to see and to grab.
+    const float playheadX = view.beatToX (transport.currentPosition.load());
+    if (playheadX >= -8.0f && playheadX <= (float) getWidth() + 8.0f)
+    {
+        const float top = (float) getHeight() * 0.42f, bottom = (float) getHeight(), halfWidth = 7.5f;
         juce::Path handle;
-        handle.addTriangle (playheadX - 6.0f, 14.0f, playheadX + 6.0f, 14.0f, playheadX, (float) getHeight());
+        handle.startNewSubPath (playheadX - halfWidth, top);
+        handle.lineTo (playheadX + halfWidth, top);
+        handle.lineTo (playheadX + halfWidth, top + (bottom - top) * 0.45f);
+        handle.lineTo (playheadX, bottom);
+        handle.lineTo (playheadX - halfWidth, top + (bottom - top) * 0.45f);
+        handle.closeSubPath();
+        handle = handle.createPathWithRoundedCorners (3.0f);
+
+        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.fillPath (handle, juce::AffineTransform::translation (0.0f, 1.5f));
         g.setColour (juce::Colours::white);
         g.fillPath (handle);
     }
@@ -138,6 +166,26 @@ void RulerComponent::mouseUp (const juce::MouseEvent& event)
             onCycleChanged();
     }
     draggingCycle = false;
+}
+
+void RulerComponent::mouseMove (const juce::MouseEvent& event)
+{
+    hoverX = event.x;
+    const bool inStrip = isInCycleStrip (event.y);
+    if (inStrip != hoverInCycleStrip)
+    {
+        hoverInCycleStrip = inStrip;
+        setTooltip (inStrip ? "Loop (cycle): drag to choose the bars, click to turn it on or off (C)"
+                            : "Click or drag to move the playhead");
+    }
+    repaint();
+}
+
+void RulerComponent::mouseExit (const juce::MouseEvent&)
+{
+    hoverX = -1;
+    hoverInCycleStrip = false;
+    repaint();
 }
 
 void RulerComponent::movePlayheadTo (float x)

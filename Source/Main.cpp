@@ -53,6 +53,14 @@ private:
             setResizable (true, true);
             fitOnScreen();
 
+            // Back where you left it last time (if that's still on a screen).
+            if (const auto saved = content->getSavedWindowState(); saved.isNotEmpty())
+            {
+                restoreWindowStateFromString (saved);
+                if (! isFullScreen() && ! isOnAScreen())
+                    fitOnScreen();
+            }
+
             // A new interface size makes everything bigger or smaller, the window too: fit it again.
             content->onInterfaceSizeChanged = [this] { if (! isFullScreen()) fitOnScreen(); };
 
@@ -86,6 +94,23 @@ private:
             setBounds (juce::Rectangle<int> (width, height).withCentre (screen.getCentre())
                                                            .withY (screen.getY() + titleBarSpace
                                                                    + juce::jmax (0, (availableHeight - height) / 2)));
+        }
+
+        ~MainWindow() override
+        {
+            // Remember where the window is for next time.
+            if (auto* content = dynamic_cast<MainComponent*> (getContentComponent()))
+                content->saveWindowState (getWindowStateAsString());
+        }
+
+        // Is the whole title bar on one of the screens (e.g. not on a monitor that's gone)?
+        bool isOnAScreen() const
+        {
+            const auto titleBar = getBounds().withHeight (40).translated (0, -32);
+            for (const auto& display : juce::Desktop::getInstance().getDisplays().displays)
+                if (display.userBounds.toNearestInt().contains (titleBar.withX (titleBar.getX() + 40).withWidth (juce::jmax (1, titleBar.getWidth() - 80))))
+                    return true;
+            return false;
         }
 
         void closeButtonPressed() override

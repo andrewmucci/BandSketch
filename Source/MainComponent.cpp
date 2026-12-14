@@ -204,7 +204,18 @@ MainComponent::MainComponent()
     appSettings = std::make_unique<juce::PropertiesFile> (options);
     countInToggle.setToggleState (appSettings->getBoolValue ("countIn", true), juce::dontSendNotification);
     smartControlsShown = appSettings->getBoolValue ("showSmartControls", true);
-    juce::Desktop::getInstance().setGlobalScaleFactor ((float) appSettings->getDoubleValue ("interfaceSize", 1.0));
+    // Interface size: yours if you've picked one. Otherwise 125% on a big screen
+    // (where 100% looks small), 100% on smaller ones (laptops, where Windows
+    // usually enlarges everything already).
+    {
+        double size = 1.0;
+        if (appSettings->containsKey ("interfaceSize"))
+            size = appSettings->getDoubleValue ("interfaceSize", 1.0);
+        else if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            if (display->userBounds.getWidth() >= 1800.0f && display->userBounds.getHeight() >= 1000.0f)
+                size = 1.25;
+        juce::Desktop::getInstance().setGlobalScaleFactor ((float) size);
+    }
     smartControlsButton.setToggleState (smartControlsShown, juce::dontSendNotification);
     transport.countInEnabled = countInToggle.getToggleState();
 
@@ -231,6 +242,7 @@ MainComponent::MainComponent()
     // Reopen the song you had open last time (if it's still there).
     const juce::File lastSong (appSettings->getValue ("lastSongFile"));
     // The instrument you pick from a track's menu becomes the Piano for new songs.
+    tracksBody.getDefaultKeyboardInstrument = [this] { return appSettings->getValue ("defaultPianoInstrument"); };
     tracksBody.onInstrumentChosen = [this] (const juce::String& choice)
     {
         appSettings->setValue ("defaultPianoInstrument", choice);
@@ -2029,6 +2041,20 @@ void MainComponent::setInterfaceSize (float scale)
         if (safeThis != nullptr)
             safeThis->updateStatusText();
     });
+}
+
+juce::String MainComponent::getSavedWindowState() const
+{
+    return appSettings != nullptr ? appSettings->getValue ("windowState") : juce::String();
+}
+
+void MainComponent::saveWindowState (const juce::String& state)
+{
+    if (appSettings != nullptr)
+    {
+        appSettings->setValue ("windowState", state);
+        appSettings->saveIfNeeded();
+    }
 }
 
 void MainComponent::showShortcuts (bool shouldShow)

@@ -60,7 +60,7 @@ a build that works and a commit.
 - [x] Instrument picker shows a short name with an icon, not a cut-off dropdown
 - [x] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
 
-## Step 4: Progressive disclosure  <- built, waiting for your test (plus text size)
+## Step 4: Progressive disclosure (plus text size)  - done
 
 - [x] Quantize and Strength appear only when an instrument region is selected
 - [x] Timeline scrollbar hidden at Zoom to Fit
@@ -73,12 +73,13 @@ a build that works and a commit.
 - [x] One text-size scale in Theme.h, larger and higher-contrast text
 - [x] Interface size (Ctrl + / Ctrl - / Ctrl 0, File > Interface Size: 90-150%), remembered
 
-## Step 5: First-run flow and Windows polish
+## Step 5: First-run flow and Windows polish  <- built, waiting for your test
 
-- [ ] A single "+" button that asks what you want to record (Voice/Guitar,
+- [x] A single "+" button that asks what you want to record (Voice/Guitar,
   Keyboard, Drums) and sets the track up
-- [ ] Remember the window size and position between launches
-- [ ] A bigger, easier playhead handle, and a "drag here to loop" hint in the ruler
+- [x] Remember the window size and position between launches
+- [x] A bigger, easier playhead handle, and a "drag here to loop" hint in the ruler
+- [x] Interface size starts at 125% on big screens (100% on smaller ones) until you pick one
 
 ## Afterwards
 

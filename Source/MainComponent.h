@@ -61,6 +61,10 @@ public:
     // everything bigger or smaller, like zoom in a web browser. Remembered.
     void setInterfaceSize (float scale);
     std::function<void()> onInterfaceSizeChanged; // (the window fits itself on the screen again)
+
+    // Where the window was (size, position, maximised), remembered between sessions.
+    juce::String getSavedWindowState() const;
+    void saveWindowState (const juce::String& state);
     static constexpr float interfaceSizes[] = { 0.9f, 1.0f, 1.1f, 1.25f, 1.5f };
 
 private:

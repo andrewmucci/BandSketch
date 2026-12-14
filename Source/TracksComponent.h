@@ -7,6 +7,7 @@
 // The instrument (MIDI) tracks come first, then the audio tracks.
 // (See TrackLayout in TimelineView.h for how tracks are numbered.)
 
+#include "NewTrackChooser.h"
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Transport.h"
@@ -92,6 +93,7 @@ public:
     void updateInstrumentHeaders(); // shows "(loading...)" while samples load: call it regularly
     void updateHeaderStates();      // arm pulse, dimming, hints: call it regularly too
     std::function<void (const juce::String& choice)> onInstrumentChosen; // you picked one from a menu
+    std::function<juce::String()> getDefaultKeyboardInstrument;           // for new Keyboard tracks
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
     // so MainComponent can show the "unsaved changes" dot.
@@ -267,8 +269,11 @@ private:
 
     std::array<TrackHeaderComponent, InstrumentTrackList::maxTracks> instrumentHeaders;
     std::array<TrackHeaderComponent, AudioTrackList::maxTracks> audioHeaders;
-    juce::TextButton addTrackButton { "+ Audio Track" };
-    juce::TextButton addInstrumentButton { "+ Instrument Track" };
+    // "+ New Track": asks what you want to record (see NewTrackChooser).
+    juce::TextButton newTrackButton { "+   New Track" };
+    void showNewTrackChooser();
+    void addTrackOfKind (NewTrackChooser::Kind kind);
+    juce::String makeUniqueInstrumentName (const juce::String& base) const; // "Drums", "Drums 2"...
     int liveInstrumentIndex = 0; // the instrument track your keyboard plays (the last one you selected)
 
     juce::Array<juce::File> instrumentFiles; // the .sfz files listed in the menus

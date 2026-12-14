@@ -140,21 +140,10 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         };
     }
 
-    addAndMakeVisible (addTrackButton);
-    addTrackButton.setWantsKeyboardFocus (false);
-    addTrackButton.onClick = [this]
-    {
-        saveUndoState(); // so Ctrl+Z can remove the track again
-        addAudioTrack();
-    };
-
-    addAndMakeVisible (addInstrumentButton);
-    addInstrumentButton.setWantsKeyboardFocus (false);
-    addInstrumentButton.onClick = [this]
-    {
-        saveUndoState();
-        addInstrumentTrack();
-    };
+    addAndMakeVisible (newTrackButton);
+    newTrackButton.setWantsKeyboardFocus (false);
+    newTrackButton.setTooltip ("Add a track: for your voice or guitar, a keyboard, or drums");
+    newTrackButton.onClick = [this] { showNewTrackChooser(); };
 
     refreshInstrumentMenus();
     addInstrumentTrack(); // start with a Piano...
@@ -258,6 +247,75 @@ void TracksComponent::deleteInstrumentTrack (int index)
     selectedRegionId = 0;
     refreshTrackHeaders();
     repaint();
+}
+
+void TracksComponent::showNewTrackChooser()
+{
+    auto chooser = std::make_unique<NewTrackChooser> ([safeThis = juce::Component::SafePointer<TracksComponent> (this)] (NewTrackChooser::Kind kind)
+                                                      {
+                                                          if (safeThis != nullptr)
+                                                              safeThis->addTrackOfKind (kind);
+                                                      },
+                                                      audioTracks.size() < AudioTrackList::maxTracks,
+                                                      instrumentTracks.size() < InstrumentTrackList::maxTracks);
+    // Inside the main window (so it never hangs off the window's edge), pointing at the button.
+    auto* window = getTopLevelComponent();
+    juce::CallOutBox::launchAsynchronously (std::move (chooser), window->getLocalArea (&newTrackButton, newTrackButton.getLocalBounds()), window);
+}
+
+void TracksComponent::addTrackOfKind (NewTrackChooser::Kind kind)
+{
+    if (transport.isRecording)
+        return;
+
+    saveUndoState(); // so Ctrl+Z can remove the track again
+
+    if (kind == NewTrackChooser::Kind::voiceOrGuitar)
+    {
+        addAudioTrack(); // (it becomes the record track)
+    }
+    else
+    {
+        const int index = instrumentTracks.size();
+        addInstrumentTrack(); // (it becomes the record track, and your keyboard plays it)
+        if (index >= instrumentTracks.size())
+            return; // (no room)
+
+        if (kind == NewTrackChooser::Kind::drums)
+        {
+            instrumentTracks[index].name = makeUniqueInstrumentName ("Drums");
+            chooseInstrument (index, InstrumentTrack::builtInDrums, false);
+        }
+        else
+        {
+            // The instrument you last picked for a keyboard part (unless that was a drum machine).
+            auto choice = getDefaultKeyboardInstrument ? getDefaultKeyboardInstrument() : juce::String();
+            if (choice == InstrumentTrack::builtInDrums)
+                choice = {};
+            instrumentTracks[index].name = makeUniqueInstrumentName (index == 0 ? "Piano" : "Keys");
+            chooseInstrument (index, choice, false);
+        }
+        redrawInstrumentHeader (index);
+        if (onTracksRearranged)
+            onTracksRearranged(); // (the mixer and Smart Controls show the name)
+    }
+
+    notifySongChanged();
+    repaint();
+}
+
+juce::String TracksComponent::makeUniqueInstrumentName (const juce::String& base) const
+{
+    // "Drums", then "Drums 2", "Drums 3"... (skipping names already used).
+    for (int number = 1;; ++number)
+    {
+        const auto name = number == 1 ? base : base + " " + juce::String (number);
+        bool used = false;
+        for (int i = 0; i < instrumentTracks.size(); ++i)
+            used = used || instrumentTracks[i].name == name;
+        if (! used)
+            return name;
+    }
 }
 
 juce::String TracksComponent::makeNewInstrumentName() const
@@ -586,8 +644,8 @@ void TracksComponent::refreshTrackHeaders()
         setRecordTrack (TrackLayout::instrumentTrack (instrumentTracks.size() - 1));
 
     liveInstrumentIndex = juce::jlimit (0, juce::jmax (0, instrumentTracks.size() - 1), liveInstrumentIndex);
-    addTrackButton.setEnabled (audioTracks.size() < AudioTrackList::maxTracks);
-    addInstrumentButton.setEnabled (instrumentTracks.size() < InstrumentTrackList::maxTracks);
+    newTrackButton.setEnabled (audioTracks.size() < AudioTrackList::maxTracks
+                               || instrumentTracks.size() < InstrumentTrackList::maxTracks);
     updateLayout();
 }
 
@@ -861,8 +919,7 @@ void TracksComponent::resized()
         audioHeaders[(size_t) i].setBounds (headerFor (getRowOf (i)));
 
     const int buttonsTop = TrackLayout::getRowTop (getNumRows());
-    addInstrumentButton.setBounds (0, buttonsTop, 170, 30);
-    addTrackButton.setBounds (180, buttonsTop, 150, 30);
+    newTrackButton.setBounds (0, buttonsTop, TrackLayout::headerWidth, 32);
 }
 
 //==============================================================================

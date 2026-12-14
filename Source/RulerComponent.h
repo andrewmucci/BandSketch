@@ -6,7 +6,8 @@
 #include "Transport.h"
 #include "TimelineView.h"
 
-class RulerComponent : public juce::Component
+class RulerComponent : public juce::Component,
+                       public juce::SettableTooltipClient
 {
 public:
     RulerComponent (Transport& transportToUse, const TimelineView& viewToUse);
@@ -15,6 +16,8 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
+    void mouseMove (const juce::MouseEvent& event) override;
+    void mouseExit (const juce::MouseEvent& event) override;
     void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
     void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
@@ -36,6 +39,8 @@ private:
     bool isInCycleStrip (int y) const { return y < getHeight() / 2; }
     double snapToBar (float x) const;
     bool draggingCycle = false;
+    int hoverX = -1;               // where the mouse is (-1 = not over the ruler)
+    bool hoverInCycleStrip = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RulerComponent)
 };
