@@ -866,11 +866,16 @@ void MainComponent::addFinishedTakeToTimeline()
     {
         // One cycle long, showing the LAST pass (usually your best); the others are a right-click away.
         region.length = juce::jmin (spacing, clip->getLength());
-        region.numTakes = passes;
-        region.takeSpacing = spacing;
+        for (int pass = 0; pass < passes; ++pass)
+            region.takes.push_back ({ clip, pass * spacing });
         region.currentTake = 0;
         region.chooseTake (passes - 1);
     }
+
+    // Recording over a region doesn't throw it away: what was there becomes the
+    // earlier takes of the new region (right-click it to switch between them).
+    region = AudioTrack::keepOverlapsAsTakes (audioTracks[trackIndex].getRegions(), region, transport.bpm);
+
     tracksBody.saveUndoState(); // so Ctrl+Z can take the recording back off the timeline
     audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 

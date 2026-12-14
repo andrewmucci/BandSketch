@@ -204,6 +204,74 @@ std::vector<AudioRegion> AudioTrack::placeOnTop (const std::vector<AudioRegion>&
     return result;
 }
 
+AudioRegion AudioTrack::keepOverlapsAsTakes (const std::vector<AudioRegion>& existing, AudioRegion recording, double bpm)
+{
+    const auto samplesPerBeatFor = [bpm] (const AudioRegion& region) { return region.clip->sampleRate * 60.0 / bpm; };
+    const double newStart = recording.startBeat;
+    const double newEnd = recording.getEndBeat (samplesPerBeatFor (recording));
+
+    // Where a take with shift 0 plays from (see AudioRegion::Take).
+    const auto base = recording.takes.empty() ? recording.clipOffset
+                                              : recording.clipOffset - recording.takes[(size_t) recording.currentTake].shift;
+
+    std::vector<AudioRegion::Take> earlier;
+    for (const auto& old : existing)
+    {
+        const double samplesPerBeat = samplesPerBeatFor (old);
+        const double overlapStart = juce::jmax (newStart, old.startBeat);
+        const double overlapEnd = juce::jmin (newEnd, old.getEndBeat (samplesPerBeat));
+        if (overlapEnd - overlapStart < 1.0)
+            continue; // (less than a beat: you just started a moment early or stopped late)
+
+        for (int t = 0; t < old.getNumTakes(); ++t)
+        {
+            const auto& clip = old.takes.empty() ? old.clip : old.takes[(size_t) t].clip;
+            // The sample of this take's clip that plays at the recording's first sample.
+            const auto offset = old.getTakeOffset (t) + (juce::int64) std::llround ((newStart - old.startBeat) * samplesPerBeat);
+
+            // Old regions only play from their start to their end: outside that, it was silent.
+            const auto playsFrom = (juce::int64) std::llround ((overlapStart - newStart) * samplesPerBeat);
+            const auto playsTo   = juce::jmin (recording.length, (juce::int64) std::llround ((overlapEnd - newStart) * samplesPerBeat));
+            const bool fullyCovered = playsFrom == 0 && playsTo >= recording.length
+                                   && offset >= 0 && offset + recording.length <= clip->getLength();
+
+            if (fullyCovered)
+            {
+                earlier.push_back ({ clip, offset - base });
+                continue;
+            }
+
+            // Only partly underneath: a new clip just as long as the recording, with the
+            // old audio where it was and silence around it.
+            juce::AudioBuffer<float> audio (clip->audio.getNumChannels(), (int) recording.length);
+            audio.clear();
+            for (auto i = playsFrom; i < playsTo; )
+            {
+                const auto source = offset + i;
+                if (source < 0) { i += -source; continue; }
+                const auto count = (int) juce::jmin (playsTo - i, clip->getLength() - source);
+                if (count <= 0)
+                    break;
+                for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+                    audio.copyFrom (ch, (int) i, clip->audio, ch, (int) source, count);
+                i += count;
+            }
+            earlier.push_back ({ std::make_shared<const AudioClip> (std::move (audio), clip->sampleRate), 0 - base });
+        }
+    }
+
+    if (earlier.empty())
+        return recording; // nothing underneath (and an ordinary recording stays ordinary)
+
+    // The recording's own takes (one, or a pass per loop) go after them.
+    if (recording.takes.empty())
+        recording.takes.push_back ({ recording.clip, 0 });
+    const int ownTake = recording.currentTake;
+    recording.takes.insert (recording.takes.begin(), earlier.begin(), earlier.end());
+    recording.currentTake = (int) earlier.size() + ownTake;
+    return recording;
+}
+
 std::vector<AudioRegion> AudioTrack::getRegions() const
 {
     const juce::SpinLock::ScopedLockType scopedLock (lock);

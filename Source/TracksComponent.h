@@ -200,13 +200,15 @@ private:
     void pushUndoSnapshot (Snapshot snapshot);
     void notifySongChanged() { if (onSongChanged) onSongChanged(); }
 
-    // Loop-recorded regions: the name plus which take, e.g. "Take 4  (take 2 of 3)".
+    // Regions with takes: the name plus which take, e.g. "Take 4  (take 2 of 3)".
+    static int numTakesOf (const AudioRegion& region) { return region.getNumTakes(); }
+    static int numTakesOf (const MidiRegion& region)  { return region.numTakes; }
     template <typename Region>
     static juce::String takeLabel (const Region& region)
     {
-        return region.numTakes > 1 ? region.name + "  (take " + juce::String (region.currentTake + 1) + " of "
-                                         + juce::String (region.numTakes) + ")"
-                                   : region.name;
+        return numTakesOf (region) > 1 ? region.name + "  (take " + juce::String (region.currentTake + 1) + " of "
+                                             + juce::String (numTakesOf (region)) + ")"
+                                       : region.name;
     }
     void showTakeMenu (int numTakes, int currentTake, std::function<void (int take)> choose);
     void addTakeItems (juce::PopupMenu& menu, int numTakes, int currentTake, std::function<void (int take)> choose);

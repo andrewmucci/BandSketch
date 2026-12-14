@@ -114,3 +114,20 @@ target_link_libraries(DrummerPreview
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# TakesCheck: a developer tool (not shipped). Checks that recording over a region
+# keeps the old audio as takes, lined up to the sample. Build and run it with:
+#   cmake --build build --config Release --target TakesCheck
+juce_add_console_app(TakesCheck PRODUCT_NAME "TakesCheck")
+set_target_properties(TakesCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(TakesCheck PRIVATE Tools/TakesCheck.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp)
+target_link_libraries(TakesCheck PRIVATE juce::juce_graphics)
+target_compile_features(TakesCheck PRIVATE cxx_std_20)
+target_compile_definitions(TakesCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(TakesCheck
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)

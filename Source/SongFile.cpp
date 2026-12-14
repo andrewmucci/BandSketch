@@ -292,11 +292,17 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
             regionXml->setAttribute ("length", juce::String (region.length));
             if (region.fadeIn > 0)  regionXml->setAttribute ("fadeIn", juce::String (region.fadeIn));
             if (region.fadeOut > 0) regionXml->setAttribute ("fadeOut", juce::String (region.fadeOut));
-            if (region.numTakes > 1)
+            // Its takes: <Take file="Audio/Take 3.wav" shift="0"/>, one each (see AudioRegion::Take).
+            if (region.takes.size() > 1)
             {
-                regionXml->setAttribute ("numTakes", region.numTakes);
                 regionXml->setAttribute ("currentTake", region.currentTake);
-                regionXml->setAttribute ("takeSpacing", juce::String (region.takeSpacing));
+                for (size_t t = 0; t < region.takes.size(); ++t)
+                {
+                    auto* takeXml = regionXml->createNewChildElement ("Take");
+                    takeXml->setAttribute ("file", storeClipInSong (*region.takes[t].clip, songFile,
+                                                                    region.name + " take " + juce::String ((int) t + 1)));
+                    takeXml->setAttribute ("shift", juce::String (region.takes[t].shift));
+                }
             }
         }
     }
@@ -333,7 +339,11 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     juce::Array<juce::File> filesInUse;
     for (const auto& track : song.tracks)
         for (const auto& region : track.regions)
+        {
             filesInUse.addIfNotAlreadyThere (region.clip->file);
+            for (const auto& take : region.takes) // (every take, not just the one playing)
+                filesInUse.addIfNotAlreadyThere (take.clip->file);
+        }
 
     // Nothing is lost for good here: the clips are still in memory, so if you undo
     // a delete after saving, the next save simply writes the WAV file again.
@@ -410,9 +420,48 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             region.fadeIn  = juce::jlimit ((juce::int64) 0, region.length, regionXml->getStringAttribute ("fadeIn").getLargeIntValue());
             region.fadeOut = juce::jlimit ((juce::int64) 0, region.length, regionXml->getStringAttribute ("fadeOut").getLargeIntValue());
 
-            region.takeSpacing = juce::jmax ((juce::int64) 0, regionXml->getStringAttribute ("takeSpacing").getLargeIntValue());
-            region.numTakes = region.takeSpacing > 0 ? juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1)) : 1;
-            region.currentTake = juce::jlimit (0, region.numTakes - 1, regionXml->getIntAttribute ("currentTake"));
+            // Takes. Now: one <Take> each. Older songs (loop recording only): numTakes
+            // passes in this one clip, takeSpacing samples apart.
+            const int savedCurrent = regionXml->getIntAttribute ("currentTake");
+            if (regionXml->getChildByName ("Take") != nullptr)
+            {
+                int index = 0, current = -1;
+                for (auto* takeXml : regionXml->getChildWithTagNameIterator ("Take"))
+                {
+                    const auto takePath = takeXml->getStringAttribute ("file");
+                    if (loadedClips.find (takePath) == loadedClips.end())
+                    {
+                        loadedClips[takePath] = AudioClip::loadFromWavFile (songFolder.getChildFile (takePath));
+                        if (loadedClips[takePath] == nullptr)
+                            warnings.add (takePath);
+                    }
+                    const auto shift = takeXml->getStringAttribute ("shift").getLargeIntValue();
+                    if (const auto takeClip = loadedClips[takePath]; takeClip != nullptr) // (a missing take is left out)
+                    {
+                        if (index == savedCurrent)
+                            current = (int) region.takes.size();
+                        region.takes.push_back ({ takeClip, shift });
+                    }
+                    ++index;
+                }
+
+                region.currentTake = juce::jmax (0, current);
+                if (current < 0 || region.takes.size() < 2) // (can't line them up: just the playing one)
+                {
+                    region.takes.clear();
+                    region.currentTake = 0;
+                }
+            }
+            else if (const auto spacing = regionXml->getStringAttribute ("takeSpacing").getLargeIntValue(); spacing > 0)
+            {
+                const int numTakes = juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1));
+                if (numTakes > 1)
+                {
+                    for (int t = 0; t < numTakes; ++t)
+                        region.takes.push_back ({ clip, t * spacing });
+                    region.currentTake = juce::jlimit (0, numTakes - 1, savedCurrent);
+                }
+            }
 
             track.regions.push_back (region);
         }

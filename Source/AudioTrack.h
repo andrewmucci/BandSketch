@@ -53,18 +53,44 @@ struct AudioRegion
     juce::int64 clipOffset = 0;            // first sample of the clip to play (for trimming, later)
     juce::int64 length = 0;                // how many samples to play
 
-    // Loop recording: one recording with several passes ("takes") one after
-    // another in the clip, takeSpacing samples apart. Picking another take just
-    // moves clipOffset by that much. (numTakes = 1: an ordinary region.)
-    int numTakes = 1, currentTake = 0;
-    juce::int64 takeSpacing = 0;
+    // Takes: other versions of this stretch of the song, one of which plays.
+    //  - Loop recording: every pass is a take (all in one clip, a cycle apart).
+    //  - Recording over a region: what was there becomes the earlier takes.
+    // Each take is a clip plus a `shift`: the region plays its current take from
+    //   clipOffset, and take t from clipOffset - takes[current].shift + takes[t].shift.
+    // (So trimming the region, which moves clipOffset, moves every take along with it.)
+    // No takes (an empty list) = an ordinary region.
+    struct Take
+    {
+        std::shared_ptr<const AudioClip> clip;
+        juce::int64 shift = 0;
+    };
+    std::vector<Take> takes;
+    int currentTake = 0;
+
+    int getNumTakes() const { return juce::jmax (1, (int) takes.size()); }
 
     void chooseTake (int take)
     {
-        take = juce::jlimit (0, numTakes - 1, take);
-        clipOffset += (take - currentTake) * takeSpacing;
-        clipOffset = juce::jlimit ((juce::int64) 0, juce::jmax ((juce::int64) 0, clip->getLength() - length), clipOffset);
+        if (takes.empty())
+            return;
+        take = juce::jlimit (0, (int) takes.size() - 1, take);
+        const auto& chosen = takes[(size_t) take];
+        clipOffset += chosen.shift - takes[(size_t) currentTake].shift;
+        clip = chosen.clip;
         currentTake = take;
+
+        // Never play past either end of the chosen take's recording.
+        clipOffset = juce::jlimit ((juce::int64) 0, juce::jmax ((juce::int64) 0, clip->getLength() - 1), clipOffset);
+        length = juce::jlimit ((juce::int64) 1, juce::jmax ((juce::int64) 1, clip->getLength() - clipOffset), length);
+    }
+
+    // Where take t's audio for the region's first sample is (in its own clip).
+    juce::int64 getTakeOffset (int take) const
+    {
+        if (takes.empty())
+            return clipOffset;
+        return clipOffset - takes[(size_t) currentTake].shift + takes[(size_t) take].shift;
     }
 
     double getEndBeat (double samplesPerBeat) const { return startBeat + (double) length / samplesPerBeat; }
@@ -115,6 +141,12 @@ public:
     // `topRegion` added on top and anything underneath it trimmed or split away.
     static std::vector<AudioRegion> placeOnTop (const std::vector<AudioRegion>& existing,
                                                 const AudioRegion& topRegion, double bpm);
+
+    // Recording over a region keeps what was there: returns `recording` with the
+    // audio of every region it covers (by at least a beat), lined up in time, added
+    // as earlier takes. The recording itself stays the current (last) take.
+    static AudioRegion keepOverlapsAsTakes (const std::vector<AudioRegion>& existing,
+                                            AudioRegion recording, double bpm);
 
     std::atomic<float> volume { 1.0f };
     std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right

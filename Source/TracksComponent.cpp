@@ -1413,10 +1413,10 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
             juce::PopupMenu menu;
             menu.addItem ("Make Instrument (Sampler)", [this, region = hit->region] { makeInstrumentFromRegion (region); });
 
-            if (hit->region.numTakes > 1)
+            if (hit->region.getNumTakes() > 1)
             {
                 menu.addSeparator();
-                addTakeItems (menu, hit->region.numTakes, hit->region.currentTake, [this, track = hit->track, id = hit->region.id] (int take)
+                addTakeItems (menu, hit->region.getNumTakes(), hit->region.currentTake, [this, track = hit->track, id = hit->region.id] (int take)
                 {
                     saveUndoState();
                     auto regions = audioTracks[track].getRegions();
@@ -2232,7 +2232,7 @@ void TracksComponent::showTakeMenu (int numTakes, int currentTake, std::function
 
 void TracksComponent::addTakeItems (juce::PopupMenu& menu, int numTakes, int currentTake, std::function<void (int take)> choose)
 {
-    menu.addSectionHeader ("Takes (from loop recording)");
+    menu.addSectionHeader ("Takes");
     for (int take = 0; take < numTakes; ++take)
         menu.addItem ("Take " + juce::String (take + 1), true, take == currentTake,
                       [choose, take] { choose (take); });
