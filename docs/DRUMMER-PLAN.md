@@ -61,3 +61,13 @@ or fine-tune them in the Step Sequencer.
         percussion comes from other libraries (check those too)
       * AVL Drumkits (Glen MacArthur) - CC BY-SA 3.0, mono, 5 velocity layers
       * Salamander Drumkit (Alexander Holm) - CC BY-SA 3.0, ~370 MB
+      Progress: FreePats kit downloaded (with your OK) to C:\dev\downloads\muldjordkit and
+      extracted. "Acoustic Kit.sfz" written next to the original: keys moved to General MIDI,
+      hi-hat choke added. Still to do:
+        - a built-in choice "builtin:drums:acoustic" ("Acoustic Kit") that loads that SFZ
+          (isDrumKit = true, so the Drummer and export treat it as drums; the 808 plays while it loads)
+        - the kit installed to Documents\BandSketch\Drum Kits\Acoustic Kit (not the Instruments
+          folder, so it isn't listed as a keyboard instrument); installer + build-installer.ps1
+        - credit in Installer\Credits.txt: MuldjordKit by Lars Muldjord (CC BY 4.0), FreePats
+          version by roberto@zenvoid.org, keys remapped by BandSketch
+        - check it in the app; render a preview
