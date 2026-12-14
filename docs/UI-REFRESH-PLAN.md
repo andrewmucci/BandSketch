@@ -60,15 +60,15 @@ a build that works and a commit.
 - [x] Instrument picker shows a short name with an icon, not a cut-off dropdown
 - [x] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
 
-## Step 4: Progressive disclosure  <- next
+## Step 4: Progressive disclosure  <- built, waiting for your test
 
-- [ ] Quantize and Strength appear only when an instrument region is selected
-- [ ] Timeline scrollbar hidden at Zoom to Fit
-- [ ] Smart Controls panel can be collapsed (B key) and starts closed on new songs
-- [ ] Status bar: two small status dots (mic, MIDI keyboard) with the driver
+- [x] Quantize and Strength appear only when an instrument region is selected
+- [x] Timeline scrollbar hidden at Zoom to Fit
+- [x] Smart Controls panel can be collapsed (B key or its button); your choice is remembered
+- [x] Status bar: two small status dots (mic, MIDI keyboard) with the driver
   details in a tooltip; drop the bold "Play a key..." text
-- [ ] A keyboard shortcut overlay (the ? key), and shortcuts named in every tooltip
-- [ ] Hide the fade handles while automation is shown, and move the VOLUME
+- [x] A keyboard shortcut overlay (the ? key), and shortcuts named in every tooltip
+- [x] Hide the fade handles while automation is shown, and move the VOLUME
   label off region names
 
 ## Step 5: First-run flow and Windows polish

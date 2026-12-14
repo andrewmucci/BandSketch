@@ -112,6 +112,9 @@ private:
     void toggleQuantize(); // the Q key
     void toggleCycle();    // the C key and the cycle button (sets up 4 bars if there's no cycle yet)
     void showFileMenu();
+    void showSmartControlsPanel (bool shouldShow); // the B key and the Smart Controls button
+    bool smartControlsShown = true;
+    void showShortcuts (bool shouldShow);          // the ? key
     void updateTopBar();   // ~30 times a second: the transport buttons and the position display
 
     //==============================================================================
@@ -226,8 +229,11 @@ private:
     bool hasUnsavedChanges = false;                // shows the dot in the title bar
     bool loadingSong = false;                      // true while applySong() sets the controls
     std::unique_ptr<juce::FileChooser> fileChooser; // the Open/Save window (kept alive while it's open)
-    juce::Label statusLabel;
-    juce::Label midiLabel;
+    DeviceStatus deviceStatus;  // the status bar's dots: audio device, MIDI keyboard
+    juce::Label statusLabel;    // brief messages ("Saved ...") next to them
+    juce::String lastNoteText;  // the last key you played (shown with the keyboard dot)
+    juce::TextButton smartControlsButton { "Smart Controls" };
+    ShortcutOverlay shortcutOverlay;
 
     // A small settings file in %APPDATA%\BandSketch that remembers your audio device.
     std::unique_ptr<juce::PropertiesFile> appSettings;

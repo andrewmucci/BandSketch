@@ -174,13 +174,21 @@ MainComponent::MainComponent()
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (13.0f));
     statusLabel.setJustificationType (juce::Justification::centredLeft);
-    statusLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+    statusLabel.setColour (juce::Label::textColourId, Theme::textMuted);
     addAndMakeVisible (statusLabel);
 
-    midiLabel.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-    midiLabel.setJustificationType (juce::Justification::centredRight);
-    midiLabel.setText ("Play a key on your MIDI keyboard...", juce::dontSendNotification);
-    addAndMakeVisible (midiLabel);
+    addAndMakeVisible (deviceStatus);
+    deviceStatus.onClick = [this] { showAudioSettings(); };
+
+    // Smart Controls: shown or tucked away (B), remembered between sessions.
+    addAndMakeVisible (smartControlsButton);
+    smartControlsButton.setWantsKeyboardFocus (false);
+    smartControlsButton.setClickingTogglesState (true);
+    smartControlsButton.setColour (juce::TextButton::buttonOnColourId, Theme::raisedDown);
+    smartControlsButton.setTooltip ("Show or hide the Smart Controls (B)");
+    smartControlsButton.onClick = [this] { showSmartControlsPanel (smartControlsButton.getToggleState()); };
+
+    addChildComponent (shortcutOverlay); // (on top of everything; shown by the ? key)
 
     midiCollector.reset (48000.0); // a safe default; updated with the real rate in prepareToPlay()
     previewCollector.reset (48000.0);
@@ -195,6 +203,8 @@ MainComponent::MainComponent()
     options.filenameSuffix = ".settings";
     appSettings = std::make_unique<juce::PropertiesFile> (options);
     countInToggle.setToggleState (appSettings->getBoolValue ("countIn", true), juce::dontSendNotification);
+    smartControlsShown = appSettings->getBoolValue ("showSmartControls", true);
+    smartControlsButton.setToggleState (smartControlsShown, juce::dontSendNotification);
     transport.countInEnabled = countInToggle.getToggleState();
 
     // Open the audio device: 2 input channels (mic), 2 output channels.
@@ -1148,6 +1158,9 @@ void MainComponent::parentHierarchyChanged()
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
+    if (shortcutOverlay.isVisible())              { showShortcuts (false); return true; } // any key closes the list
+    if (key.getTextCharacter() == '?' || key == juce::KeyPress::F1Key) { showShortcuts (true); return true; }
+    if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
     if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
@@ -1250,8 +1263,8 @@ void MainComponent::timerCallback()
 
         // Octave 3 for middle C, the same numbering GarageBand uses.
         const auto noteName = juce::MidiMessage::getMidiNoteName (lastNoteNumber.load(), true, true, 3);
-        midiLabel.setText ("Note: " + noteName + "   velocity " + juce::String (lastVelocity.load()),
-                           juce::dontSendNotification);
+        lastNoteText = noteName + " (velocity " + juce::String (lastVelocity.load()) + ")";
+        updateStatusText();
     }
 }
 
@@ -1602,16 +1615,16 @@ void MainComponent::updateQuantizeControls()
     // Called 30 times a second: make the menus show the selected region's settings.
     const auto region = tracksBody.getSelectedMidiRegion();
 
-    quantizeMenu.setEnabled (region.has_value());
+    // Only shown while an instrument region is selected.
+    regionLabel.setVisible (region.has_value());
+    quantizeMenu.setVisible (region.has_value());
+    strengthMenu.setVisible (region.has_value());
     strengthMenu.setEnabled (region.has_value() && region->quantizeGrid > 0.0);
 
     if (! region)
-    {
-        regionLabel.setText ("Select a Piano region to quantize it", juce::dontSendNotification);
         return;
-    }
 
-    regionLabel.setText (region->name + ":", juce::dontSendNotification);
+    regionLabel.setText ("Timing of \"" + region->name + "\"", juce::dontSendNotification);
     // dontSendNotification: we're SHOWING the setting, not changing it.
     quantizeMenu.setSelectedId (menuIdForGrid (region->quantizeGrid), juce::dontSendNotification);
     strengthMenu.setSelectedId (juce::roundToInt (region->quantizeStrength * 100.0f), juce::dontSendNotification);
@@ -1692,6 +1705,7 @@ void MainComponent::updateZoom()
     timelineScrollBar.setRangeLimits (0.0, timelineLengthBeats, juce::dontSendNotification);
     timelineScrollBar.setCurrentRange (timelineView.scrollBeat, width / timelineView.pixelsPerBeat, juce::dontSendNotification);
     zoomFitButton.setEnabled (! fitWholeSong);
+    timelineScrollBar.setVisible (! fitWholeSong); // nothing to scroll when the whole song fits
 }
 
 void MainComponent::zoomAround (float x, double factor)
@@ -1835,8 +1849,8 @@ void MainComponent::reconnectPreferredAudioDevice()
 
 void MainComponent::updateStatusText()
 {
-    // Two compact lines: the audio device, and the MIDI inputs.
-    juce::String text;
+    // Two dots: the audio device and the MIDI keyboard. The details go in the tooltip.
+    juce::String details;
 
     if (auto* device = deviceManager.getCurrentAudioDevice())
     {
@@ -1844,13 +1858,15 @@ void MainComponent::updateStatusText()
         const auto sampleRate = device->getCurrentSampleRate();
         const auto bufferSize = device->getCurrentBufferSizeSamples();
 
-        text << "Audio: " << setup.inputDeviceName << "  ->  " << setup.outputDeviceName
-             << "   (" << device->getTypeName() << ", " << juce::String (juce::roundToInt (sampleRate)) << " Hz, "
-             << juce::String (1000.0 * bufferSize / sampleRate, 1) << " ms)\n";
+        deviceStatus.setAudio (true, "Audio ready");
+        details << "Input: " << setup.inputDeviceName << "\nOutput: " << setup.outputDeviceName
+                << "\n" << device->getTypeName() << ", " << juce::String (juce::roundToInt (sampleRate)) << " Hz, "
+                << juce::String (1000.0 * bufferSize / sampleRate, 1) << " ms buffer";
     }
     else
     {
-        text << "Audio: no device open! Click Audio Settings.\n";
+        deviceStatus.setAudio (false, "No audio device - click to choose one");
+        details << "No audio device is open.";
     }
 
     juce::StringArray listening;
@@ -1858,10 +1874,17 @@ void MainComponent::updateStatusText()
         if (deviceManager.isMidiInputDeviceEnabled (device.identifier))
             listening.add (device.name);
 
-    text << "MIDI: " << (listening.isEmpty() ? juce::String ("no keyboard found - plug one in")
-                                             : "listening to " + listening.joinIntoString (", "));
+    if (listening.isEmpty())
+        deviceStatus.setMidi (false, "No MIDI keyboard");
+    else
+        deviceStatus.setMidi (true, listening[0] + (lastNoteText.isNotEmpty() ? "  -  " + lastNoteText : juce::String()));
 
-    statusLabel.setText (text, juce::dontSendNotification);
+    details << "\n\nMIDI: " << (listening.isEmpty() ? juce::String ("no keyboard found - plug one in")
+                                                    : "listening to " + listening.joinIntoString (", "))
+            << "\n\nClick to open the audio settings.";
+    deviceStatus.setTooltip (details);
+
+    statusLabel.setText ({}, juce::dontSendNotification); // (clears any "Saved ..." message)
 }
 
 void MainComponent::showAudioSettings()
@@ -1956,6 +1979,23 @@ void MainComponent::toggleCycle()
     updateTopBar();
 }
 
+void MainComponent::showSmartControlsPanel (bool shouldShow)
+{
+    smartControlsShown = shouldShow;
+    smartControlsButton.setToggleState (shouldShow, juce::dontSendNotification);
+    if (appSettings != nullptr)
+        appSettings->setValue ("showSmartControls", shouldShow);
+    resized();
+}
+
+void MainComponent::showShortcuts (bool shouldShow)
+{
+    shortcutOverlay.setBounds (getLocalBounds());
+    shortcutOverlay.setVisible (shouldShow);
+    if (shouldShow)
+        shortcutOverlay.toFront (false);
+}
+
 void MainComponent::showFileMenu()
 {
     juce::PopupMenu menu;
@@ -1975,6 +2015,8 @@ void MainComponent::showFileMenu()
     menu.addSeparator();
     add ("Export Song as Audio (WAV)...", "Ctrl+E", [this] { exportSong(); });
     add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
+    menu.addSeparator();
+    add ("Keyboard Shortcuts", "?", [this] { showShortcuts (true); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileButton).withMinimumWidth (280));
 }
@@ -2051,19 +2093,24 @@ void MainComponent::resized()
     countInToggle.setBounds (group.removeFromLeft (88).reduced (0, 8));
 
     // Status bar along the bottom: device info on the left, last note on the right.
-    auto statusRow = area.removeFromBottom (40);
-    midiLabel.setBounds (statusRow.removeFromRight (320));
+    auto statusRow = area.removeFromBottom (24);
+    deviceStatus.setBounds (statusRow.removeFromLeft (juce::jmin (620, statusRow.getWidth() / 2)));
     statusLabel.setBounds (statusRow);
-    area.removeFromBottom (12);
+    area.removeFromBottom (10);
+    shortcutOverlay.setBounds (getLocalBounds());
 
     // Smart Controls along the bottom, above the status bar
     // (or the Piano Roll in their place, taller, while it's open).
-    smartControls.setBounds (area.removeFromBottom (130));
-    pianoRoll.setBounds (smartControls.getBounds().withTop (smartControls.getBottom() - juce::jmin (320, area.getHeight() / 2)));
+    // (Smart Controls can be tucked away with B; an open editor always shows.)
+    const bool editorOpen = pianoRoll.isVisible() || stepSequencer.isVisible();
+    smartControls.setVisible (smartControlsShown && ! editorOpen);
+    pianoRoll.setBounds (area.withTop (area.getBottom() - juce::jmin (320, area.getHeight() / 2)));
     stepSequencer.setBounds (pianoRoll.getBounds());
-    if (pianoRoll.isVisible() || stepSequencer.isVisible())
-        area.removeFromBottom (pianoRoll.getHeight() - smartControls.getHeight());
-    area.removeFromBottom (12);
+    smartControls.setBounds (area.withTop (area.getBottom() - 130));
+    if (editorOpen)
+        area.removeFromBottom (pianoRoll.getHeight() + 12);
+    else if (smartControlsShown)
+        area.removeFromBottom (smartControls.getHeight() + 12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.
     // Region row: "Take 3:  [Quantize: 1/16 v]  [Strength: 100% v]"
@@ -2073,9 +2120,12 @@ void MainComponent::resized()
     quantizeMenu.setBounds (regionRow.removeFromLeft (190));
     regionRow.removeFromLeft (8);
     strengthMenu.setBounds (regionRow.removeFromLeft (150));
-    zoomFitButton.setBounds (regionRow.removeFromRight (110).withTrimmedRight (tracksViewport.getScrollBarThickness()));
+    regionRow.removeFromRight (tracksViewport.getScrollBarThickness());
+    zoomFitButton.setBounds (regionRow.removeFromRight (110));
     regionRow.removeFromRight (8);
-    mixerButton.setBounds (regionRow.removeFromRight (90).withTrimmedRight (tracksViewport.getScrollBarThickness()));
+    mixerButton.setBounds (regionRow.removeFromRight (90));
+    regionRow.removeFromRight (8);
+    smartControlsButton.setBounds (regionRow.removeFromRight (130));
     area.removeFromTop (8);
     mixer.setBounds (area); // (the mixer takes the whole timeline area when it's showing)
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar

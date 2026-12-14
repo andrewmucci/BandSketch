@@ -76,3 +76,35 @@ private:
     juce::TextEditor tempoEditor;
     juce::String shownKey; // what's on screen (so refresh() knows when to repaint)
 };
+
+//==============================================================================
+// The status bar's two dots: is the audio device working, and is a MIDI keyboard
+// connected? The details (driver, sample rate...) are in the tooltip. Click to
+// open the audio settings.
+class DeviceStatus : public juce::Component,
+                     public juce::SettableTooltipClient
+{
+public:
+    DeviceStatus() { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+
+    void setAudio (bool ok, const juce::String& text) { audioOk = ok; audioText = text; repaint(); }
+    void setMidi (bool ok, const juce::String& text)  { midiOk = ok; midiText = text; repaint(); }
+    std::function<void()> onClick;
+
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent& e) override { if (e.mouseWasClicked() && onClick) onClick(); }
+
+private:
+    bool audioOk = false, midiOk = false;
+    juce::String audioText, midiText;
+};
+
+//==============================================================================
+// The keyboard shortcut list (the ? key). Covers the window; any click or key closes it.
+class ShortcutOverlay : public juce::Component
+{
+public:
+    ShortcutOverlay() { setInterceptsMouseClicks (true, false); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { setVisible (false); }
+};

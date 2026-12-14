@@ -431,3 +431,105 @@ void PositionDisplay::showTimeSignatureMenu()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (timeSignatureArea))
                                                   .withMinimumWidth (timeSignatureArea.getWidth()));
 }
+
+//==============================================================================
+// DeviceStatus
+
+void DeviceStatus::paint (juce::Graphics& g)
+{
+    auto area = getLocalBounds();
+    const juce::Font font (juce::FontOptions (13.0f));
+    g.setFont (font);
+
+    const auto item = [&] (bool ok, const juce::String& text, juce::Colour offColour)
+    {
+        const float dot = 8.0f;
+        g.setColour (ok ? Theme::play : offColour);
+        g.fillEllipse ((float) area.getX(), (float) area.getCentreY() - dot * 0.5f, dot, dot);
+        area.removeFromLeft (16);
+        const int width = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, text)) + 4;
+        g.setColour (isMouseOver() ? Theme::text : Theme::textMuted);
+        g.drawText (text, area.removeFromLeft (width), juce::Justification::centredLeft, true);
+        area.removeFromLeft (22);
+    };
+
+    item (audioOk, audioText, Theme::record);   // no audio device: red (nothing will work)
+    item (midiOk, midiText, Theme::textFaint);  // no keyboard: just grey (that's fine)
+}
+
+//==============================================================================
+// ShortcutOverlay
+
+void ShortcutOverlay::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colours::black.withAlpha (0.6f));
+
+    struct Group { const char* title; std::vector<std::pair<const char*, const char*>> keys; };
+    const Group groups[] = {
+        { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" },
+                        { "C", "Cycle on / off" } } },
+        { "View",     { { "Z", "Zoom to fit the song" }, { "+  /  -", "Zoom in / out" }, { "X", "Mixer" },
+                        { "B", "Smart Controls" }, { "?", "This list" } } },
+        { "Editing",  { { "S  or  Ctrl+T", "Split at the playhead" }, { "Delete", "Delete the region" },
+                        { "Ctrl+C  /  Ctrl+V", "Copy / Paste" }, { "Ctrl+D", "Duplicate" },
+                        { "Q", "Quantize on / off" }, { "Ctrl+Z  /  Ctrl+Y", "Undo / Redo" } } },
+        { "Song",     { { "Ctrl+N", "New song" }, { "Ctrl+O", "Open" }, { "Ctrl+S", "Save" },
+                        { "Ctrl+Shift+S", "Save As" }, { "Ctrl+E", "Export as audio" } } },
+    };
+
+    // The card: two columns of two groups.
+    const int rowHeight = 24, titleHeight = 34, columnWidth = 330;
+    const auto columnHeight = [&] (int first)
+    {
+        int h = 0;
+        for (int i = first; i < first + 2; ++i)
+            h += titleHeight + (int) groups[i].keys.size() * rowHeight + 14;
+        return h;
+    };
+    const int contentHeight = juce::jmax (columnHeight (0), columnHeight (2));
+    auto card = getLocalBounds().withSizeKeepingCentre (2 * columnWidth + 3 * 28, contentHeight + 100);
+    g.setColour (Theme::surface);
+    g.fillRoundedRectangle (card.toFloat(), Theme::radiusLarge);
+    g.setColour (Theme::border);
+    g.drawRoundedRectangle (card.toFloat().reduced (0.5f), Theme::radiusLarge, 1.0f);
+
+    auto inner = card.reduced (28, 22);
+    g.setColour (Theme::text);
+    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    g.drawText ("Keyboard shortcuts", inner.removeFromTop (30), juce::Justification::centredLeft);
+    g.setColour (Theme::textFaint);
+    g.setFont (juce::FontOptions (13.0f));
+    g.drawText ("Click anywhere or press any key to close", inner.removeFromBottom (20), juce::Justification::centredLeft);
+    inner.removeFromTop (8);
+
+    for (int column = 0; column < 2; ++column)
+    {
+        auto col = inner.removeFromLeft (columnWidth);
+        inner.removeFromLeft (28);
+        for (int i = column * 2; i < column * 2 + 2; ++i)
+        {
+            g.setColour (Theme::accent.brighter (0.4f));
+            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.drawText (juce::String (groups[i].title).toUpperCase(), col.removeFromTop (titleHeight).withTrimmedTop (10),
+                        juce::Justification::centredLeft);
+            for (auto [keys, action] : groups[i].keys)
+            {
+                auto row = col.removeFromTop (rowHeight);
+                g.setColour (Theme::text);
+                g.setFont (juce::FontOptions (14.0f));
+                g.drawText (action, row.removeFromLeft (180), juce::Justification::centredLeft);
+
+                // The key(s) in a little keycap.
+                const juce::Font keyFont (juce::FontOptions (12.5f, juce::Font::bold));
+                const float keyWidth = juce::GlyphArrangement::getStringWidth (keyFont, keys) + 14.0f;
+                const auto cap = row.toFloat().removeFromLeft (keyWidth).reduced (0.0f, 2.0f);
+                g.setColour (Theme::raised);
+                g.fillRoundedRectangle (cap, Theme::radiusSmall);
+                g.setColour (Theme::textMuted);
+                g.setFont (keyFont);
+                g.drawText (keys, cap, juce::Justification::centred);
+            }
+            col.removeFromTop (14);
+        }
+    }
+}

@@ -1172,7 +1172,8 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
         drawFade (right, right - view.beatsToWidth ((double) region.getFadeOut() / samplesPerBeat));
 
     // The fade handles, while the mouse is over the region (or it's selected).
-    if ((region.id == hoveredAudioRegionId || selected) && box.getWidth() >= 40.0f)
+    // Not while the track shows its automation: then clicks edit the curve instead.
+    if ((region.id == hoveredAudioRegionId || selected) && box.getWidth() >= 40.0f && ! audioTracks[track].showAutomation)
     {
         for (const bool fadeIn : { true, false })
         {
@@ -1664,7 +1665,8 @@ void TracksComponent::mouseMove (const juce::MouseEvent& event)
     else if (const auto hit = findRegionAt (event.getPosition()))
     {
         box = getRegionBounds (hit->track, hit->region);
-        fadeHandle = getFadeHandleAt (hit->track, hit->region, event.getPosition());
+        if (! audioTracks[hit->track].showAutomation)
+            fadeHandle = getFadeHandleAt (hit->track, hit->region, event.getPosition());
         hoveredAudio = hit->region.id;
     }
 
@@ -2523,9 +2525,17 @@ void TracksComponent::drawAutomation (juce::Graphics& g, int track)
     g.setColour (juce::Colours::black.withAlpha (0.4f));
     g.fillRoundedRectangle (lane, 6.0f);
 
-    g.setColour (yellow);
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-    g.drawText ("VOLUME", lane.reduced (8.0f, 3.0f), juce::Justification::topLeft);
+    // A "VOLUME" tag in the lane's top-right corner (clear of the region names on the left).
+    {
+        const juce::Font font (juce::FontOptions (10.5f, juce::Font::bold));
+        const float width = juce::GlyphArrangement::getStringWidth (font, "VOLUME") + 14.0f;
+        const auto tag = juce::Rectangle<float> (lane.getRight() - width - 6.0f, lane.getY() + 4.0f, width, 16.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (tag, 4.0f);
+        g.setColour (yellow);
+        g.setFont (font);
+        g.drawText ("VOLUME", tag, juce::Justification::centred);
+    }
 
     if (points.empty())
     {
