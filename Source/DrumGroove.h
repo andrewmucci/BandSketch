@@ -1,0 +1,62 @@
+#pragma once
+// DrumGroove.h - the Drummer's brain: writes a drum part for you.
+//
+// It's a pattern generator, not an online AI. Each style has a few
+// hand-written grooves (where the kick and snare go), and rules add the rest:
+//
+//   Simple <-> Busy  hats on quarters, 8ths or 16ths; extra kicks; quiet
+//                    "ghost" notes on the snare; an open hat now and then
+//   Soft <-> Loud    how hard everything is hit
+//   Tempo            no 16th hats when the song is too fast for them
+//   Swing            Shuffle has a triplet feel; Hip-Hop and Funk a little
+//   Fills            a fill at the end of every 4 or 8 bars, then a crash
+//   Humanising       small changes in how hard, and exactly when, each hit
+//                    lands, so it doesn't sound like a machine gun
+//
+// The same settings always give the same part. Change `variation` for a
+// different take on the same style.
+//
+// It only uses plain C++ (no JUCE), and gives back simple DrumHits; the app
+// turns those into an ordinary MIDI region. The keys are General MIDI drums
+// (the same ones the 808 Drum Machine and the Step Sequencer use).
+
+#include <vector>
+
+struct DrumHit
+{
+    int noteNumber = 36;      // which drum (36 kick, 38 snare, 42 closed hat...)
+    int velocity = 100;       // how hard (1-127)
+    double startBeat = 0.0;   // in quarter notes, from the start of the part
+    double lengthInBeats = 0.25;
+};
+
+struct DrumGrooveSettings
+{
+    enum class Style { rock, pop, hipHop, funk, ballad, dance, shuffle };
+    static constexpr int numStyles = 7;
+
+    Style style = Style::rock;
+    float busy = 0.5f;          // 0 = simple, 1 = busy
+    float loud = 0.6f;          // 0 = soft, 1 = loud
+    int fillEvery = 4;          // a fill in the last bar of every 4 (or 8) bars; 0 = no fills
+    int variation = 0;          // same number = same part
+    double tempo = 120.0;       // beats per minute
+    int timeSigNumerator = 4, timeSigDenominator = 4;
+    bool crashAtStart = true;   // a crash cymbal on the very first beat
+};
+
+namespace DrumGroove
+{
+    // Writes `numBars` bars of drums. The hits come back sorted by startBeat.
+    std::vector<DrumHit> generate (const DrumGrooveSettings& settings, int numBars);
+
+    const char* getStyleName (DrumGrooveSettings::Style style);
+    const char* getStyleDescription (DrumGrooveSettings::Style style);
+
+    // A typical tempo for the style (for previews and suggestions).
+    double getTypicalTempo (DrumGrooveSettings::Style style);
+
+    // The General MIDI keys it uses.
+    enum Key { kick = 36, rimShot = 37, snare = 38, clap = 39, lowTom = 41, closedHat = 42,
+               midTom = 45, openHat = 46, highTom = 48, crash = 49 };
+}

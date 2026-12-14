@@ -1,0 +1,47 @@
+# The Drummer (v1.4)
+
+BandSketch is for songwriters, not drummers. The Drummer gives you a good drum
+part behind your song without programming a beat: pick a style, set two
+sliders, and it writes the drums for you at your song's tempo.
+
+It's a pattern generator, not an online AI: hand-written grooves per style,
+plus rules for variation, fills and "human" feel. It works offline, instantly,
+and the same settings always give the same part (until you ask for a new
+variation).
+
+What it writes is ordinary drum regions, so you can still move, copy, delete
+or fine-tune them in the Step Sequencer.
+
+## Step 1: The groove engine  <- built, waiting for your listen
+
+- [x] `DrumGroove` (Source/DrumGroove.h/.cpp): plain C++, no user interface
+- [x] Styles: Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle
+- [x] Simple <-> Busy: hats from quarters to 8ths to 16ths, extra kicks,
+      ghost notes, open hats
+- [x] Soft <-> Loud: how hard everything is hit (a ride cymbal option can come with the new kits)
+- [x] Tempo-aware: no 16th hats when it's too fast to play them
+- [x] Swing per style (Shuffle = triplet feel, Hip-Hop and Funk a little)
+- [x] Humanising: small changes in how hard and exactly when each hit lands
+- [x] Fills every 4 or 8 bars (or none), with a crash on the bar after
+- [x] Variation number: same number = same part; a new number = a new take
+- [x] Time signatures: 4/4 fully; 3/4, 6/8 and others get a simpler groove
+- [x] A preview tool (DrummerPreview) that writes each style to a WAV file
+      with the 808 kit, so we can listen before any user interface exists
+
+## Step 2: The Drummer panel
+
+- [ ] Shown at the bottom (where Smart Controls are) when a Drums track is selected
+- [ ] Style cards, Simple/Busy and Soft/Loud sliders, Fills menu
+- [ ] "New variation" and "Fill my song with drums" (whole song, or the loop)
+- [ ] One undo step for the whole thing
+
+## Step 3: Following the song
+
+- [ ] Fills at the end of each section and a crash on the next one
+- [ ] Drums stop at the end of the song (the last region on any track)
+- [ ] Changing the style rewrites the Drummer's regions only (not ones you made)
+
+## Step 4: More kits
+
+- [ ] 2-3 more synthesized electronic kits (no download size)
+- [ ] 1-2 acoustic kits (recorded drums, SFZ), after checking their licences

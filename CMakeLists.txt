@@ -67,6 +67,7 @@ target_sources(BandSketch PRIVATE
     Source/AudioImport.cpp
     Source/Bass808.cpp
     Source/DrumMachine808.cpp
+    Source/DrumGroove.cpp
     Source/PianoRollComponent.cpp
     Source/StepSequencerComponent.cpp)
 
@@ -87,6 +88,27 @@ target_link_libraries(BandSketch
         juce::juce_audio_utils
         juce::juce_dsp
         sfizz::static
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# DrummerPreview: a developer tool (not shipped). Writes every Drummer style
+# to WAV files with the 808 kit, and checks the groove engine.
+# It's only built when asked for:
+#   cmake --build build --config Release --target DrummerPreview
+# ---------------------------------------------------------------------------
+juce_add_console_app(DrummerPreview PRODUCT_NAME "DrummerPreview")
+set_target_properties(DrummerPreview PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(DrummerPreview PRIVATE
+    Tools/DrummerPreview.cpp
+    Source/DrumGroove.cpp
+    Source/DrumMachine808.cpp)
+target_compile_features(DrummerPreview PRIVATE cxx_std_20)
+target_compile_definitions(DrummerPreview PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(DrummerPreview
+    PRIVATE
+        juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
