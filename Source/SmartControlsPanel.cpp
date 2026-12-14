@@ -27,6 +27,10 @@ namespace
         { "Intimate Piano",     { 0.60f, 0.40f, 0.20f, 0.00f, 0.00f, 0.15f } },
         { "Concert Hall Piano", { 0.50f, 0.55f, 0.15f, 0.00f, 0.00f, 0.55f } },
         { "Lo-fi Keys",         { 0.70f, 0.15f, 0.40f, 0.45f, 0.15f, 0.20f } },
+        // Acoustic guitar through a microphone. A mic close to the guitar picks up
+        // extra boom, so Warmth is a touch below neutral (0.5) on the strummed one.
+        { "Strummed Acoustic",     { 0.42f, 0.62f, 0.40f, 0.00f, 0.00f, 0.18f } }, // clear, even strums, small room
+        { "Fingerpicked Acoustic", { 0.52f, 0.58f, 0.30f, 0.00f, 0.00f, 0.28f } }, // fuller, gentle, more space
         { "Gritty Guitar",      { 0.55f, 0.60f, 0.50f, 0.60f, 0.10f, 0.15f } },
         { "Punchy Drums",       { 0.55f, 0.60f, 0.80f, 0.15f, 0.00f, 0.10f } },
     };

@@ -1,6 +1,8 @@
 #include "MainComponent.h"
 #include "Theme.h"
 #include "MidiExport.h"
+#include "Loudness.h"
+#include "Mp3Writer.h"
 
 MainComponent::MainComponent()
 {
@@ -1446,21 +1448,56 @@ void MainComponent::exportSong()
     if (transport.isPlaying)
         togglePlay(); // stop first
 
-    // Suggest Documents\BandSketch\Exports\<song name>.wav
-    const auto exportsFolder = SongFile::getDefaultSongsFolder().getSiblingFile ("Exports");
-    exportsFolder.createDirectory();
-    const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+    // First, a small window: which kind of file, and "Make it louder"?
+    //   Format: [MP3: small, for sharing   v]
+    //   [x] Make it louder
+    const bool mp3Available = Mp3Writer::isAvailable();
+    auto* window = new juce::AlertWindow ("Export Song", "Save the whole song as one audio file.", juce::MessageBoxIconType::NoIcon, this);
+    window->addComboBox ("format", {}, "Format");
+    auto* format = window->getComboBoxComponent ("format");
+    format->addItem ("MP3: small, for sharing (about 2.4 MB a minute)", 1);
+    format->addItem ("WAV: full quality, for other music apps (about 15 MB a minute)", 2);
+    format->setItemEnabled (1, mp3Available);
+    format->setSelectedId (mp3Available && appSettings->getBoolValue ("exportMp3", true) ? 1 : 2, juce::dontSendNotification);
 
-    fileChooser = std::make_unique<juce::FileChooser> ("Export the song as a WAV file",
-                                                       exportsFolder.getChildFile (songName + ".wav"), "*.wav");
-    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
-                                  | juce::FileBrowserComponent::warnAboutOverwriting,
-                              [this] (const juce::FileChooser& chooser)
-                              {
-                                  const auto file = chooser.getResult();
-                                  if (file != juce::File())
-                                      startExport (file.withFileExtension ("wav"));
-                              });
+    auto louder = std::make_shared<juce::ToggleButton> ("Make it louder: as loud as songs on Spotify, without distortion");
+    louder->setSize (560, 30);
+    louder->setToggleState (appSettings->getBoolValue ("exportLouder", true), juce::dontSendNotification);
+    window->addCustomComponent (louder.get());
+    if (! mp3Available)
+        window->addTextBlock ("(MP3 isn't available: this copy of Windows doesn't include its MP3 encoder.)");
+    window->addButton ("Export...", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window, louder] (int result)
+    {
+        if (result != 1)
+            return;
+
+        ExportOptions options;
+        options.mp3 = window->getComboBoxComponent ("format")->getSelectedId() == 1;
+        options.louder = louder->getToggleState();
+        appSettings->setValue ("exportMp3", options.mp3);
+        appSettings->setValue ("exportLouder", options.louder);
+        appSettings->saveIfNeeded();
+
+        // Then where to save it: suggest Documents\BandSketch\Exports\<song name>.mp3
+        const juce::String extension = options.mp3 ? "mp3" : "wav";
+        const auto exportsFolder = SongFile::getDefaultSongsFolder().getSiblingFile ("Exports");
+        exportsFolder.createDirectory();
+        const auto songName = currentSongFile.existsAsFile() ? currentSongFile.getFileNameWithoutExtension() : juce::String ("Untitled");
+
+        fileChooser = std::make_unique<juce::FileChooser> ("Export the song as " + extension.toUpperCase(),
+                                                           exportsFolder.getChildFile (songName + "." + extension), "*." + extension);
+        fileChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                      | juce::FileBrowserComponent::warnAboutOverwriting,
+                                  [this, options, extension] (const juce::FileChooser& chooser)
+                                  {
+                                      const auto file = chooser.getResult();
+                                      if (file != juce::File())
+                                          startExport (file.withFileExtension (extension), options);
+                                  });
+    }), true); // (true: the window deletes itself when it closes)
 }
 
 void MainComponent::exportSongAsMidi()
@@ -1520,13 +1557,13 @@ void MainComponent::chooseMidiFileAndWrite (const juce::String& title, const juc
                               });
 }
 
-void MainComponent::startExport (const juce::File& wavFile)
+void MainComponent::startExport (const juce::File& wavFile, ExportOptions options)
 {
     auto result = std::make_shared<ExportResult>();
     juce::Component::SafePointer<MainComponent> safeThis (this);
 
     backgroundJob = std::make_unique<BackgroundJob> ("Exporting \"" + wavFile.getFileName() + "\"...",
-        [this, wavFile, result] (BackgroundJob& job) { *result = renderSongToFile (wavFile, job); },
+        [this, wavFile, options, result] (BackgroundJob& job) { *result = renderSongToFile (wavFile, options, job); },
         [safeThis, wavFile, result] (bool cancelled)
         {
             // We can't delete the job from inside its own callback, so do it a moment later.
@@ -1550,7 +1587,15 @@ void MainComponent::startExport (const juce::File& wavFile)
 
                 // Louder than full scale = the loudest moments were clipped (flattened) in the file.
                 auto message = "Saved " + wavFile.getFileName() + ".";
-                if (result->peak > 1.0f)
+                if (result->madeLouder)
+                {
+                    if (result->gainDb > 0.05)
+                        message << "\n\nMade it louder: " << juce::String (result->lufsBefore, 1) << " LUFS became "
+                                << juce::String (result->lufsAfter, 1) << " LUFS (turned up " << juce::String (result->gainDb, 1) << " dB).";
+                    else
+                        message << "\n\nIt was already loud (" << juce::String (result->lufsAfter, 1) << " LUFS), so it was left as it is.";
+                }
+                else if (result->peak > 1.0f)
                     message << "\n\nHeads up: the mix got louder than the maximum ("
                             << juce::String (juce::Decibels::gainToDecibels (result->peak), 1)
                             << " dB over), so the loudest moments are clipped. Turning some track volumes down will fix it.";
@@ -1572,7 +1617,7 @@ void MainComponent::startExport (const juce::File& wavFile)
     backgroundJob->launchThread();
 }
 
-MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job)
+MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, ExportOptions options, juce::ThreadWithProgressWindow& job)
 {
     // Runs on the export's background thread. While we hold the engine lock, the
     // audio thread plays silence and leaves the instruments and effects to us.
@@ -1600,17 +1645,13 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     // Plus 3 seconds, so the last notes, echoes and reverb can ring out.
     const auto totalSamples = (juce::int64) (endBeat * samplesPerBeat + sampleRate * 3.0);
 
-    // Open a stereo 24-bit WAV file.
-    wavFile.deleteFile();
-    std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wavFile);
-    juce::WavAudioFormat wav;
-    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
-                                                   .withSampleRate (sampleRate)
-                                                   .withNumChannels (2)
-                                                   .withBitsPerSample (24));
-    if (writer == nullptr)
+    // The whole song is made in memory first (so "Make it louder" can measure
+    // all of it), then saved. (A 5-minute song takes about 110 MB while exporting.)
+    juce::AudioBuffer<float> song;
+    try { song.setSize (2, (int) totalSamples); }
+    catch (const std::bad_alloc&)
     {
-        result.error = "Couldn't write to " + wavFile.getFullPathName() + ". Is it open in another program?";
+        result.error = "The song is too long to export in one go (not enough memory).";
         return result;
     }
 
@@ -1652,15 +1693,66 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
         mixTracks (block, 0, numSamples, noLiveMidi, -1, done == 0, songPosition, samplesPerBeat, true, noTrack, 0.0);
 
         result.peak = juce::jmax (result.peak, block.getMagnitude (0, numSamples));
-        writer->writeFromAudioSampleBuffer (block, 0, numSamples);
+        for (int ch = 0; ch < 2; ++ch)
+            song.copyFrom (ch, (int) done, block, ch, 0, numSamples);
 
         songPosition += numSamples / samplesPerBeat;
-        job.setProgress ((double) done / (double) totalSamples);
+        job.setProgress (0.7 * (double) done / (double) totalSamples);
     }
 
-    writer.reset(); // finishes and closes the file
     clearEverything(); // so the export's last reverb tail doesn't play when live audio comes back
-    result.ok = ! result.cancelled;
+    if (result.cancelled)
+        return result;
+
+    // "Make it louder"
+    if (options.louder)
+    {
+        job.setStatusMessage ("Making it louder...");
+        const auto loud = Loudness::makeLouder (song, sampleRate);
+        result.madeLouder = true;
+        result.lufsBefore = loud.lufsBefore;
+        result.lufsAfter = loud.lufsAfter;
+        result.gainDb = loud.gainDb;
+    }
+    job.setProgress (0.8);
+
+    // Save it.
+    job.setStatusMessage ("Saving " + wavFile.getFileName() + "...");
+    const auto saving = [&job] (double fraction) { job.setProgress (0.8 + 0.2 * fraction); return ! job.threadShouldExit(); };
+    if (options.mp3)
+    {
+        const auto error = Mp3Writer::write (song, sampleRate, wavFile, saving);
+        if (error == "cancelled") { result.cancelled = true; return result; }
+        if (error.isNotEmpty())   { result.error = error; return result; }
+    }
+    else
+    {
+        // A stereo 24-bit WAV file.
+        wavFile.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wavFile);
+        juce::WavAudioFormat wav;
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                       .withSampleRate (sampleRate)
+                                                       .withNumChannels (2)
+                                                       .withBitsPerSample (24));
+        if (writer == nullptr)
+        {
+            result.error = "Couldn't write to " + wavFile.getFullPathName() + ". Is it open in another program?";
+            return result;
+        }
+        constexpr int chunk = 65536;
+        for (int start = 0; start < song.getNumSamples(); start += chunk)
+        {
+            if (! saving ((double) start / song.getNumSamples()))
+            {
+                result.cancelled = true;
+                return result;
+            }
+            writer->writeFromAudioSampleBuffer (song, start, juce::jmin (chunk, song.getNumSamples() - start));
+        }
+    }
+
+    result.ok = true;
     return result;
 }
 
@@ -2268,7 +2360,7 @@ void MainComponent::showFileMenu()
     add ("Save", "Ctrl+S", [this] { saveSong(); });
     add ("Save As...", "Ctrl+Shift+S", [this] { saveSongAs(); });
     menu.addSeparator();
-    add ("Export Song as Audio (WAV)...", "Ctrl+E", [this] { exportSong(); });
+    add ("Export Song (MP3 or WAV)...", "Ctrl+E", [this] { exportSong(); });
     add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
     menu.addSeparator();
 

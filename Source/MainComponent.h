@@ -207,9 +207,16 @@ private:
     static constexpr int noTrack = -100;
     void exportSong(); // Ctrl+E
     void importFiles (juce::Array<juce::File> files, int trackIndex, double startBeat);
-    void startExport (const juce::File& wavFile);
-    struct ExportResult { bool ok = false; bool cancelled = false; float peak = 0.0f; juce::String error; };
-    ExportResult renderSongToFile (const juce::File& wavFile, juce::ThreadWithProgressWindow& job);
+    // Export: as MP3 (small, for sharing) or WAV (full quality), and optionally
+    // "Make it louder" (up to -14 LUFS, like released songs; see Loudness.h).
+    struct ExportOptions { bool mp3 = true; bool louder = true; };
+    void startExport (const juce::File& file, ExportOptions options);
+    struct ExportResult
+    {
+        bool ok = false; bool cancelled = false; float peak = 0.0f; juce::String error;
+        bool madeLouder = false; double lufsBefore = 0.0, lufsAfter = 0.0, gainDb = 0.0;
+    };
+    ExportResult renderSongToFile (const juce::File& file, ExportOptions options, juce::ThreadWithProgressWindow& job);
     juce::SpinLock engineLock; // Export holds it; the audio thread plays silence meanwhile
     void mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
                     const juce::MidiBuffer& liveMidi, int liveInstrument, bool releaseNotes,
