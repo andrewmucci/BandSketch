@@ -78,8 +78,9 @@ private:
     void enableAllMidiInputs();
     void updateStatusText();
     void showAudioSettings();
-    void saveAudioSettings();             // only called when YOU close the settings dialog
+    void saveAudioSettings();             // only called for YOUR choices (in the settings dialog)
     void reconnectPreferredAudioDevice(); // switch back to your device when it's plugged in again
+    bool audioSettingsOpen = false;       // while the dialog is open, device changes are your choice
 
     // Transport
     void togglePlay();

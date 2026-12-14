@@ -1941,9 +1941,19 @@ void MainComponent::scrollBarMoved (juce::ScrollBar*, double newRangeStart)
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     // Something changed: a device was plugged in or unplugged, or settings were changed.
-    // NOTE: we deliberately do NOT save here. If your USB mic is unplugged, Windows falls
-    // back to the laptop's speakers and mic, and saving that would forget your choice.
-    reconnectPreferredAudioDevice();
+    if (audioSettingsOpen)
+    {
+        // You're picking devices in Audio Settings: that's your new choice. Save it straight
+        // away (so reconnecting below never switches you back to your OLD choice).
+        saveAudioSettings();
+    }
+    else
+    {
+        // A device came or went by itself. We deliberately do NOT save here: if your USB mic
+        // is unplugged, Windows falls back to the laptop's speakers and mic, and saving that
+        // would forget your choice. Instead, go back to your device if it's here again.
+        reconnectPreferredAudioDevice();
+    }
     updateStatusText();
 }
 
@@ -2029,6 +2039,9 @@ void MainComponent::updateStatusText()
 
 void MainComponent::showAudioSettings()
 {
+    if (audioSettingsOpen)
+        return; // (it's already open)
+
     // JUCE's ready-made device picker (the same panel you saw in AudioPluginHost),
     // with one addition: when the dialog closes, it saves your choice.
     struct SettingsPanel : public juce::AudioDeviceSelectorComponent
@@ -2048,10 +2061,14 @@ void MainComponent::showAudioSettings()
     selector->setSize (520, 480);
 
     // SafePointer becomes null if MainComponent is gone (e.g. the app is quitting).
+    audioSettingsOpen = true;
     selector->onClose = [safeThis = juce::Component::SafePointer<MainComponent> (this)]
     {
         if (safeThis != nullptr)
+        {
+            safeThis->audioSettingsOpen = false;
             safeThis->saveAudioSettings();
+        }
     };
 
     juce::DialogWindow::LaunchOptions options;
