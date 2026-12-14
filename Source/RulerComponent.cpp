@@ -27,7 +27,7 @@ void RulerComponent::paint (juce::Graphics& g)
     // If bars are narrow, only number every 2nd or 4th bar so the labels don't overlap.
     const int labelEvery = barWidth >= 28.0f ? 1 : (barWidth >= 14.0f ? 2 : 4);
 
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (juce::FontOptions (Theme::textBody));
 
     for (int bar = (int) view.firstVisibleBar (beatsPerBar); ; ++bar)
     {
@@ -36,7 +36,7 @@ void RulerComponent::paint (juce::Graphics& g)
             break;
 
         // Bar line + number.
-        g.setColour (juce::Colours::grey);
+        g.setColour (Theme::textMuted);
         g.fillRect (x, 8.0f, 1.0f, (float) getHeight() - 8.0f);
 
         if (bar % labelEvery == 0)
@@ -63,14 +63,14 @@ void RulerComponent::paint (juce::Graphics& g)
             // Beat numbers (1.2, 1.3...) once there's room for them.
             if (view.beatsToWidth (beatsPerClick) >= 60.0f)
             {
-                g.setColour (juce::Colours::grey);
-                g.setFont (juce::FontOptions (11.0f));
+                g.setColour (Theme::textMuted);
+                g.setFont (juce::FontOptions (Theme::textCaption));
                 for (int click = 1; click < transport.timeSigNumerator.load(); ++click)
                     g.drawText (juce::String (bar + 1) + "." + juce::String (click + 1),
                                 juce::Rectangle<float> (view.beatToX (bar * beatsPerBar + click * beatsPerClick) + 3.0f,
                                                         (float) getHeight() / 2.0f, 40.0f, (float) getHeight() / 2.0f - 4.0f),
                                 juce::Justification::centredLeft);
-                g.setFont (juce::FontOptions (13.0f));
+                g.setFont (juce::FontOptions (Theme::textBody));
             }
         }
     }

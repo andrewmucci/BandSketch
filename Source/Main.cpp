@@ -48,30 +48,44 @@ private:
             : DocumentWindow (name, Theme::background, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);              // normal Windows title bar
-            setContentOwned (new MainComponent(), true); // put our UI inside the window
+            auto* content = new MainComponent(); // (this also applies your saved interface size)
+            setContentOwned (content, true);     // put our UI inside the window
             setResizable (true, true);
-            setResizeLimits (900, 600, 10000, 10000);
+            fitOnScreen();
 
-            // Fit on the screen: never bigger than the space above the taskbar
-            // (on a laptop with display scaling that's often under 880 pixels
-            // tall), and centred in it, so the title bar is always visible.
-            if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-            {
-                const auto screen = display->userBounds.toNearestInt().reduced (8);
-                const int titleBarSpace = 32; // (the native title bar is added outside our size)
-                const int width = juce::jmin (getWidth(), screen.getWidth());
-                const int height = juce::jmin (getHeight(), screen.getHeight() - titleBarSpace);
-                setBounds (juce::Rectangle<int> (width, height).withCentre (screen.getCentre())
-                                                               .withY (screen.getY() + titleBarSpace
-                                                                       + juce::jmax (0, (screen.getHeight() - titleBarSpace - height) / 2)));
-            }
-            else
-            {
-                centreWithSize (getWidth(), getHeight());
-            }
+            // A new interface size makes everything bigger or smaller, the window too: fit it again.
+            content->onInterfaceSizeChanged = [this] { if (! isFullScreen()) fitOnScreen(); };
 
             setVisible (true);
             getContentComponent()->grabKeyboardFocus(); // so the spacebar works straight away
+        }
+
+        // Fit on the screen: never bigger than the space above the taskbar (on a
+        // laptop with display scaling that's often under 880 pixels tall), and
+        // centred in it, so the title bar is always visible. (Sizes here are in the
+        // app's own units, so they already allow for the interface size.)
+        void fitOnScreen()
+        {
+            const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+            if (display == nullptr)
+            {
+                setResizeLimits (900, 600, 10000, 10000);
+                centreWithSize (getWidth(), getHeight());
+                return;
+            }
+
+            const auto screen = display->userBounds.toNearestInt().reduced (8);
+            const int titleBarSpace = 32; // (the native title bar is added outside our size)
+            const int availableHeight = screen.getHeight() - titleBarSpace;
+
+            // The smallest the window may be: 900 x 600, or less if the screen (at this size) is smaller.
+            setResizeLimits (juce::jmin (900, screen.getWidth()), juce::jmin (600, availableHeight), 10000, 10000);
+
+            const int width = juce::jmin (getWidth(), screen.getWidth());
+            const int height = juce::jmin (getHeight(), availableHeight);
+            setBounds (juce::Rectangle<int> (width, height).withCentre (screen.getCentre())
+                                                           .withY (screen.getY() + titleBarSpace
+                                                                   + juce::jmax (0, (availableHeight - height) / 2)));
         }
 
         void closeButtonPressed() override

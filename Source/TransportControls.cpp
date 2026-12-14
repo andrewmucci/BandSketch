@@ -48,7 +48,7 @@ void IconButton::paintButton (juce::Graphics& g, bool isHighlighted, bool isDown
     }
 
     // Icon then text, centred together.
-    const juce::Font font (juce::FontOptions (14.0f));
+    const juce::Font font { juce::FontOptions (Theme::textLabel) };
     const float textWidth = juce::GlyphArrangement::getStringWidth (font, label);
     const float total = iconSize + 8.0f + textWidth;
     auto content = area.withSizeKeepingCentre (total, area.getHeight());
@@ -175,7 +175,7 @@ PositionDisplay::PositionDisplay (Transport& t) : transport (t)
     addChildComponent (tempoEditor);
     tempoEditor.setJustification (juce::Justification::centred);
     tempoEditor.setInputRestrictions (5, "0123456789.");
-    tempoEditor.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    tempoEditor.setFont (juce::FontOptions (Theme::textLarge, juce::Font::bold));
     tempoEditor.setColour (juce::TextEditor::backgroundColourId, Theme::raised);
     tempoEditor.onReturnKey = [this] { finishTypingTempo (true); };
     tempoEditor.onEscapeKey = [this] { finishTypingTempo (false); };
@@ -231,8 +231,8 @@ void PositionDisplay::paint (juce::Graphics& g)
     const int clickInBar = ((click % clicksPerBar) + clicksPerBar) % clicksPerBar;
     const bool countingIn = playing && transport.isRecording && position < transport.recordStartPosition;
 
-    const juce::Font captionFont (juce::FontOptions (10.0f, juce::Font::bold));
-    const juce::Font valueFont (juce::FontOptions (21.0f, juce::Font::bold));
+    const juce::Font captionFont { juce::FontOptions (Theme::textCaption, juce::Font::bold) };
+    const juce::Font valueFont { juce::FontOptions (Theme::textLarge, juce::Font::bold) };
 
     const auto drawSection = [&] (juce::Rectangle<int> area, const juce::String& caption, const juce::String& value,
                                   juce::Colour valueColour, bool highlight)
@@ -438,7 +438,7 @@ void PositionDisplay::showTimeSignatureMenu()
 void DeviceStatus::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds();
-    const juce::Font font (juce::FontOptions (13.0f));
+    const juce::Font font { juce::FontOptions (Theme::textBody) };
     g.setFont (font);
 
     const auto item = [&] (bool ok, const juce::String& text, juce::Colour offColour)
@@ -469,7 +469,7 @@ void ShortcutOverlay::paint (juce::Graphics& g)
         { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" },
                         { "C", "Cycle on / off" } } },
         { "View",     { { "Z", "Zoom to fit the song" }, { "+  /  -", "Zoom in / out" }, { "X", "Mixer" },
-                        { "B", "Smart Controls" }, { "?", "This list" } } },
+                        { "B", "Smart Controls" }, { "Ctrl+  /  Ctrl-", "Interface size" }, { "?", "This list" } } },
         { "Editing",  { { "S  or  Ctrl+T", "Split at the playhead" }, { "Delete", "Delete the region" },
                         { "Ctrl+C  /  Ctrl+V", "Copy / Paste" }, { "Ctrl+D", "Duplicate" },
                         { "Q", "Quantize on / off" }, { "Ctrl+Z  /  Ctrl+Y", "Undo / Redo" } } },
@@ -495,10 +495,10 @@ void ShortcutOverlay::paint (juce::Graphics& g)
 
     auto inner = card.reduced (28, 22);
     g.setColour (Theme::text);
-    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textLarge, juce::Font::bold));
     g.drawText ("Keyboard shortcuts", inner.removeFromTop (30), juce::Justification::centredLeft);
     g.setColour (Theme::textFaint);
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (juce::FontOptions (Theme::textBody));
     g.drawText ("Click anywhere or press any key to close", inner.removeFromBottom (20), juce::Justification::centredLeft);
     inner.removeFromTop (8);
 
@@ -509,18 +509,18 @@ void ShortcutOverlay::paint (juce::Graphics& g)
         for (int i = column * 2; i < column * 2 + 2; ++i)
         {
             g.setColour (Theme::accent.brighter (0.4f));
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (juce::FontOptions (Theme::textSmall, juce::Font::bold));
             g.drawText (juce::String (groups[i].title).toUpperCase(), col.removeFromTop (titleHeight).withTrimmedTop (10),
                         juce::Justification::centredLeft);
             for (auto [keys, action] : groups[i].keys)
             {
                 auto row = col.removeFromTop (rowHeight);
                 g.setColour (Theme::text);
-                g.setFont (juce::FontOptions (14.0f));
+                g.setFont (juce::FontOptions (Theme::textLabel));
                 g.drawText (action, row.removeFromLeft (180), juce::Justification::centredLeft);
 
                 // The key(s) in a little keycap.
-                const juce::Font keyFont (juce::FontOptions (12.5f, juce::Font::bold));
+                const juce::Font keyFont { juce::FontOptions (Theme::textSmall, juce::Font::bold) };
                 const float keyWidth = juce::GlyphArrangement::getStringWidth (keyFont, keys) + 14.0f;
                 const auto cap = row.toFloat().removeFromLeft (keyWidth).reduced (0.0f, 2.0f);
                 g.setColour (Theme::raised);

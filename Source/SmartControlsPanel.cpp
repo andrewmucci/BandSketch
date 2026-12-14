@@ -128,16 +128,16 @@ void SmartControlsPanel::paint (juce::Graphics& g)
     g.fillRoundedRectangle (title.removeFromLeft (6).toFloat(), 3.0f);
     title.removeFromLeft (12);
 
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (13.0f));
+    g.setColour (Theme::textMuted);
+    g.setFont (juce::FontOptions (Theme::textBody));
     g.drawText ("SMART CONTROLS", title.removeFromTop (18), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textLarge, juce::Font::bold));
     g.drawText (trackName, title.removeFromTop (28), juce::Justification::centredLeft);
 
     // A name under each knob.
     g.setColour (juce::Colours::lightgrey);
-    g.setFont (juce::FontOptions (14.0f));
+    g.setFont (juce::FontOptions (Theme::textLabel));
     for (int i = 0; i < TrackEffects::numKnobs; ++i)
     {
         const auto knobArea = knobs[(size_t) i].getBounds();

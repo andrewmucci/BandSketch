@@ -53,7 +53,7 @@ public:
 
             addAndMakeVisible (panLabel);
             panLabel.setJustificationType (juce::Justification::centred);
-            panLabel.setFont (juce::FontOptions (12.0f));
+            panLabel.setFont (juce::FontOptions (Theme::textSmall));
             panLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
 
             for (auto* button : { &muteButton, &soloButton })
@@ -85,7 +85,7 @@ public:
 
         addAndMakeVisible (volumeLabel);
         volumeLabel.setJustificationType (juce::Justification::centred);
-        volumeLabel.setFont (juce::FontOptions (12.0f));
+        volumeLabel.setFont (juce::FontOptions (Theme::textSmall));
         volumeLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
 
         refresh();
@@ -129,7 +129,7 @@ public:
         g.setColour (info.colour);
         g.fillRoundedRectangle (bounds.withHeight (6.0f), 3.0f);
         g.setColour (juce::Colours::white);
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.setFont (juce::FontOptions (Theme::textBody, juce::Font::bold));
         g.drawFittedText (info.name, nameArea, juce::Justification::centred, 2);
 
         // The meter: green, yellow near the top, red if it's clipping.

@@ -64,8 +64,8 @@ MainComponent::MainComponent()
     // Each menu item's ID is the grid size in 1/1000ths of a beat (0 = Off),
     // or the strength in percent.
     addAndMakeVisible (regionLabel);
-    regionLabel.setFont (juce::FontOptions (14.0f));
-    regionLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+    regionLabel.setFont (juce::FontOptions (Theme::textLabel));
+    regionLabel.setColour (juce::Label::textColourId, Theme::textMuted);
 
     addAndMakeVisible (quantizeMenu);
     quantizeMenu.addItem ("Quantize: Off", 1);
@@ -172,7 +172,7 @@ MainComponent::MainComponent()
     tracksBody.onFilesDropped = [this] (juce::Array<juce::File> files, int track, double beat) { importFiles (files, track, beat); };
 
     // --- Status ---
-    statusLabel.setFont (juce::FontOptions (13.0f));
+    statusLabel.setFont (juce::FontOptions (Theme::textBody));
     statusLabel.setJustificationType (juce::Justification::centredLeft);
     statusLabel.setColour (juce::Label::textColourId, Theme::textMuted);
     addAndMakeVisible (statusLabel);
@@ -204,6 +204,7 @@ MainComponent::MainComponent()
     appSettings = std::make_unique<juce::PropertiesFile> (options);
     countInToggle.setToggleState (appSettings->getBoolValue ("countIn", true), juce::dontSendNotification);
     smartControlsShown = appSettings->getBoolValue ("showSmartControls", true);
+    juce::Desktop::getInstance().setGlobalScaleFactor ((float) appSettings->getDoubleValue ("interfaceSize", 1.0));
     smartControlsButton.setToggleState (smartControlsShown, juce::dontSendNotification);
     transport.countInEnabled = countInToggle.getToggleState();
 
@@ -1160,6 +1161,27 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     if (shortcutOverlay.isVisible())              { showShortcuts (false); return true; } // any key closes the list
     if (key.getTextCharacter() == '?' || key == juce::KeyPress::F1Key) { showShortcuts (true); return true; }
+
+    // Interface size: Ctrl + / Ctrl - step through the sizes, Ctrl 0 goes back to 100%.
+    {
+        const auto ctrlKey = juce::ModifierKeys::ctrlModifier;
+        const auto ctrlShiftKey = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
+        const float current = juce::Desktop::getInstance().getGlobalScaleFactor();
+        const auto step = [&] (int direction)
+        {
+            // The next size up (or down) from where we are now.
+            float next = current;
+            if (direction > 0) { for (auto size : interfaceSizes) if (size > current + 0.01f) { next = size; break; } }
+            else               { for (auto size : interfaceSizes) if (size < current - 0.01f) next = size; }
+            setInterfaceSize (next);
+        };
+        if (key == juce::KeyPress ('=', ctrlKey, 0) || key == juce::KeyPress ('=', ctrlShiftKey, 0)
+             || key == juce::KeyPress ('+', ctrlKey, 0) || key == juce::KeyPress (juce::KeyPress::numberPadAdd, ctrlKey, 0))
+                                                      { step (+1); return true; }
+        if (key == juce::KeyPress ('-', ctrlKey, 0) || key == juce::KeyPress (juce::KeyPress::numberPadSubtract, ctrlKey, 0))
+                                                      { step (-1); return true; }
+        if (key == juce::KeyPress ('0', ctrlKey, 0))  { setInterfaceSize (1.0f); return true; }
+    }
     if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
@@ -1597,7 +1619,7 @@ void MainComponent::updateSmartControls()
     else if (track >= 0 && track < audioTracks.size())
         smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects);
     else
-        smartControls.showTrack ({}, juce::Colours::grey, nullptr);
+        smartControls.showTrack ({}, Theme::textMuted, nullptr);
 }
 
 //==============================================================================
@@ -1988,6 +2010,27 @@ void MainComponent::showSmartControlsPanel (bool shouldShow)
     resized();
 }
 
+void MainComponent::setInterfaceSize (float scale)
+{
+    scale = juce::jlimit (interfaceSizes[0], interfaceSizes[std::size (interfaceSizes) - 1], scale);
+    if (std::abs (scale - juce::Desktop::getInstance().getGlobalScaleFactor()) < 0.001f)
+        return;
+
+    juce::Desktop::getInstance().setGlobalScaleFactor (scale);
+    if (appSettings != nullptr)
+        appSettings->setValue ("interfaceSize", (double) scale);
+    if (onInterfaceSizeChanged)
+        onInterfaceSizeChanged();
+
+    // Say what happened for a couple of seconds (in the status bar).
+    statusLabel.setText ("Interface size " + juce::String (juce::roundToInt (scale * 100.0f)) + "%", juce::dontSendNotification);
+    juce::Timer::callAfterDelay (2500, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safeThis != nullptr)
+            safeThis->updateStatusText();
+    });
+}
+
 void MainComponent::showShortcuts (bool shouldShow)
 {
     shortcutOverlay.setBounds (getLocalBounds());
@@ -2016,6 +2059,16 @@ void MainComponent::showFileMenu()
     add ("Export Song as Audio (WAV)...", "Ctrl+E", [this] { exportSong(); });
     add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
     menu.addSeparator();
+
+    // Interface size: a submenu with the sizes, the current one ticked.
+    juce::PopupMenu sizes;
+    const float current = juce::Desktop::getInstance().getGlobalScaleFactor();
+    for (auto size : interfaceSizes)
+        sizes.addItem (juce::String (juce::roundToInt (size * 100.0f)) + "%" + (size == 1.0f ? "  (normal)" : ""),
+                       true, std::abs (size - current) < 0.01f, [this, size] { setInterfaceSize (size); });
+    sizes.addSeparator();
+    sizes.addItem ("Bigger:  Ctrl +   Smaller:  Ctrl -   Normal:  Ctrl 0", false, false, nullptr);
+    menu.addSubMenu ("Interface Size (" + juce::String (juce::roundToInt (current * 100.0f)) + "%)", sizes);
     add ("Keyboard Shortcuts", "?", [this] { showShortcuts (true); });
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileButton).withMinimumWidth (280));
@@ -2116,16 +2169,22 @@ void MainComponent::resized()
     // Region row: "Take 3:  [Quantize: 1/16 v]  [Strength: 100% v]"
     area.removeFromTop (12);
     auto regionRow = area.removeFromTop (28);
-    regionLabel.setBounds (regionRow.removeFromLeft (TrackLayout::laneLeft));
-    quantizeMenu.setBounds (regionRow.removeFromLeft (190));
-    regionRow.removeFromLeft (8);
-    strengthMenu.setBounds (regionRow.removeFromLeft (150));
+
+    // The view buttons on the right come first, so they always fit...
     regionRow.removeFromRight (tracksViewport.getScrollBarThickness());
     zoomFitButton.setBounds (regionRow.removeFromRight (110));
     regionRow.removeFromRight (8);
     mixerButton.setBounds (regionRow.removeFromRight (90));
     regionRow.removeFromRight (8);
     smartControlsButton.setBounds (regionRow.removeFromRight (130));
+    regionRow.removeFromRight (16);
+
+    // ...and the quantize controls (shown while a region is selected) get what's left.
+    const int menusWidth = 190 + 8 + 150;
+    regionLabel.setBounds (regionRow.removeFromLeft (juce::jlimit (0, TrackLayout::laneLeft, regionRow.getWidth() - menusWidth)));
+    quantizeMenu.setBounds (regionRow.removeFromLeft (190));
+    regionRow.removeFromLeft (8);
+    strengthMenu.setBounds (regionRow.removeFromLeft (150));
     area.removeFromTop (8);
     mixer.setBounds (area); // (the mixer takes the whole timeline area when it's showing)
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar

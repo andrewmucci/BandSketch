@@ -1024,8 +1024,8 @@ void TracksComponent::paint (juce::Graphics& g)
 
         if (regions.empty() && ! midiRecorder.isRecording())
         {
-            g.setColour (juce::Colours::grey);
-            g.setFont (juce::FontOptions (14.0f));
+            g.setColour (Theme::textMuted);
+            g.setFont (juce::FontOptions (Theme::textLabel));
             g.drawText (recordTrackIndex == TrackLayout::instrumentTrack (index) ? "Press R to record your keyboard here"
                         : index == liveInstrumentIndex ? "Your keyboard plays this track  -  click here to record it"
                                                        : "Click here to play this track with your keyboard",
@@ -1046,8 +1046,8 @@ void TracksComponent::paint (juce::Graphics& g)
 
         if (regions.empty() && track == recordTrackIndex && ! recorder.isRecording())
         {
-            g.setColour (juce::Colours::grey);
-            g.setFont (juce::FontOptions (14.0f));
+            g.setColour (Theme::textMuted);
+            g.setFont (juce::FontOptions (Theme::textLabel));
             g.drawText ("Click the ruler to pick a start bar, then press R to record",
                         getLaneArea (getRowOf (track)).reduced (12, 0), juce::Justification::centredLeft);
         }
@@ -1090,7 +1090,7 @@ void TracksComponent::paint (juce::Graphics& g)
 
         if (dropHighlight->track >= audioTracks.size())
         {
-            g.setFont (juce::FontOptions (15.0f));
+            g.setFont (juce::FontOptions (Theme::textControl));
             g.drawText ("Drop here for a new track", lane.reduced (12.0f, 0.0f).withLeft (beatToX (dropHighlight->beat) + 12.0f),
                         juce::Justification::centredLeft);
         }
@@ -1137,7 +1137,7 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
     g.setColour (selected ? juce::Colours::white : trackColour);
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textCaption, juce::Font::bold));
     g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f).withTrimmedLeft (box.getWidth() >= 40.0f ? 10.0f : 0.0f), // (room for the fade-in handle)
                 juce::Justification::topLeft);
 
@@ -1948,7 +1948,7 @@ void TracksComponent::drawMidiRegion (juce::Graphics& g, int index, const MidiRe
     g.setColour (selected ? juce::Colours::white : trackColour);
     g.drawRoundedRectangle (box, 5.0f, selected ? 2.0f : 1.5f);
 
-    g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textCaption, juce::Font::bold));
     g.drawText (takeLabel (region), box.reduced (6.0f, 2.0f), juce::Justification::topLeft);
 
     drawNotes (g, box, region, trackColour.brighter (selected ? 0.6f : 0.3f));
@@ -2527,7 +2527,7 @@ void TracksComponent::drawAutomation (juce::Graphics& g, int track)
 
     // A "VOLUME" tag in the lane's top-right corner (clear of the region names on the left).
     {
-        const juce::Font font (juce::FontOptions (10.5f, juce::Font::bold));
+        const juce::Font font { juce::FontOptions (Theme::textCaption, juce::Font::bold) };
         const float width = juce::GlyphArrangement::getStringWidth (font, "VOLUME") + 14.0f;
         const auto tag = juce::Rectangle<float> (lane.getRight() - width - 6.0f, lane.getY() + 4.0f, width, 16.0f);
         g.setColour (juce::Colours::black.withAlpha (0.55f));
@@ -2545,7 +2545,7 @@ void TracksComponent::drawAutomation (juce::Graphics& g, int track)
         g.setColour (yellow.withAlpha (0.7f));
         g.drawDashedLine ({ lane.getX(), y, lane.getRight(), y }, dashes, 2, 1.5f);
         g.setColour (juce::Colours::lightgrey);
-        g.setFont (juce::FontOptions (13.0f));
+        g.setFont (juce::FontOptions (Theme::textBody));
         g.drawText ("Click to add volume points, then drag them (double-click one to delete it)",
                     lane.reduced (12.0f, 0.0f).withTrimmedTop (lane.getHeight() * 0.35f), juce::Justification::centredLeft);
         return;
@@ -2580,7 +2580,7 @@ void TracksComponent::drawAutomation (juce::Graphics& g, int track)
                                                : juce::String (juce::roundToInt (value * 100.0f)) + "%  ("
                                                      + juce::String (juce::Decibels::gainToDecibels (value), 1) + " dB)";
             g.setColour (juce::Colours::white);
-            g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+            g.setFont (juce::FontOptions (Theme::textSmall, juce::Font::bold));
             g.drawText (text, juce::Rectangle<float> (centre.x + 9.0f, centre.y - 18.0f, 140.0f, 16.0f), juce::Justification::centredLeft);
         }
     }

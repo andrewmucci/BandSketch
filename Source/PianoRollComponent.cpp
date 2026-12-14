@@ -1,4 +1,5 @@
 #include "PianoRollComponent.h"
+#include "Theme.h"
 
 namespace
 {
@@ -29,7 +30,7 @@ PianoRollComponent::PianoRollComponent (Transport& transportToUse) : transport (
 
     // Velocity: how hard the selected notes are played (1-127).
     addAndMakeVisible (velocityLabel);
-    velocityLabel.setFont (juce::FontOptions (13.0f));
+    velocityLabel.setFont (juce::FontOptions (Theme::textBody));
     velocityLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
     velocityLabel.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (velocitySlider);
@@ -167,14 +168,14 @@ void PianoRollComponent::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2b2d31));
     g.fillRect (header);
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textLabel, juce::Font::bold));
     g.drawText ("Piano Roll" + (region ? "  -  " + region->name + "  (" + trackName + ")" : juce::String()),
                 header.withTrimmedLeft (10).withTrimmedRight (470), juce::Justification::centredLeft);
 
     if (! region)
     {
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (15.0f));
+        g.setColour (Theme::textMuted);
+        g.setFont (juce::FontOptions (Theme::textControl));
         g.drawText ("This region was deleted. Double-click a MIDI region to edit it.",
                     getLocalBounds().withTrimmedTop (headerHeight), juce::Justification::centred);
         return;
@@ -243,7 +244,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
             if (isBar && barIndex % barsPerNumber == 0)
             {
                 g.setColour (juce::Colours::lightgrey);
-                g.setFont (juce::FontOptions (12.0f));
+                g.setFont (juce::FontOptions (Theme::textSmall));
                 g.drawText (juce::String (barIndex + 1), (int) x + 4, ruler.getY() + 2, 40, 14, juce::Justification::centredLeft);
             }
         }
@@ -351,7 +352,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
         if (key % 12 == 0) // label every C: "C3" = middle C (60), like GarageBand
         {
             g.setColour (juce::Colours::black);
-            g.setFont (juce::FontOptions (10.0f));
+            g.setFont (juce::FontOptions (Theme::textCaption));
             g.drawText ("C" + juce::String (key / 12 - 2), keyBox.withTrimmedRight (3), juce::Justification::centredRight);
         }
     }

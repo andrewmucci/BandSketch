@@ -57,6 +57,12 @@ public:
     // `continueWith`, unless you pressed Cancel. (Used by New, Open and quitting.)
     void askToSaveChanges (std::function<void()> continueWith);
 
+    // Interface size (Ctrl + / Ctrl - / Ctrl 0, or File > Interface Size): makes
+    // everything bigger or smaller, like zoom in a web browser. Remembered.
+    void setInterfaceSize (float scale);
+    std::function<void()> onInterfaceSizeChanged; // (the window fits itself on the screen again)
+    static constexpr float interfaceSizes[] = { 0.9f, 1.0f, 1.1f, 1.25f, 1.5f };
+
 private:
     // Called on a background MIDI thread whenever a key/knob/pad sends something.
     void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& message) override;

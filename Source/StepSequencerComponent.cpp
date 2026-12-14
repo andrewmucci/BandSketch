@@ -1,4 +1,5 @@
 #include "StepSequencerComponent.h"
+#include "Theme.h"
 
 namespace
 {
@@ -272,14 +273,14 @@ void StepSequencerComponent::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff2b2d31));
     g.fillRect (header);
     g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textLabel, juce::Font::bold));
     g.drawText ("Step Sequencer" + (region ? "  -  " + region->name + "  (" + trackName + ")" : juce::String()),
                 header.withTrimmedLeft (10).withTrimmedRight (330), juce::Justification::centredLeft);
 
     if (! region)
     {
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (15.0f));
+        g.setColour (Theme::textMuted);
+        g.setFont (juce::FontOptions (Theme::textControl));
         g.drawText ("This pattern was deleted.", getLocalBounds().withTrimmedTop (headerHeight), juce::Justification::centred);
         return;
     }
@@ -301,7 +302,7 @@ void StepSequencerComponent::paint (juce::Graphics& g)
                                 ? (int) ((position - region->startBeat) / stepLength) : -1;
 
     // --- Drum names ---
-    g.setFont (juce::FontOptions (13.0f));
+    g.setFont (juce::FontOptions (Theme::textBody));
     for (size_t row = 0; row < rows.size(); ++row)
     {
         const auto cell = getCellBounds ((int) row, 0, numSteps);

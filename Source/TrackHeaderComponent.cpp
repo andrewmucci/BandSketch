@@ -39,7 +39,7 @@ TrackHeaderComponent::TrackHeaderComponent()
     addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
 
     addChildComponent (nameEditor);
-    nameEditor.setFont (juce::FontOptions (17.0f, juce::Font::bold));
+    nameEditor.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     nameEditor.setInputRestrictions (40);
     nameEditor.onReturnKey = [this] { finishRenaming (true); };
     nameEditor.onEscapeKey = [this] { finishRenaming (false); };
@@ -158,12 +158,12 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     // Name, and (on empty audio tracks) a hint.
     auto text = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (64).withTrimmedTop (8);
     g.setColour (silenced ? Theme::textFaint : Theme::text);
-    g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft, true);
     if (! instrumentMenu.isVisible() && showsHint)
     {
         g.setColour (Theme::textFaint);
-        g.setFont (juce::FontOptions (12.5f));
+        g.setFont (juce::FontOptions (Theme::textSmall));
         g.drawText (description, text.removeFromTop (20).withTrimmedTop (2), juce::Justification::centredLeft, true);
     }
 }

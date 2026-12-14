@@ -60,7 +60,7 @@ a build that works and a commit.
 - [x] Instrument picker shows a short name with an icon, not a cut-off dropdown
 - [x] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
 
-## Step 4: Progressive disclosure  <- built, waiting for your test
+## Step 4: Progressive disclosure  <- built, waiting for your test (plus text size)
 
 - [x] Quantize and Strength appear only when an instrument region is selected
 - [x] Timeline scrollbar hidden at Zoom to Fit
@@ -70,6 +70,8 @@ a build that works and a commit.
 - [x] A keyboard shortcut overlay (the ? key), and shortcuts named in every tooltip
 - [x] Hide the fade handles while automation is shown, and move the VOLUME
   label off region names
+- [x] One text-size scale in Theme.h, larger and higher-contrast text
+- [x] Interface size (Ctrl + / Ctrl - / Ctrl 0, File > Interface Size: 90-150%), remembered
 
 ## Step 5: First-run flow and Windows polish
 

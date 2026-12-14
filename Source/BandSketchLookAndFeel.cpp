@@ -111,7 +111,7 @@ void BandSketchLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Butto
 
 juce::Font BandSketchLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
-    return juce::FontOptions (juce::jlimit (11.0f, 15.0f, (float) buttonHeight * 0.5f));
+    return juce::FontOptions (juce::jlimit (Theme::textSmall, Theme::textControl, (float) buttonHeight * 0.5f));
 }
 
 void BandSketchLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component& component, float x, float y, float w, float h,
@@ -164,7 +164,7 @@ void BandSketchLookAndFeel::drawComboBox (juce::Graphics& g, int width, int heig
 
 juce::Font BandSketchLookAndFeel::getComboBoxFont (juce::ComboBox& box)
 {
-    return juce::FontOptions (juce::jlimit (12.0f, 15.0f, (float) box.getHeight() * 0.55f));
+    return juce::FontOptions (juce::jlimit (Theme::textSmall, Theme::textLabel, (float) box.getHeight() * 0.62f));
 }
 
 void BandSketchLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
@@ -183,7 +183,7 @@ void BandSketchLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int widt
 
 juce::Font BandSketchLookAndFeel::getPopupMenuFont()
 {
-    return juce::FontOptions (15.0f);
+    return juce::FontOptions (Theme::textControl);
 }
 
 //==============================================================================
@@ -289,7 +289,7 @@ void BandSketchLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, i
 juce::Label* BandSketchLookAndFeel::createSliderTextBox (juce::Slider& slider)
 {
     auto* label = LookAndFeel_V4::createSliderTextBox (slider);
-    label->setFont (juce::FontOptions (15.0f));
+    label->setFont (juce::FontOptions (Theme::textControl));
     return label;
 }
 
@@ -322,14 +322,14 @@ void BandSketchLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& 
     g.drawRoundedRectangle (bounds.reduced (0.5f), Theme::radiusSmall, 1.0f);
 
     g.setColour (findColour (juce::TooltipWindow::textColourId));
-    g.setFont (juce::FontOptions (13.5f));
+    g.setFont (juce::FontOptions (Theme::textBody));
     g.drawFittedText (text, bounds.reduced (10.0f, 6.0f).toNearestInt(), juce::Justification::centredLeft, 4);
 }
 
 juce::Rectangle<int> BandSketchLookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
                                                               juce::Rectangle<int> parentArea)
 {
-    const juce::Font font (juce::FontOptions (13.5f));
+    const juce::Font font { juce::FontOptions (Theme::textBody) };
     const int width = juce::jmin (360, juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, tipText)) + 22);
     const int lines = juce::jmax (1, (int) std::ceil (juce::GlyphArrangement::getStringWidth (font, tipText) / 340.0f));
     const int height = lines * 18 + 12;
