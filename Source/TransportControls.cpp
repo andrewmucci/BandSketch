@@ -469,7 +469,7 @@ void ShortcutOverlay::paint (juce::Graphics& g)
         { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" },
                         { "C", "Cycle on / off" } } },
         { "View",     { { "Z", "Zoom to fit the song" }, { "+  /  -", "Zoom in / out" }, { "X", "Mixer" },
-                        { "B", "Smart Controls" }, { "Ctrl+  /  Ctrl-", "Interface size" }, { "?", "This list" } } },
+                        { "B", "Smart Controls" }, { "T", "Tuner" }, { "Ctrl+  /  Ctrl-", "Interface size" }, { "?", "This list" } } },
         { "Editing",  { { "S  or  Ctrl+T", "Split at the playhead" }, { "Delete", "Delete the region" },
                         { "Ctrl+C  /  Ctrl+V", "Copy / Paste" }, { "Ctrl+D", "Duplicate" },
                         { "Q", "Quantize on / off" }, { "Ctrl+Z  /  Ctrl+Y", "Undo / Redo" } } },

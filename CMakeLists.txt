@@ -69,6 +69,8 @@ target_sources(BandSketch PRIVATE
     Source/DrumMachine808.cpp
     Source/DrumGroove.cpp
     Source/DrummerPanel.cpp
+    Source/PitchDetector.cpp
+    Source/TunerPanel.cpp
     Source/PianoRollComponent.cpp
     Source/StepSequencerComponent.cpp)
 
@@ -128,6 +130,20 @@ target_link_libraries(TakesCheck
     PRIVATE
         juce::juce_audio_formats
         juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# TunerCheck: a developer tool (not shipped). Feeds the tuner known notes and
+# checks what it hears. Build and run it with:
+#   cmake --build build --config Release --target TunerCheck
+juce_add_console_app(TunerCheck PRODUCT_NAME "TunerCheck")
+set_target_properties(TunerCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(TunerCheck PRIVATE Tools/TunerCheck.cpp Source/PitchDetector.cpp)
+target_compile_features(TunerCheck PRIVATE cxx_std_20)
+target_link_libraries(TunerCheck
+    PRIVATE
+        juce::juce_core
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

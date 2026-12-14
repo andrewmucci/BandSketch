@@ -60,6 +60,15 @@ MainComponent::MainComponent()
     };
     countInToggle.setTooltip ("Count in: one bar of clicks before recording starts");
 
+    addAndMakeVisible (tunerButton);
+    tunerButton.setClickingTogglesState (true);
+    tunerButton.setWantsKeyboardFocus (false);
+    tunerButton.setColour (juce::TextButton::buttonOnColourId, Theme::accent.withAlpha (0.85f));
+    tunerButton.setTooltip ("Tune your guitar (T)");
+    tunerButton.onClick = [this] { showTuner (tunerButton.getToggleState()); };
+    addChildComponent (tunerPanel);
+    tunerPanel.onClose = [this] { showTuner (false); };
+
     // --- Quantize (for the selected Piano region) ---
     // Each menu item's ID is the grid size in 1/1000ths of a beat (0 = Off),
     // or the strength in percent.
@@ -354,6 +363,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     juce::ignoreUnused (samplesPerBlockExpected);
 
     recorder.prepare (sampleRate); // reserves memory for up to 5 minutes of recording
+    pitchDetector.prepare (sampleRate);
 
     // A stereo scratch buffer each track is made in, then the track effects.
     const int maxBlock = juce::jmax (samplesPerBlockExpected * 2, 4096);
@@ -479,6 +489,10 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     // --- Mic level for the meter (always, so you can check your mic before recording) ---
     if (buffer.getNumChannels() > 0)
         micInputLevel = buffer.getMagnitude (0, startSample, numSamples);
+
+    // --- The tuner hears the mic too, while it's showing ---
+    if (tunerListening && buffer.getNumChannels() > 0)
+        pitchDetector.pushSamples (buffer.getReadPointer (0, startSample), numSamples);
 
     // --- 1. RECORD the mic ---
     // Right now the buffer holds the microphone's sound (channel 0), so grab it
@@ -1292,6 +1306,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (key == juce::KeyPress ('0', ctrlKey, 0))  { setInterfaceSize (1.0f); return true; }
     }
     if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
+    if (key == juce::KeyPress ('t'))              { showTuner (! tunerShown); return true; }
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
     if (key == juce::KeyPress ('r'))              { toggleRecord(); return true; }
     if (key == juce::KeyPress ('q'))              { toggleQuantize(); return true; }
@@ -2181,6 +2196,18 @@ void MainComponent::showSmartControlsPanel (bool shouldShow)
     resized();
 }
 
+void MainComponent::showTuner (bool shouldShow)
+{
+    // The tuner takes the bottom of the window, so an open editor closes.
+    if (shouldShow && (pianoRoll.isVisible() || stepSequencer.isVisible()))
+        closePianoRoll();
+
+    tunerShown = shouldShow;
+    tunerListening = shouldShow;
+    tunerButton.setToggleState (shouldShow, juce::dontSendNotification);
+    resized();
+}
+
 void MainComponent::setInterfaceSize (float scale)
 {
     scale = juce::jlimit (interfaceSizes[0], interfaceSizes[std::size (interfaceSizes) - 1], scale);
@@ -2276,6 +2303,8 @@ void MainComponent::previewNoteOn (MidiTrack* track, int noteNumber, int velocit
 
 void MainComponent::openStepSequencer (MidiTrack& track, int regionId, const juce::String& trackName)
 {
+    if (tunerShown)
+        showTuner (false); // (the editor takes the bottom of the window)
     pianoRoll.close();
     pianoRoll.setVisible (false);
     smartControls.setVisible (false);
@@ -2286,6 +2315,8 @@ void MainComponent::openStepSequencer (MidiTrack& track, int regionId, const juc
 
 void MainComponent::openPianoRoll (MidiTrack& track, int regionId, const juce::String& trackName)
 {
+    if (tunerShown)
+        showTuner (false); // (the editor takes the bottom of the window)
     stepSequencer.close();
     stepSequencer.setVisible (false);
     smartControls.setVisible (false);
@@ -2316,7 +2347,7 @@ void MainComponent::resized()
     settingsButton.setBounds (topBar.removeFromRight (44).reduced (0, 5));
 
     constexpr int button = 46, gap = 6;
-    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 88;
+    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 88 + 8 + 76;
     auto group = topBar.withSizeKeepingCentre (groupWidth, topBar.getHeight());
     group.setX (juce::jlimit (topBar.getX() + 12, juce::jmax (topBar.getX() + 12, topBar.getRight() - 12 - groupWidth), group.getX()));
     for (auto* b : { (juce::Component*) &toStartButton, (juce::Component*) &playButton,
@@ -2329,6 +2360,8 @@ void MainComponent::resized()
     positionDisplay.setBounds (group.removeFromLeft (PositionDisplay::preferredWidth));
     group.removeFromLeft (8);
     countInToggle.setBounds (group.removeFromLeft (88).reduced (0, 8));
+    group.removeFromLeft (8);
+    tunerButton.setBounds (group.removeFromLeft (76).reduced (0, 8));
 
     // Status bar along the bottom: device info on the left, last note on the right.
     auto statusRow = area.removeFromBottom (24);
@@ -2340,14 +2373,19 @@ void MainComponent::resized()
     // Smart Controls along the bottom, above the status bar
     // (or the Piano Roll in their place, taller, while it's open).
     // (Smart Controls can be tucked away with B; an open editor always shows.)
+    // (The tuner, while it's showing, takes their place.)
     const bool editorOpen = pianoRoll.isVisible() || stepSequencer.isVisible();
-    smartControls.setVisible (smartControlsShown && ! editorOpen && ! drummerShown);
-    drummerPanel.setVisible (smartControlsShown && ! editorOpen && drummerShown);
+    smartControls.setVisible (smartControlsShown && ! editorOpen && ! drummerShown && ! tunerShown);
+    drummerPanel.setVisible (smartControlsShown && ! editorOpen && drummerShown && ! tunerShown);
+    tunerPanel.setVisible (tunerShown);
+    tunerPanel.setBounds (area.withTop (area.getBottom() - TunerPanel::preferredHeight));
     pianoRoll.setBounds (area.withTop (area.getBottom() - juce::jmin (320, area.getHeight() / 2)));
     stepSequencer.setBounds (pianoRoll.getBounds());
     smartControls.setBounds (area.withTop (area.getBottom() - 130));
     drummerPanel.setBounds (area.withTop (area.getBottom() - DrummerPanel::preferredHeight));
-    if (editorOpen)
+    if (tunerShown)
+        area.removeFromBottom (tunerPanel.getHeight() + 12);
+    else if (editorOpen)
         area.removeFromBottom (pianoRoll.getHeight() + 12);
     else if (smartControlsShown)
         area.removeFromBottom ((drummerShown ? drummerPanel.getHeight() : smartControls.getHeight()) + 12);

@@ -17,6 +17,7 @@
 #include "TrackEffects.h"
 #include "SmartControlsPanel.h"
 #include "DrummerPanel.h"
+#include "TunerPanel.h"
 #include "TimelineView.h"
 #include "MidiExport.h"
 #include "MixerComponent.h"
@@ -224,6 +225,14 @@ private:
     std::atomic<float> masterVolume { 1.0f };  // the mixer's Master fader
     std::atomic<float> masterLevel { 0.0f };   // loudest sample of the latest mix (for the Master meter)
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)
+
+    // --- The tuner (Tuner button, or T): listens to the mic while it's showing ---
+    PitchDetector pitchDetector;
+    TunerPanel tunerPanel { pitchDetector };
+    juce::TextButton tunerButton { "Tuner" };
+    bool tunerShown = false;
+    std::atomic<bool> tunerListening { false }; // (read by the audio thread)
+    void showTuner (bool shouldShow);
     std::array<float, InstrumentTrackList::maxTracks> shownInstrumentLevels {};
     std::array<float, AudioTrackList::maxTracks> shownTrackLevels {};
     int takeNumber = 0;                          // "Take 1", "Take 2"...
