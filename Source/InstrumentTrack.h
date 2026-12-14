@@ -34,6 +34,8 @@ struct InstrumentTrack
     //   ""            = Simple Keys
     //   "builtin:808"   = the 808 bass
     //   "builtin:drums" = the drum machine
+    //   "drumkit:<path>" = an .sfz drum kit you added to Documents\BandSketch\Drum Kits
+    //   "song:<path>"   = a sampler made in this song (kept in the song's Samplers folder)
     //   anything else   = an .sfz file (see SongFile::instrumentToText)
     static inline const juce::String builtIn808 = "builtin:808";
     static inline const juce::String builtInDrums = "builtin:drums";            // the 808 kit
@@ -43,15 +45,25 @@ struct InstrumentTrack
     // The Acoustic Kit: real recorded drums (an SFZ instrument installed with BandSketch,
     // see getAcousticKitFile). The 808 kit plays until it has loaded, or if it's missing.
     static inline const juce::String builtInAcousticKit = "builtin:drums:acoustic";
-    static juce::File getAcousticKitFile()
+    static inline const juce::String userDrumKitPrefix = "drumkit:";
+    static inline const juce::String songSamplerPrefix = "song:";
+
+    // Documents\BandSketch\Drum Kits: the Acoustic Kit, and any drum kits you add.
+    static juce::File getDrumKitsFolder()
     {
         return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                   .getChildFile ("BandSketch").getChildFile ("Drum Kits")
-                   .getChildFile ("Acoustic Kit").getChildFile ("Acoustic Kit.sfz");
+                   .getChildFile ("BandSketch").getChildFile ("Drum Kits");
+    }
+    static juce::File getAcousticKitFile()
+    {
+        return getDrumKitsFolder().getChildFile ("Acoustic Kit").getChildFile ("Acoustic Kit.sfz");
     }
 
     // Is it one of the built-in drum kits? Which one (DrumMachine808::Kit)?
-    static bool isDrumKit (const juce::String& choice) { return choice == builtInDrums || choice.startsWith (builtInDrums + ":"); }
+    static bool isDrumKit (const juce::String& choice)
+    {
+        return choice == builtInDrums || choice.startsWith (builtInDrums + ":") || choice.startsWith (userDrumKitPrefix);
+    }
     static int drumKitOf (const juce::String& choice)
     {
         return choice == builtInDanceKit ? DrumMachine808::kitDance

@@ -1,6 +1,7 @@
 #include "TracksComponent.h"
 #include "Theme.h"
 #include "TrackColours.h"
+#include <map>
 
 namespace
 {
@@ -11,15 +12,7 @@ namespace
     const juce::Colour audioTrackColour { 0xffe0a030 }; // amber = audio track
     const juce::Colour recordingColour  { 0xffe53935 };
 
-    // The instrument menu's item IDs.
-    constexpr int simpleKeysItemId = 1;
-    constexpr int bass808ItemId = 9000;
-    constexpr int drumsItemId = 9001;      // the 808 kit
-    constexpr int danceKitItemId = 9002;   // the other built-in kits
-    constexpr int loFiKitItemId = 9003;
-    constexpr int trapKitItemId = 9004;
-    constexpr int acousticKitItemId = 9005;
-    constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
+    // The instrument menu's item IDs: each item is a choice (ID 1 = menuChoices[0]...), plus:
     constexpr int openFolderItemId = 10000;
 }
 
@@ -80,29 +73,16 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
 
             if (id == openFolderItemId)
             {
-                // Open the Instruments folder in File Explorer, so you can add more.
-                SongFile::getInstrumentsFolder().createDirectory();
-                SongFile::getInstrumentsFolder().startAsProcess();
+                // Open the Instruments (or Drum Kits) folder in File Explorer, so you can add more.
+                const auto folder = isDrumTrack (i) ? InstrumentTrack::getDrumKitsFolder() : SongFile::getInstrumentsFolder();
+                folder.createDirectory();
+                folder.startAsProcess();
                 refreshInstrumentMenus(); // (puts the menu back on the current instrument)
                 return;
             }
 
-            if (id == simpleKeysItemId)
-                chooseInstrument (i, {}, true);
-            else if (id == bass808ItemId)
-                chooseInstrument (i, InstrumentTrack::builtIn808, true);
-            else if (id == drumsItemId)
-                chooseInstrument (i, InstrumentTrack::builtInDrums, true);
-            else if (id == danceKitItemId)
-                chooseInstrument (i, InstrumentTrack::builtInDanceKit, true);
-            else if (id == loFiKitItemId)
-                chooseInstrument (i, InstrumentTrack::builtInLoFiKit, true);
-            else if (id == trapKitItemId)
-                chooseInstrument (i, InstrumentTrack::builtInTrapKit, true);
-            else if (id == acousticKitItemId)
-                chooseInstrument (i, InstrumentTrack::builtInAcousticKit, true);
-            else if (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size())
-                chooseInstrument (i, SongFile::instrumentToText (instrumentFiles[id - firstInstrumentItemId]), true);
+            if (id >= 1 && id <= menuChoices[(size_t) i].size())
+                chooseInstrument (i, menuChoices[(size_t) i][id - 1], true);
         };
     }
 
@@ -399,6 +379,7 @@ void TracksComponent::setAllInstrumentTracks (const std::vector<InstrumentState>
     }
 
     instrumentTracks.count = numTracks;
+    refreshInstrumentMenus(); // (now that every track is in: "This song's samplers" lists them all)
 
     if (onTracksRearranged)
         onTracksRearranged();
@@ -406,83 +387,154 @@ void TracksComponent::setAllInstrumentTracks (const std::vector<InstrumentState>
 
 void TracksComponent::refreshInstrumentMenus()
 {
-    // List every .sfz file in Documents\BandSketch\Instruments (and its folders).
-    instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
-    instrumentFiles.sort();
+    struct Entry { juce::String label, choice; bool isHeading = false, enabled = true; };
+    const auto heading = [] (const juce::String& text) { return Entry { text, {}, true }; };
 
-    // Short names. File names are split at " - ": the first part is the name, and
-    // other parts are kept only if they tell versions of the same instrument apart.
-    // "KeyPleezer LivingRoom Upright - Free Micro SFZ - muted" -> "KeyPleezer LivingRoom Upright - muted"
-    juce::StringArray shortNames;
+    // --- Keyboard instruments ---
+    std::vector<Entry> keyboard { { "Simple Keys (built-in)", {} }, { "808 Bass (built-in)", InstrumentTrack::builtIn808 } };
+    std::map<juce::String, std::pair<juce::String, juce::File>> groups; // group -> (its name in the menu, the file listed)
+    const auto groupOf = [] (const juce::File& file)
     {
-        std::vector<juce::StringArray> parts;
-        for (auto& file : instrumentFiles)
+        return file.getParentDirectory().getFullPathName() + "|"
+             + file.getFileNameWithoutExtension().upToFirstOccurrenceOf (" - ", false, false).trim();
+    };
+    {
+        // The .sfz files in Documents\BandSketch\Instruments. Several versions of one instrument
+        // ("Piano - muted", "Piano - vel XFades"...) show as one: the plainest (shortest name).
+        // (Its Samples folder holds samplers made by older versions: they aren't listed.)
+        const auto folder = SongFile::getInstrumentsFolder();
+        auto files = folder.findChildFiles (juce::File::findFiles, true, "*.sfz");
+        files.sort();
+        std::map<juce::String, juce::File> plainest; // "folder|first part of the name" -> file
+        for (auto& file : files)
         {
-            juce::StringArray split;
-            auto rest = file.getFileNameWithoutExtension();
-            while (rest.contains (" - "))
-            {
-                split.add (rest.upToFirstOccurrenceOf (" - ", false, false).trim());
-                rest = rest.fromFirstOccurrenceOf (" - ", false, false);
-            }
-            split.add (rest.trim());
-            parts.push_back (split);
+            if (file.isAChildOf (folder.getChildFile ("Samples")))
+                continue;
+            auto& best = plainest[groupOf (file)];
+            if (best == juce::File() || file.getFileName().length() < best.getFileName().length())
+                best = file;
         }
-
-        for (size_t f = 0; f < parts.size(); ++f)
+        std::vector<Entry> found;
+        for (auto& [key, file] : plainest)
         {
-            juce::String name = parts[f][0].trim();
-            for (int k = 1; k < parts[f].size(); ++k)
-            {
-                // Is this part in EVERY file with the same first part? Then it doesn't help: skip it.
-                bool shared = true, hasSiblings = false;
-                for (size_t other = 0; other < parts.size(); ++other)
-                    if (other != f && parts[other][0] == parts[f][0])
-                    {
-                        hasSiblings = true;
-                        shared = shared && parts[other].contains (parts[f][k]);
-                    }
-                if (hasSiblings && ! shared)
-                    name << " - " << parts[f][k].trim();
-            }
-            shortNames.add (name.isNotEmpty() ? name : instrumentFiles[(int) f].getFileNameWithoutExtension());
+            // The piano that comes with BandSketch gets a plain name.
+            const auto label = file.getParentDirectory().getFileName() == "LivingRoom Upright"
+                                   ? juce::String ("Piano (recorded)")
+                                   : key.fromFirstOccurrenceOf ("|", false, false);
+            found.push_back ({ label.isNotEmpty() ? label : file.getFileNameWithoutExtension(), SongFile::instrumentToText (file) });
+            groups[key] = { found.back().label, file };
+        }
+        std::sort (found.begin(), found.end(), [] (const Entry& a, const Entry& b)
+        {
+            return (a.label != "Piano (recorded)") < (b.label != "Piano (recorded)") // (the piano first)
+                || ((a.label != "Piano (recorded)") == (b.label != "Piano (recorded)") && a.label.compareNatural (b.label) < 0);
+        });
+        if (! found.empty())
+            keyboard.push_back (heading ("Your instruments"));
+        keyboard.insert (keyboard.end(), found.begin(), found.end());
+
+        // This song's samplers (the ones its tracks use).
+        juce::StringArray samplers;
+        for (int i = 0; i < instrumentTracks.size(); ++i)
+            if (instrumentTracks[i].instrumentChoice.startsWith (InstrumentTrack::songSamplerPrefix))
+                samplers.addIfNotAlreadyThere (instrumentTracks[i].instrumentChoice);
+        samplers.sort (true);
+        if (! samplers.isEmpty())
+            keyboard.push_back (heading ("This song's samplers"));
+        for (auto& choice : samplers)
+            keyboard.push_back ({ getInstrumentFile (choice).getFileNameWithoutExtension(), choice });
+    }
+
+    // --- Drum kits ---
+    const bool acousticInstalled = InstrumentTrack::getAcousticKitFile().existsAsFile();
+    std::vector<Entry> drums { heading ("Drum kits"),
+                               { acousticInstalled ? "Acoustic Kit (recorded drums)" : "Acoustic Kit (not installed)",
+                                 InstrumentTrack::builtInAcousticKit, false, acousticInstalled },
+                               { "808 Drum Machine (electronic)", InstrumentTrack::builtInDrums },
+                               { "Dance Kit (electronic)", InstrumentTrack::builtInDanceKit },
+                               { "Trap Kit (electronic)", InstrumentTrack::builtInTrapKit } };
+    {
+        // Kits you added to Documents\BandSketch\Drum Kits (besides the Acoustic Kit).
+        const auto folder = InstrumentTrack::getDrumKitsFolder();
+        auto files = folder.findChildFiles (juce::File::findFiles, true, "*.sfz");
+        files.sort();
+        bool first = true;
+        for (auto& file : files)
+        {
+            if (file.isAChildOf (InstrumentTrack::getAcousticKitFile().getParentDirectory()))
+                continue;
+            if (std::exchange (first, false))
+                drums.push_back (heading ("Your drum kits"));
+            drums.push_back ({ file.getFileNameWithoutExtension(),
+                               InstrumentTrack::userDrumKitPrefix + file.getRelativePathFrom (folder).replaceCharacter ('\\', '/') });
         }
     }
 
     for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
     {
         auto& menu = instrumentHeaders[(size_t) i].instrumentMenu;
+        auto& choices = menuChoices[(size_t) i];
         menu.clear (juce::dontSendNotification);
-        menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
-        menu.addItem ("808 Bass (built-in)", bass808ItemId);
-        menu.addSectionHeading ("Drum kits");
-        const bool acousticInstalled = InstrumentTrack::getAcousticKitFile().existsAsFile();
-        menu.addItem (acousticInstalled ? "Acoustic Kit (recorded drums)" : "Acoustic Kit (not installed)", acousticKitItemId);
-        menu.setItemEnabled (acousticKitItemId, acousticInstalled);
-        menu.addItem ("808 Drum Machine (electronic)", drumsItemId);
-        menu.addItem ("Dance Kit (electronic)", danceKitItemId);
-        menu.addItem ("Lo-Fi Kit (electronic)", loFiKitItemId);
-        menu.addItem ("Trap Kit (electronic)", trapKitItemId);
-        if (! instrumentFiles.isEmpty())
-            menu.addSectionHeading ("Your instruments");
-        for (int f = 0; f < instrumentFiles.size(); ++f)
-            menu.addItem (shortNames[f], firstInstrumentItemId + f);
+        choices.clear();
+
+        const bool isDrums = isDrumTrack (i); // (from its instrument: right even while a song is loading)
+        auto entries = isDrums ? drums : keyboard;
+
+        // What's chosen now is always in the menu (even if it isn't offered any more,
+        // like the Lo-Fi Kit, or one of the piano's other versions).
+        const auto& current = instrumentTracks[i].instrumentChoice;
+        if (std::none_of (entries.begin(), entries.end(), [&] (const Entry& e) { return ! e.isHeading && e.choice == current; }))
+        {
+            const auto file = getInstrumentFile (current);
+            auto label = file.getFileNameWithoutExtension();
+            if (current == InstrumentTrack::builtInLoFiKit)
+                label = "Lo-Fi Kit (electronic)";
+            else if (! file.existsAsFile())
+                label << " (missing)";
+            else if (auto group = groups.find (groupOf (file)); group != groups.end())
+                label = group->second.first // another version of a listed instrument: "Piano (recorded) - muted"
+                      + label.fromFirstOccurrenceOf (group->second.second.getFileNameWithoutExtension(), false, false);
+            entries.push_back ({ label, current });
+        }
+
+        for (auto& entry : entries)
+        {
+            if (entry.isHeading)
+            {
+                menu.addSectionHeading (entry.label);
+                continue;
+            }
+            choices.add (entry.choice);
+            menu.addItem (entry.label, choices.size());
+            menu.setItemEnabled (choices.size(), entry.enabled);
+        }
         menu.addSeparator();
-        menu.addItem ("Open Instruments folder...", openFolderItemId);
+        menu.addItem (isDrums ? "Open Drum Kits folder..." : "Open Instruments folder...", openFolderItemId);
 
         // Show what's chosen now.
-        const auto& choice = instrumentTracks[i].instrumentChoice;
-        const int index = instrumentFiles.indexOf (SongFile::instrumentFromText (choice));
-        menu.setSelectedId (choice == InstrumentTrack::builtIn808 ? bass808ItemId
-                            : choice == InstrumentTrack::builtInDrums ? drumsItemId
-                            : choice == InstrumentTrack::builtInDanceKit ? danceKitItemId
-                            : choice == InstrumentTrack::builtInLoFiKit ? loFiKitItemId
-                            : choice == InstrumentTrack::builtInTrapKit ? trapKitItemId
-                            : choice == InstrumentTrack::builtInAcousticKit ? acousticKitItemId
-                            : index >= 0 && choice.isNotEmpty() ? firstInstrumentItemId + index
-                                                                : simpleKeysItemId,
-                            juce::dontSendNotification);
+        menu.setSelectedId (choices.indexOf (current) + 1, juce::dontSendNotification);
     }
+}
+
+juce::File TracksComponent::getInstrumentFile (const juce::String& choice) const
+{
+    if (choice == InstrumentTrack::builtInAcousticKit)
+        return InstrumentTrack::getAcousticKitFile();
+    if (choice.startsWith (InstrumentTrack::userDrumKitPrefix))
+        return InstrumentTrack::getDrumKitsFolder().getChildFile (choice.fromFirstOccurrenceOf (":", false, false));
+    if (choice.startsWith (InstrumentTrack::songSamplerPrefix))
+        return getSongSamplersFolder ? getSongSamplersFolder().getChildFile (choice.fromFirstOccurrenceOf (":", false, false))
+                                     : juce::File();
+    if (choice == InstrumentTrack::builtIn808 || InstrumentTrack::isDrumKit (choice))
+        return {};
+    return SongFile::instrumentFromText (choice);
+}
+
+void TracksComponent::reloadSongSamplers()
+{
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+        if (instrumentTracks[i].instrumentChoice.startsWith (InstrumentTrack::songSamplerPrefix))
+            chooseInstrument (i, instrumentTracks[i].instrumentChoice, false);
 }
 
 void TracksComponent::chooseInstrument (int index, const juce::String& choice, bool chosenByYou)
@@ -491,7 +543,6 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
     auto& sfz = track.sfz;
     track.instrumentChoice = choice;
     const bool isDrums = InstrumentTrack::isDrumKit (choice);
-    const bool isBuiltIn = choice == InstrumentTrack::builtIn808 || isDrums;
     if (isDrums)
         track.drums.setKit (InstrumentTrack::drumKitOf (choice));
     track.builtIn = choice == InstrumentTrack::builtIn808 ? InstrumentTrack::bass808Sound
@@ -499,9 +550,7 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
                                                           : InstrumentTrack::simpleKeysSound;
 
     // An .sfz file? (Simple Keys, the 808 and the synthesized drums are built in: no file.)
-    const auto sfzFile = choice == InstrumentTrack::builtInAcousticKit ? InstrumentTrack::getAcousticKitFile()
-                       : isBuiltIn                                     ? juce::File()
-                                                                       : SongFile::instrumentFromText (choice);
+    const auto sfzFile = getInstrumentFile (choice);
 
     if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)
     {
@@ -2194,9 +2243,10 @@ void TracksComponent::addTakeItems (juce::PopupMenu& menu, int numTakes, int cur
 //
 // "Make Instrument" saves the region's sound as a WAV file, plus a tiny SFZ
 // file that says "play this sound on every key: at its own pitch on C3 (middle
-// C), higher on higher keys, lower on lower keys". Both go in
-// Documents\BandSketch\Instruments\Samples\<name>, so the new instrument also
-// shows up in every instrument menu (and keeps working in saved songs).
+// C), higher on higher keys, lower on lower keys". Both belong to the song: they go
+// in its Samplers folder (next to its Audio folder; for a song that hasn't been
+// saved yet, in Recordings\Samplers until it is). Its menus list it under
+// "This song's samplers"; other songs don't see it.
 // A new instrument track is made, already playing it.
 
 void TracksComponent::makeInstrumentFromRegion (const AudioRegion& region)
@@ -2242,7 +2292,9 @@ void TracksComponent::makeInstrumentFromRegion (const AudioRegion& region)
 
     // --- Save it, with its SFZ file ---
     const auto name = region.name + " Sampler";
-    const auto folder = SongFile::getInstrumentsFolder().getChildFile ("Samples")
+    if (! getSongSamplersFolder)
+        return;
+    const auto folder = getSongSamplersFolder()
                             .getNonexistentChildFile (juce::File::createLegalFileName (name), {}, false);
     if (! folder.createDirectory())
         return showProblem ("Couldn't make the folder " + folder.getFullPathName());
@@ -2270,9 +2322,8 @@ void TracksComponent::makeInstrumentFromRegion (const AudioRegion& region)
     addInstrumentTrack();
     const int index = instrumentTracks.size() - 1;
     instrumentTracks[index].name = name;
-    refreshInstrumentMenus(); // (so it's in every menu, and this track's menu shows it)
-    chooseInstrument (index, SongFile::instrumentToText (sfzFile), false);
-    refreshInstrumentMenus();
+    chooseInstrument (index, InstrumentTrack::songSamplerPrefix
+                                 + sfzFile.getRelativePathFrom (getSongSamplersFolder()).replaceCharacter ('\\', '/'), false);
     redrawInstrumentHeader (index); // (its new name)
     notifySongChanged();
     if (onTracksRearranged)

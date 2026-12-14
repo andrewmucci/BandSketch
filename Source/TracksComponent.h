@@ -86,9 +86,12 @@ public:
     std::vector<SongState::InstrumentTrack> getSongInstrumentTracks() const;
     void setSongTracks (const SongState& song);
 
-    // Instruments: each instrument track's header has a menu of every .sfz file
-    // in Documents\BandSketch\Instruments.
+    // Instruments: each instrument track's header has a menu of the instruments that
+    // suit it. Drums tracks: the drum kits (built in, and Documents\BandSketch\Drum Kits).
+    // Other tracks: Simple Keys, 808 Bass, Documents\BandSketch\Instruments, and this song's samplers.
     void refreshInstrumentMenus();
+    void reloadSongSamplers(); // after a save moved the song: load its samplers from their new place
+    std::function<juce::File()> getSongSamplersFolder; // where this song's samplers live
     void chooseInstrument (int index, const juce::String& choice, bool chosenByYou); // see InstrumentTrack::instrumentChoice
     void updateInstrumentHeaders(); // shows "(loading...)" while samples load: call it regularly
     void updateHeaderStates();      // arm pulse, dimming, hints: call it regularly too
@@ -289,7 +292,8 @@ private:
     juce::String makeUniqueInstrumentName (const juce::String& base) const; // "Drums", "Drums 2"...
     int liveInstrumentIndex = 0; // the instrument track your keyboard plays (the last one you selected)
 
-    juce::Array<juce::File> instrumentFiles; // the .sfz files listed in the menus
+    std::array<juce::StringArray, InstrumentTrackList::maxTracks> menuChoices; // each menu's items (item ID - 1)
+    juce::File getInstrumentFile (const juce::String& choice) const;          // the .sfz file for a choice (if any)
     std::array<SfzInstrument::State, InstrumentTrackList::maxTracks> shownInstrumentStates {};
     int recordTrackIndex = 0;
     int nextTrackId = 1;

@@ -282,10 +282,16 @@ MainComponent::MainComponent()
     // The instrument you pick from a track's menu becomes the Piano for new songs
     // (but not a drum kit: picking drums for a Drums track doesn't change the Piano).
     tracksBody.getDefaultKeyboardInstrument = [this] { return getDefaultPianoInstrument(); };
+    tracksBody.getSongSamplersFolder = [this] { return getSamplersFolder(); };
+
+    // Samplers made in a song that was never saved are left over in Recordings\Samplers:
+    // no song uses them, so they go to the Recycle Bin (you can restore them from there).
+    if (const auto leftovers = SongFile::getRecordingsFolder().getChildFile ("Samplers"); leftovers.isDirectory())
+        leftovers.moveToTrash();
     tracksBody.onInstrumentChosen = [this] (const juce::String& choice)
     {
-        if (InstrumentTrack::isDrumKit (choice))
-            return;
+        if (InstrumentTrack::isDrumKit (choice) || choice.startsWith (InstrumentTrack::songSamplerPrefix))
+            return; // (drums, and samplers that belong to one song, don't count)
         appSettings->setValue ("defaultPianoInstrument", choice);
         appSettings->saveIfNeeded();
     };
@@ -1174,6 +1180,20 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
 
+    // The song's samplers go with it: a first save, or "Save As" somewhere new, copies them over.
+    const auto oldSamplers = getSamplersFolder();
+    const auto newSamplers = songFile.getParentDirectory().getChildFile ("Samplers");
+    const bool samplersMove = oldSamplers != newSamplers;
+    if (samplersMove)
+        for (const auto& track : song.instrumentTracks)
+            if (track.instrument.startsWith (InstrumentTrack::songSamplerPrefix))
+            {
+                const auto folderName = track.instrument.fromFirstOccurrenceOf (":", false, false).upToFirstOccurrenceOf ("/", false, false);
+                const auto destination = newSamplers.getChildFile (folderName);
+                if (! destination.exists())
+                    oldSamplers.getChildFile (folderName).copyDirectoryTo (destination);
+            }
+
     SongFile::CleanupReport cleanup;
     const auto result = SongFile::save (song, songFile, cleanup);
 
@@ -1185,6 +1205,8 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     }
 
     currentSongFile = songFile;
+    if (samplersMove)
+        tracksBody.reloadSongSamplers(); // (play them from the song's own folder now)
     hasUnsavedChanges = false;
     updateWindowTitle();
     rememberLastSong();
@@ -2317,5 +2339,15 @@ juce::String MainComponent::getDefaultPianoInstrument() const
 {
     // (Older versions could save a drum kit here: a new song's Piano never starts as drums.)
     const auto choice = appSettings->getValue ("defaultPianoInstrument");
-    return InstrumentTrack::isDrumKit (choice) ? juce::String() : choice;
+    // (Nor with a sampler: those belong to one song. "Samples/..." = made by an older version.)
+    if (InstrumentTrack::isDrumKit (choice) || choice.startsWith (InstrumentTrack::songSamplerPrefix) || choice.startsWith ("Samples/"))
+        return {};
+    return choice;
+}
+
+juce::File MainComponent::getSamplersFolder() const
+{
+    // A song's samplers live next to its Audio folder; before it's saved, in Recordings.
+    return currentSongFile.existsAsFile() ? currentSongFile.getParentDirectory().getChildFile ("Samplers")
+                                          : SongFile::getRecordingsFolder().getChildFile ("Samplers");
 }
