@@ -51,8 +51,9 @@ or fine-tune them in the Step Sequencer.
 ## Step 4: More kits
 
 - [x] 4a: Dance, Lo-Fi and Trap kits (synthesized, no download size), in the Drums
-      track's instrument menu; a soft limit on the drum machine so big hits don't clip  <- waiting for your listen
+      track's instrument menu; a soft limit on the drum machine so big hits don't clip
 - [x] 4b: the Acoustic Kit (recorded drums): FreePats MuldjordKit by Lars Muldjord, CC BY 4.0,
       160 MB. Keys moved to General MIDI, hi-hat choke, one-shot, +5 dB. Installed to
       Documents\BandSketch\Drum Kits\Acoustic Kit (and by the installer); credited in Credits.txt.
-      New Drums tracks start with it (the 808 if it's missing).  <- waiting for your listen
+      New Drums tracks start with it (the 808 if it's missing). A copy of the edited
+      Acoustic Kit.sfz is kept in Installer\ (the samples are in the FreePats download).
