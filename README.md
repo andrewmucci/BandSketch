@@ -1,8 +1,6 @@
 # BandSketch
 
-**A free, simple music sketchpad for Windows**, for getting song ideas down fast.
-Record your voice or guitar, play keys from a MIDI keyboard, and let the Drummer
-play along.
+**Free, open-source DAW for Windows:** a simple GarageBand-style app for recording vocals, guitar and MIDI, with a virtual drummer, tuner and MP3 export.
 
 ## Download
 
