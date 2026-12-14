@@ -286,7 +286,9 @@ MainComponent::MainComponent()
 
     // Samplers made in a song that was never saved are left over in Recordings\Samplers:
     // no song uses them, so they go to the Recycle Bin (you can restore them from there).
-    if (const auto leftovers = SongFile::getRecordingsFolder().getChildFile ("Samplers"); leftovers.isDirectory())
+    // (Not if there's work to recover: an unsaved song's samplers live there.)
+    if (const auto leftovers = SongFile::getRecordingsFolder().getChildFile ("Samplers");
+        leftovers.isDirectory() && ! getRecoveryFile().existsAsFile())
         leftovers.moveToTrash();
     tracksBody.onInstrumentChosen = [this] (const juce::String& choice)
     {
@@ -303,6 +305,8 @@ MainComponent::MainComponent()
     {
         if (argument == "--dont-remember")
             dontRememberSongs = true;
+        else if (argument.startsWith ("--autosave-every="))
+            autosaveEvery = (juce::uint32) juce::jmax (1, argument.fromFirstOccurrenceOf ("=", false, false).getIntValue()) * 1000;
         else if (juce::File::isAbsolutePath (argument.unquoted()) && argument.unquoted().endsWithIgnoreCase (".bandsketch"))
             songToOpen = juce::File (argument.unquoted());
     }
@@ -313,11 +317,21 @@ MainComponent::MainComponent()
         tracksBody.chooseInstrument (0, getDefaultPianoInstrument(), false);
 
     startTimerHz (30);
+    lastAutosaveTime = juce::Time::getMillisecondCounter();
+
+    // A recovery copy left over: BandSketch didn't close properly last time.
+    if (getRecoveryFile().existsAsFile())
+        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safeThis != nullptr)
+                safeThis->offerToRecover();
+        });
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
+    removeRecoveryCopy (false); // a normal close: nothing to recover next time
     deviceManager.removeMidiInputDeviceCallback ({}, this);
     deviceManager.removeChangeListener (this);
     shutdownAudio(); // always close the audio device before we're destroyed
@@ -954,7 +968,11 @@ void MainComponent::updateWindowTitle()
 
 void MainComponent::markSongChanged()
 {
-    if (hasUnsavedChanges || loadingSong)
+    if (loadingSong)
+        return;
+
+    songChangedSinceAutosave = true;
+    if (hasUnsavedChanges)
         return;
 
     hasUnsavedChanges = true;
@@ -1024,6 +1042,7 @@ void MainComponent::newSong()
         if (transport.isPlaying)
             togglePlay();
 
+        removeRecoveryCopy (false); // (you chose not to keep the old song's changes)
         currentSongFile = juce::File();
         SongState song;
         song.tracks.push_back ({ "Audio 1", 1.0f, {} });
@@ -1093,7 +1112,10 @@ void MainComponent::openSong()
                                   {
                                       const auto file = chooser.getResult();
                                       if (file != juce::File()) // empty = you pressed Cancel
+                                      {
+                                          removeRecoveryCopy (false); // (you chose not to keep the old song's changes)
                                           loadSongFrom (file);
+                                      }
                                   });
     });
 }
@@ -1172,7 +1194,7 @@ void MainComponent::saveSongAs (std::function<void()> afterSaving)
                               });
 }
 
-bool MainComponent::writeSongTo (const juce::File& songFile)
+SongState MainComponent::makeSongState() const
 {
     SongState song;
     song.bpm = transport.bpm;
@@ -1184,6 +1206,12 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     song.masterVolume = masterVolume.load();
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
+    return song;
+}
+
+bool MainComponent::writeSongTo (const juce::File& songFile)
+{
+    const auto song = makeSongState();
 
     // The song's samplers go with it: a first save, or "Save As" somewhere new, copies them over.
     const auto oldSamplers = getSamplersFolder();
@@ -1213,6 +1241,7 @@ bool MainComponent::writeSongTo (const juce::File& songFile)
     if (samplersMove)
         tracksBody.reloadSongSamplers(); // (play them from the song's own folder now)
     hasUnsavedChanges = false;
+    removeRecoveryCopy (false); // (it's all safely in the song now)
     updateWindowTitle();
     rememberLastSong();
 
@@ -1308,6 +1337,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 void MainComponent::timerCallback()
 {
+    autosaveIfDue();
+
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
     addFinishedMidiTakeToTimeline();
@@ -2372,4 +2403,102 @@ juce::File MainComponent::getSamplersFolder() const
     // A song's samplers live next to its Audio folder; before it's saved, in Recordings.
     return currentSongFile.existsAsFile() ? currentSongFile.getParentDirectory().getChildFile ("Samplers")
                                           : SongFile::getRecordingsFolder().getChildFile ("Samplers");
+}
+
+//==============================================================================
+// Autosave and crash recovery
+
+juce::File MainComponent::getRecoveryFile() const
+{
+    return appSettings->getFile().getParentDirectory().getChildFile ("Recovery").getChildFile ("Recovery.bandsketch");
+}
+
+void MainComponent::autosaveIfDue()
+{
+    if (! songChangedSinceAutosave || ! hasUnsavedChanges || transport.isRecording || loadingSong
+        || juce::Time::getMillisecondCounter() - lastAutosaveTime < autosaveEvery)
+        return;
+
+    lastAutosaveTime = juce::Time::getMillisecondCounter();
+    songChangedSinceAutosave = false;
+
+    const auto recovery = getRecoveryFile();
+    if (SongFile::saveRecoveryCopy (makeSongState(), recovery).wasOk())
+    {
+        // Which song it belongs to (empty = a song you haven't saved yet).
+        appSettings->setValue ("recoverySongFile", currentSongFile.getFullPathName());
+        appSettings->saveIfNeeded();
+    }
+}
+
+void MainComponent::removeRecoveryCopy (bool toRecycleBin)
+{
+    const auto folder = getRecoveryFile().getParentDirectory();
+    if (folder.isDirectory())
+    {
+        // It's only ever a spare copy, so normally it's simply removed. (If you
+        // chose "Don't recover", it goes to the Recycle Bin instead, just in case.)
+        if (toRecycleBin)
+            folder.moveToTrash();
+        else
+            folder.deleteRecursively();
+    }
+    songChangedSinceAutosave = false;
+}
+
+void MainComponent::offerToRecover()
+{
+    const auto recovery = getRecoveryFile();
+    if (! recovery.existsAsFile())
+        return;
+
+    const juce::File original (appSettings->getValue ("recoverySongFile"));
+    const auto songName = original.existsAsFile() ? "\"" + original.getFileNameWithoutExtension() + "\""
+                                                  : juce::String ("your unsaved song");
+    const auto when = recovery.getLastModificationTime().toString (false, true, false); // e.g. "9:41pm"
+
+    enum { discardButton = 0, recoverButton = 1 };
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                             .withTitle ("Recover your work?")
+                             .withMessage ("BandSketch didn't close properly last time.\n\n"
+                                           "Do you want to bring back " + songName + " as it was at " + when + "?\n"
+                                           "(Your recordings are safe either way: they're saved as you record.)")
+                             .withButton ("Recover", recoverButton)
+                             .withButton ("Don't Recover", discardButton)
+                             .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [this, recovery, original] (int result)
+    {
+        if (result != recoverButton)
+        {
+            removeRecoveryCopy (true);
+            return;
+        }
+
+        if (transport.isPlaying)
+            togglePlay();
+
+        SongState song;
+        juce::StringArray missingFiles;
+        if (const auto loaded = SongFile::load (recovery, song, missingFiles); loaded.failed())
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't recover the song",
+                                                    loaded.getErrorMessage());
+            return;
+        }
+
+        // It's that song again, with changes you haven't saved yet (save to keep them).
+        currentSongFile = original.existsAsFile() ? original : juce::File();
+        applySong (song);
+        rememberLastSong();
+        hasUnsavedChanges = true;
+        songChangedSinceAutosave = true;
+        updateWindowTitle();
+
+        if (! missingFiles.isEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Some audio is missing",
+                                                    "These files couldn't be found, so their regions were left out:\n\n"
+                                                        + missingFiles.joinIntoString ("\n"));
+    });
 }

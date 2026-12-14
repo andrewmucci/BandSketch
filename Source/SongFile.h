@@ -92,6 +92,12 @@ namespace SongFile
     //    for good: you can restore them from there).
     juce::Result save (const SongState& song, const juce::File& songFile, CleanupReport& cleanup);
 
+    // Autosave: writes a RECOVERY copy of the song (see MainComponent's autosave).
+    // Unlike save(), it never moves, copies or tidies away any of your audio: it
+    // just points at each WAV file where it already is. (Audio that isn't in a file
+    // yet is written next to the recovery copy, in its Audio folder.)
+    juce::Result saveRecoveryCopy (const SongState& song, const juce::File& recoveryFile);
+
     // Reads a song file. If some WAV files are missing, the song still opens
     // without those regions, and `warnings` says which files couldn't be found.
     juce::Result load (const juce::File& songFile, SongState& song, juce::StringArray& warnings);

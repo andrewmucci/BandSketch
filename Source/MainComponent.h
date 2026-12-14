@@ -187,6 +187,19 @@ private:
     void refreshDrummerPanel();
     juce::String getDefaultPianoInstrument() const; // the instrument a new song's Piano starts with
     juce::File getSamplersFolder() const;           // where this song's samplers live
+
+    // Autosave: every couple of minutes, if the song changed, a RECOVERY copy is
+    // written (never your song file itself). It's removed when you save, open
+    // another song, or close BandSketch normally, so if it's still there at
+    // startup, BandSketch didn't close properly, and offers to bring it back.
+    SongState makeSongState() const;      // the whole song as it is right now
+    juce::File getRecoveryFile() const;   // %APPDATA%\BandSketch\Recovery\Recovery.bandsketch
+    void autosaveIfDue();                 // (called by the timer)
+    void removeRecoveryCopy (bool toRecycleBin);
+    void offerToRecover();
+    bool songChangedSinceAutosave = false;
+    juce::uint32 lastAutosaveTime = 0;   // (milliseconds, juce::Time::getMillisecondCounter)
+    juce::uint32 autosaveEvery = 2 * 60 * 1000; // two minutes (--autosave-every=<seconds> for testing)
     void closeEditorIfItsRegionIsGone(); // (the Drummer rewrote the region being edited)
 
     // --- Mixing and export ---

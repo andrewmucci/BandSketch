@@ -131,12 +131,30 @@ namespace
         return songFile.getParentDirectory().getChildFile ("Audio");
     }
 
+    // True while saveRecoveryCopy() is writing (UI thread only): see storeClipInSong.
+    bool writingRecoveryCopy = false;
+
+    // A clip's place, as written in a song: relative to the song folder ("Audio/Take 1.wav"),
+    // or a full path (recovery copies point at the audio wherever it already is).
+    juce::File clipFileFromText (const juce::File& songFolder, const juce::String& path)
+    {
+        return juce::File::isAbsolutePath (path) ? juce::File (path) : songFolder.getChildFile (path);
+    }
+
     // Makes sure a clip's WAV lives inside this song's Audio folder, and returns
     // its path relative to the song folder, e.g. "Audio/Take 1.wav".
     juce::String storeClipInSong (const AudioClip& clip, const juce::File& songFile, const juce::String& nameHint)
     {
         const auto songFolder = songFile.getParentDirectory();
         const auto audioFolder = getAudioFolder (songFile);
+
+        if (writingRecoveryCopy)
+        {
+            // A recovery copy leaves your audio where it is: just note the full path.
+            if (! clip.file.existsAsFile())
+                clip.saveToWavFile (audioFolder, nameHint); // (audio only in memory so far)
+            return clip.file.getFullPathName();
+        }
 
         if (! clip.file.isAChildOf (audioFolder) || ! clip.file.existsAsFile())
         {
@@ -335,6 +353,9 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     if (! root.writeTo (songFile))
         return juce::Result::fail ("Couldn't write " + songFile.getFullPathName());
 
+    if (writingRecoveryCopy)
+        return juce::Result::ok(); // (a recovery copy never tidies anything away)
+
     // The song is safely written, so now tidy up. Which files does it use?
     juce::Array<juce::File> filesInUse;
     for (const auto& track : song.tracks)
@@ -351,6 +372,15 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     recycleUnusedTakes (getRecordingsFolder(), filesInUse, cleanup);
 
     return juce::Result::ok();
+}
+
+juce::Result SongFile::saveRecoveryCopy (const SongState& song, const juce::File& recoveryFile)
+{
+    writingRecoveryCopy = true;
+    CleanupReport unused;
+    const auto result = save (song, recoveryFile, unused);
+    writingRecoveryCopy = false;
+    return result;
 }
 
 juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::StringArray& warnings)
@@ -396,7 +426,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
 
             if (loadedClips.find (path) == loadedClips.end())
             {
-                const auto wavFile = songFolder.getChildFile (path);
+                const auto wavFile = clipFileFromText (songFolder, path);
                 loadedClips[path] = AudioClip::loadFromWavFile (wavFile);
 
                 if (loadedClips[path] == nullptr)
@@ -431,7 +461,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
                     const auto takePath = takeXml->getStringAttribute ("file");
                     if (loadedClips.find (takePath) == loadedClips.end())
                     {
-                        loadedClips[takePath] = AudioClip::loadFromWavFile (songFolder.getChildFile (takePath));
+                        loadedClips[takePath] = AudioClip::loadFromWavFile (clipFileFromText (songFolder, takePath));
                         if (loadedClips[takePath] == nullptr)
                             warnings.add (takePath);
                     }
