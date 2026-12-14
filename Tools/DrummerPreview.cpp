@@ -183,6 +183,38 @@ int main (int argc, char** argv)
         checkPromises (s, 8, "Pop in " + std::to_string (num) + "/" + std::to_string (den));
     }
 
+    // Following the song: a new section at bar 5 (index 4), the song ends after bar 8.
+    {
+        DrumGrooveSettings s;
+        s.style = Style::rock;
+        s.tempo = 112.0;
+        s.busy = 0.5f;
+        s.fillEvery = 8;            // (so the fill before bar 5 can only come from the section)
+        s.sectionStartBars = { 4 };
+        s.endingBar = 8;
+        const auto hits = DrumGroove::generate (s, 9);
+        std::cout << "Rock, new section at bar 5, ending after bar 8:\n";
+        printGrid (hits, 9, 4.0, 16);
+        std::cout << "\n";
+        renderToWav (hits, s.tempo, 36.0, folder.getChildFile ("9 Rock with a section and an ending.wav"));
+
+        auto has = [&hits] (int key, double from, double to)
+        {
+            return std::any_of (hits.begin(), hits.end(), [=] (const DrumHit& h) { return h.noteNumber == key && h.startBeat >= from && h.startBeat < to; });
+        };
+        auto countIn = [&hits] (double from, double to)
+        {
+            return std::count_if (hits.begin(), hits.end(), [=] (const DrumHit& h) { return h.startBeat >= from && h.startBeat < to; });
+        };
+        check (has (DrumGroove::crash, 15.9, 16.1), "crash on the first beat of the new section");
+        check (has (DrumGroove::highTom, 14.0, 16.0) || has (DrumGroove::lowTom, 14.0, 16.0) || has (DrumGroove::midTom, 14.0, 16.0)
+               || countIn (14.0, 16.0) > 0, "a fill just before the new section");
+        check (! has (DrumGroove::closedHat, 14.0, 16.0), "the groove stops for the fill");
+        check (has (DrumGroove::crash, 31.9, 32.1) && countIn (31.9, 36.0) == 3, "the ending: one big hit after bar 8, then nothing");
+        check (! has (DrumGroove::closedHat, 30.0, 32.0), "a fill before the ending");
+        checkPromises (s, 9, "Rock with sections");
+    }
+
     // Variations really differ.
     {
         DrumGrooveSettings s;

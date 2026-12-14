@@ -28,7 +28,7 @@ or fine-tune them in the Step Sequencer.
 - [x] A preview tool (DrummerPreview) that writes each style to a WAV file
       with the 808 kit, so we can listen before any user interface exists
 
-## Step 2: The Drummer panel  <- built, waiting for your test
+## Step 2: The Drummer panel  - done
 
 - [x] Shown at the bottom (where Smart Controls are) when a Drums track is selected
 - [x] Style cards, Simple/Busy and Soft/Loud sliders, Fills menu
@@ -38,11 +38,15 @@ or fine-tune them in the Step Sequencer.
 - [x] A new Drums track opens the Drummer; "Sound" shows its Smart Controls
 - [x] Editing a Drummer region (Step Sequencer / Piano Roll) makes it yours
 
-## Step 3: Following the song
+## Step 3: Following the song  <- built, waiting for your test
 
-- [ ] Fills at the end of each section and a crash on the next one
-- [ ] Drums stop at the end of the song (the last region on any track)
-- [ ] Changing the style rewrites the Drummer's regions only (not ones you made)
+- [x] Drums stop at the end of the song (the last region on any track) - done in step 2
+- [x] Changing the style rewrites the Drummer's regions only (not ones you made) - done in step 2
+- [x] Find the song's sections from your other tracks (where parts come in or drop out;
+      one-bar gaps don't count, sections are at least 4 bars)
+- [x] A fill just before each new section, and a crash on its first beat
+- [x] An ending: a fill in the song's last bar, then one big hit (crash, kick, snare)
+      on the first beat after it
 
 ## Step 4: More kits
 

@@ -43,6 +43,12 @@ struct DrumGrooveSettings
     double tempo = 120.0;       // beats per minute
     int timeSigNumerator = 4, timeSigDenominator = 4;
     bool crashAtStart = true;   // a crash cymbal on the very first beat
+
+    // Following the song (filled in by the app each time it writes the drums):
+    std::vector<int> sectionStartBars; // bars where a new section starts (0 = the first bar):
+                                       // a fill in the bar before, a crash on its first beat
+    int endingBar = 0;                 // the bar just after the song (= its length in bars): a fill
+                                       // before it, then one big final hit on its first beat (0 = no ending)
 };
 
 namespace DrumGroove

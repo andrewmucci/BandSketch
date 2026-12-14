@@ -219,6 +219,7 @@ private:
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
     double getSongEndBeat (int ignoringDrummerOfTrack) const;
     void writeDrummerPart (int index, double extraStart, double extraEnd);
+    std::vector<int> findSongSections (int drumTrack, int numBars) const;
 
     std::vector<Snapshot> undoStack, redoStack;
     static constexpr size_t maxUndoSteps = 200;

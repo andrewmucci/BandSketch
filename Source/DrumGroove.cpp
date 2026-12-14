@@ -8,7 +8,8 @@
 //   1. Build ONE bar of the groove on a grid of 1/16 notes ("steps"):
 //      kick pattern + snare backbeat + hats (+ ghost notes when it's busy).
 //   2. Repeat it for every bar, with a second kick pattern now and then,
-//      an open hat, fills at the end of each phrase and a crash after them.
+//      an open hat, fills at the end of each phrase (and before each new
+//      section of the song) with a crash after them, and an ending.
 //   3. Turn steps into beats (swing moves the off-beats later), and
 //      "humanise": nudge how hard and when each hit lands, a tiny bit.
 
@@ -124,16 +125,52 @@ namespace
                 mainBar = altBar = buildOtherMeterBar();
             }
 
+            // The song's sections, and its ending (if it's in this part).
+            std::vector<bool> sectionStarts ((size_t) numBars + 1, false);
+            for (int bar : settings.sectionStartBars)
+                if (bar > 0 && bar <= numBars)
+                    sectionStarts[(size_t) bar] = true;
+            const int lastBar = settings.endingBar; // the final hit's bar (just after the song)
+            const bool hasEnding = lastBar >= 1 && lastBar < numBars;
+
+            int sectionBegin = 0;
+            bool previousBarHadFill = false;
+
             for (int bar = 0; bar < numBars; ++bar)
             {
+                if (hasEnding && bar > lastBar)
+                    break; // the song has ended
+
+                if (sectionStarts[(size_t) bar])
+                    sectionBegin = bar; // phrases count from the start of each section
+
+                if (hasEnding && bar == lastBar)
+                {
+                    // The ending: one big hit (crash, kick and snare together), left to ring.
+                    for (int key : { (int) crash, (int) kick, (int) snare })
+                        hits.push_back (toDrumHit ({ 0, key, base + 14 }, bar));
+                    break;
+                }
+
                 // A drummer's phrase: the same groove for 3 bars, a variation in the 3rd
-                // when it's busier, and a fill in the last bar.
-                const int barInPhrase = settings.fillEvery > 0 ? bar % settings.fillEvery : bar % 4;
+                // when it's busier, and a fill in the last bar. A fill also comes just
+                // before a new section, and before the ending.
+                const int phraseLength = settings.fillEvery > 0 ? settings.fillEvery : 4;
+                const int barInPhrase = (bar - sectionBegin) % phraseLength;
                 auto barHits = (level >= 1 && barInPhrase == 2) ? altBar : mainBar;
 
-                const bool fillHere = settings.fillEvery > 0 && numBars > 1 && (bar + 1) % settings.fillEvery == 0;
+                const bool beforeSection = sectionStarts[(size_t) bar + 1];
+                const bool beforeEnding = hasEnding && bar == lastBar - 1;
+                // (No phrase fill if a section or the ending follows right after: no two fills in a row.)
+                const bool soonAfter = (bar + 2 <= numBars && sectionStarts[(size_t) bar + 2])
+                                       || (hasEnding && bar == lastBar - 2);
+                const bool endOfPhrase = (bar + 1 - sectionBegin) % phraseLength == 0 && ! soonAfter;
+                const bool fillHere = settings.fillEvery > 0 && numBars > 1
+                                      && (beforeSection || beforeEnding || endOfPhrase);
                 const bool crashHere = (bar == 0 && settings.crashAtStart)
-                                       || (bar > 0 && settings.fillEvery > 0 && bar % settings.fillEvery == 0);
+                                       || (bar > 0 && sectionStarts[(size_t) bar])
+                                       || (bar > 0 && previousBarHadFill);
+                previousBarHadFill = fillHere && bar + 1 < numBars;
 
                 // Busy: an open hat on the "and" of the last beat, every other bar (not before a fill).
                 if (level == 2 && isFourFour && settings.style != Style::ballad && settings.style != Style::dance
