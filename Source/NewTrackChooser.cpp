@@ -11,7 +11,7 @@ NewTrackChooser::NewTrackChooser (std::function<void (Kind)> chosen, bool canAdd
 {
     tiles = { { Kind::voiceOrGuitar, "Voice or Guitar", "Record from your microphone or audio interface", canAddAudio, {} },
               { Kind::keyboard,      "Keyboard",        "Play a piano or other instrument with your MIDI keyboard", canAddInstrument, {} },
-              { Kind::drums,         "Drums",           "A drum machine: play it, or draw a beat in steps", canAddInstrument, {} } };
+              { Kind::drums,         "Drums",           "A drum kit: let the Drummer play, or draw a beat", canAddInstrument, {} } };
 
     for (size_t i = 0; i < tiles.size(); ++i)
         tiles[i].area = { margin + (int) i * (tileWidth + gap), margin + titleHeight, tileWidth, tileHeight };

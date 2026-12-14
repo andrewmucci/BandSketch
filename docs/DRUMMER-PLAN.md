@@ -48,26 +48,11 @@ or fine-tune them in the Step Sequencer.
 - [x] An ending: a fill in the song's last bar, then one big hit (crash, kick, snare)
       on the first beat after it
 
-## Step 4: More kits  <- next
+## Step 4: More kits
 
 - [x] 4a: Dance, Lo-Fi and Trap kits (synthesized, no download size), in the Drums
       track's instrument menu; a soft limit on the drum machine so big hits don't clip  <- waiting for your listen
-- [ ] 4b: an acoustic kit (recorded drums, SFZ), after checking its licence
-      Shortlist (licences as stated on each kit's page, checked 2026-12-13):
-      * FreePats Acoustic Drum Kit (Lars Muldjord's kit, stereo SFZ) - CC BY 4.0
-        (credit needed), FLAC 157 MiB - recommended
-        https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html
-      * Virtuosity Drums (Versilian Studios) - CC0, jazz kit, 1.1 GB, 6 mics; some
-        percussion comes from other libraries (check those too)
-      * AVL Drumkits (Glen MacArthur) - CC BY-SA 3.0, mono, 5 velocity layers
-      * Salamander Drumkit (Alexander Holm) - CC BY-SA 3.0, ~370 MB
-      Progress: FreePats kit downloaded (with your OK) to C:\dev\downloads\muldjordkit and
-      extracted. "Acoustic Kit.sfz" written next to the original: keys moved to General MIDI,
-      hi-hat choke added. Still to do:
-        - a built-in choice "builtin:drums:acoustic" ("Acoustic Kit") that loads that SFZ
-          (isDrumKit = true, so the Drummer and export treat it as drums; the 808 plays while it loads)
-        - the kit installed to Documents\BandSketch\Drum Kits\Acoustic Kit (not the Instruments
-          folder, so it isn't listed as a keyboard instrument); installer + build-installer.ps1
-        - credit in Installer\Credits.txt: MuldjordKit by Lars Muldjord (CC BY 4.0), FreePats
-          version by roberto@zenvoid.org, keys remapped by BandSketch
-        - check it in the app; render a preview
+- [x] 4b: the Acoustic Kit (recorded drums): FreePats MuldjordKit by Lars Muldjord, CC BY 4.0,
+      160 MB. Keys moved to General MIDI, hi-hat choke, one-shot, +5 dB. Installed to
+      Documents\BandSketch\Drum Kits\Acoustic Kit (and by the installer); credited in Credits.txt.
+      New Drums tracks start with it (the 808 if it's missing).  <- waiting for your listen

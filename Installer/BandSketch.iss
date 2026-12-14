@@ -20,6 +20,9 @@
 #ifndef ReleaseDir
   #define ReleaseDir "..\build\BandSketch_artefacts\Release"
 #endif
+#ifndef DrumKitDir
+  #error DrumKitDir isn't set. Run build-installer.ps1 instead of compiling this file directly.
+#endif
 #ifndef PianoDir
   #error PianoDir isn't set. Run build-installer.ps1 instead of compiling this file directly.
 #endif
@@ -57,6 +60,9 @@ Source: "Credits.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; The piano (sound files and their licence). onlyifdoesntexist = don't overwrite
 ; yours; uninsneveruninstall = uninstalling BandSketch leaves it in place.
 Source: "{#PianoDir}\*"; DestDir: "{userdocs}\BandSketch\Instruments\LivingRoom Upright"; \
+    Flags: recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall
+; The Acoustic Kit (recorded drums, with its licence), the same way.
+Source: "{#DrumKitDir}\*"; DestDir: "{userdocs}\BandSketch\Drum Kits\Acoustic Kit"; \
     Flags: recursesubdirs createallsubdirs onlyifdoesntexist uninsneveruninstall
 
 [Icons]

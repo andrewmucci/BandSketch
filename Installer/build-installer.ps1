@@ -62,9 +62,11 @@ foreach ($bytes in $images) { $writer.Write($bytes) }
 # --- 3. The installer ---
 $piano = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Instruments\LivingRoom Upright'
 if (-not (Test-Path $piano)) { throw "The piano isn't at $piano" }
+$drumKit = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Drum Kits\Acoustic Kit'
+if (-not (Test-Path "$drumKit\Acoustic Kit.sfz")) { throw "The Acoustic Kit isn't at $drumKit" }
 
 Write-Host "Making the installer..." -ForegroundColor Cyan
-& $iscc "/DPianoDir=$piano" "/DReleaseDir=$root\build\BandSketch_artefacts\Release" "$here\BandSketch.iss"
+& $iscc "/DPianoDir=$piano" "/DDrumKitDir=$drumKit" "/DReleaseDir=$root\build\BandSketch_artefacts\Release" "$here\BandSketch.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
 
 $setup = Get-ChildItem "$here\Output\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1

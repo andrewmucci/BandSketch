@@ -110,6 +110,7 @@ target_compile_definitions(DrummerPreview PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CU
 target_link_libraries(DrummerPreview
     PRIVATE
         juce::juce_audio_formats
+        sfizz::static # (to render the Acoustic Kit)
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

@@ -184,6 +184,7 @@ private:
     bool drumsShowSound = false;   // you pressed "Sound" (until you press "Drummer")
     int getSelectedDrumTrack() const; // the selected track, if it's a Drums track (else -1)
     void refreshDrummerPanel();
+    juce::String getDefaultPianoInstrument() const; // the instrument a new song's Piano starts with
     void closeEditorIfItsRegionIsGone(); // (the Drummer rewrote the region being edited)
 
     // --- Mixing and export ---

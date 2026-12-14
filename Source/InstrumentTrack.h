@@ -40,6 +40,15 @@ struct InstrumentTrack
     static inline const juce::String builtInDanceKit = "builtin:drums:dance";   // the other built-in kits
     static inline const juce::String builtInLoFiKit = "builtin:drums:lofi";     // (the same drum machine,
     static inline const juce::String builtInTrapKit = "builtin:drums:trap";     //  with other settings)
+    // The Acoustic Kit: real recorded drums (an SFZ instrument installed with BandSketch,
+    // see getAcousticKitFile). The 808 kit plays until it has loaded, or if it's missing.
+    static inline const juce::String builtInAcousticKit = "builtin:drums:acoustic";
+    static juce::File getAcousticKitFile()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("BandSketch").getChildFile ("Drum Kits")
+                   .getChildFile ("Acoustic Kit").getChildFile ("Acoustic Kit.sfz");
+    }
 
     // Is it one of the built-in drum kits? Which one (DrumMachine808::Kit)?
     static bool isDrumKit (const juce::String& choice) { return choice == builtInDrums || choice.startsWith (builtInDrums + ":"); }

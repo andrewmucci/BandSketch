@@ -18,6 +18,7 @@ namespace
     constexpr int danceKitItemId = 9002;   // the other built-in kits
     constexpr int loFiKitItemId = 9003;
     constexpr int trapKitItemId = 9004;
+    constexpr int acousticKitItemId = 9005;
     constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
     constexpr int openFolderItemId = 10000;
 }
@@ -98,6 +99,8 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
                 chooseInstrument (i, InstrumentTrack::builtInLoFiKit, true);
             else if (id == trapKitItemId)
                 chooseInstrument (i, InstrumentTrack::builtInTrapKit, true);
+            else if (id == acousticKitItemId)
+                chooseInstrument (i, InstrumentTrack::builtInAcousticKit, true);
             else if (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size())
                 chooseInstrument (i, SongFile::instrumentToText (instrumentFiles[id - firstInstrumentItemId]), true);
         };
@@ -293,7 +296,9 @@ void TracksComponent::addTrackOfKind (NewTrackChooser::Kind kind)
         if (kind == NewTrackChooser::Kind::drums)
         {
             instrumentTracks[index].name = makeUniqueInstrumentName ("Drums");
-            chooseInstrument (index, InstrumentTrack::builtInDrums, false);
+            // A real drum kit if it's installed; otherwise the 808 drum machine.
+            chooseInstrument (index, InstrumentTrack::getAcousticKitFile().existsAsFile() ? InstrumentTrack::builtInAcousticKit
+                                                                                          : InstrumentTrack::builtInDrums, false);
         }
         else
         {
@@ -451,6 +456,9 @@ void TracksComponent::refreshInstrumentMenus()
         menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
         menu.addItem ("808 Bass (built-in)", bass808ItemId);
         menu.addSectionHeading ("Drum kits");
+        const bool acousticInstalled = InstrumentTrack::getAcousticKitFile().existsAsFile();
+        menu.addItem (acousticInstalled ? "Acoustic Kit (recorded drums)" : "Acoustic Kit (not installed)", acousticKitItemId);
+        menu.setItemEnabled (acousticKitItemId, acousticInstalled);
         menu.addItem ("808 Drum Machine (electronic)", drumsItemId);
         menu.addItem ("Dance Kit (electronic)", danceKitItemId);
         menu.addItem ("Lo-Fi Kit (electronic)", loFiKitItemId);
@@ -470,6 +478,7 @@ void TracksComponent::refreshInstrumentMenus()
                             : choice == InstrumentTrack::builtInDanceKit ? danceKitItemId
                             : choice == InstrumentTrack::builtInLoFiKit ? loFiKitItemId
                             : choice == InstrumentTrack::builtInTrapKit ? trapKitItemId
+                            : choice == InstrumentTrack::builtInAcousticKit ? acousticKitItemId
                             : index >= 0 && choice.isNotEmpty() ? firstInstrumentItemId + index
                                                                 : simpleKeysItemId,
                             juce::dontSendNotification);
@@ -489,8 +498,10 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
                   : isDrums                               ? InstrumentTrack::drumsSound
                                                           : InstrumentTrack::simpleKeysSound;
 
-    // An .sfz file? (Simple Keys, the 808 and the drums are built in: no file.)
-    const auto sfzFile = isBuiltIn ? juce::File() : SongFile::instrumentFromText (choice);
+    // An .sfz file? (Simple Keys, the 808 and the synthesized drums are built in: no file.)
+    const auto sfzFile = choice == InstrumentTrack::builtInAcousticKit ? InstrumentTrack::getAcousticKitFile()
+                       : isBuiltIn                                     ? juce::File()
+                                                                       : SongFile::instrumentFromText (choice);
 
     if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)
     {

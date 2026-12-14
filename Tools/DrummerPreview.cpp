@@ -10,6 +10,7 @@
 #include "../Source/DrumGroove.h"
 #include "../Source/DrumMachine808.h"
 #include <iostream>
+#include <sfizz.hpp>
 
 namespace
 {
@@ -47,6 +48,49 @@ namespace
                 output.copyFrom (ch, start, block, ch, 0, n);
         }
 
+        file.deleteFile();
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+        if (stream == nullptr)
+            return false;
+        auto options = juce::AudioFormatWriterOptions().withSampleRate (sampleRate).withNumChannels (2).withBitsPerSample (16);
+        auto writer = wav.createWriterFor (stream, options);
+        return writer != nullptr && writer->writeFromAudioSampleBuffer (output, 0, totalSamples);
+    }
+
+    // Renders hits with an SFZ drum kit (the Acoustic Kit) to a WAV file.
+    bool renderSfzToWav (const std::vector<DrumHit>& hits, double tempo, double lengthInBeats,
+                         const juce::File& sfzFile, const juce::File& file)
+    {
+        constexpr double sampleRate = 44100.0;
+        constexpr int blockSize = 512;
+        const double samplesPerBeat = sampleRate * 60.0 / tempo;
+        const int totalSamples = (int) (lengthInBeats * samplesPerBeat + sampleRate * 2.5); // + a tail
+
+        sfz::Sfizz kit;
+        kit.setSampleRate ((float) sampleRate);
+        kit.setSamplesPerBlock (blockSize);
+        kit.enableFreeWheeling(); // offline: wait for samples to load instead of dropping them
+        if (! kit.loadSfzFile (sfzFile.getFullPathName().toStdString()))
+            return false;
+
+        juce::AudioBuffer<float> output (2, totalSamples);
+        output.clear();
+        size_t next = 0;
+        for (int start = 0; start < totalSamples; start += blockSize)
+        {
+            const int n = std::min (blockSize, totalSamples - start);
+            while (next < hits.size() && (int) std::lround (hits[next].startBeat * samplesPerBeat) < start + n)
+            {
+                const int position = juce::jlimit (0, n - 1, (int) std::lround (hits[next].startBeat * samplesPerBeat) - start);
+                kit.noteOn (position, hits[next].noteNumber, hits[next].velocity);
+                ++next;
+            }
+            float* channels[] = { output.getWritePointer (0, start), output.getWritePointer (1, start) };
+            kit.renderBlock (channels, (size_t) n, 1);
+        }
+
+        std::cout << "  Acoustic Kit peak: " << juce::Decibels::gainToDecibels (output.getMagnitude (0, totalSamples)) << " dB\n";
         file.deleteFile();
         juce::WavAudioFormat wav;
         std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
@@ -232,6 +276,31 @@ int main (int argc, char** argv)
             const auto hits = DrumGroove::generate (s, 5);
             renderToWav (hits, s.tempo, 20.0, folder.getChildFile (juce::String ("Kit ") + juce::String (k + 1) + " - " + kits[k].second + ".wav"), kits[k].first);
         }
+    }
+
+    // The Acoustic Kit (if it's installed): Rock, then Pop, Funk and Ballad, each with an ending.
+    {
+        const auto sfzFile = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                                 .getChildFile ("BandSketch/Drum Kits/Acoustic Kit/Acoustic Kit.sfz");
+        if (sfzFile.existsAsFile())
+        {
+            const std::pair<Style, double> grooves[] = { { Style::rock, 110.0 }, { Style::pop, 100.0 }, { Style::funk, 96.0 }, { Style::ballad, 72.0 } };
+            int number = 5;
+            for (auto [style, tempo] : grooves)
+            {
+                DrumGrooveSettings s;
+                s.style = style;
+                s.tempo = tempo;
+                s.busy = 0.6f;
+                s.endingBar = 4;
+                const auto hits = DrumGroove::generate (s, 5);
+                const auto name = juce::String ("Kit ") + juce::String (number++) + " - Acoustic " + DrumGroove::getStyleName (style) + ".wav";
+                if (! renderSfzToWav (hits, tempo, 20.0, sfzFile, folder.getChildFile (name)))
+                    std::cout << "Couldn't render " << name << "\n";
+            }
+        }
+        else
+            std::cout << "(The Acoustic Kit isn't installed: skipped.)\n";
     }
 
     // Variations really differ.

@@ -16,10 +16,25 @@ The piano is installed to Documents\BandSketch\Instruments\LivingRoom Upright,
 together with its original licence files (_License folder).
 
 -------------------------------------------------------------------------------
+Included drum kit (Acoustic Kit)
+-------------------------------------------------------------------------------
+"MuldjordKit" by Lars Muldjord (www.muldjord.com, www.drumgizmo.org),
+in the stereo SFZ version made by roberto@zenvoid.org for FreePats
+(https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html).
+
+  - Licensed under Creative Commons Attribution 4.0 (CC BY 4.0):
+    https://creativecommons.org/licenses/by/4.0/
+  - Changed by BandSketch: the SFZ file's keys were moved to the General MIDI
+    drum layout, and the hi-hat was set to choke. The recordings are unchanged.
+
+The kit is installed to Documents\BandSketch\Drum Kits\Acoustic Kit,
+together with its licence (LICENSE.txt) and readme.
+
+-------------------------------------------------------------------------------
 Built with
 -------------------------------------------------------------------------------
   - JUCE (https://juce.com) - audio and user-interface framework
   - sfizz (https://sfz.tools/sfizz) - SFZ instrument player, BSD-2-Clause licence
 
-The built-in Simple Keys synth, 808 Bass and 808 Drum Machine are
-synthesized by BandSketch itself (no samples).
+The built-in Simple Keys synth, 808 Bass and the electronic drum kits
+(808, Dance, Lo-Fi, Trap) are synthesized by BandSketch itself (no samples).

@@ -279,10 +279,13 @@ MainComponent::MainComponent()
 
     // Reopen the song you had open last time (if it's still there).
     const juce::File lastSong (appSettings->getValue ("lastSongFile"));
-    // The instrument you pick from a track's menu becomes the Piano for new songs.
-    tracksBody.getDefaultKeyboardInstrument = [this] { return appSettings->getValue ("defaultPianoInstrument"); };
+    // The instrument you pick from a track's menu becomes the Piano for new songs
+    // (but not a drum kit: picking drums for a Drums track doesn't change the Piano).
+    tracksBody.getDefaultKeyboardInstrument = [this] { return getDefaultPianoInstrument(); };
     tracksBody.onInstrumentChosen = [this] (const juce::String& choice)
     {
+        if (InstrumentTrack::isDrumKit (choice))
+            return;
         appSettings->setValue ("defaultPianoInstrument", choice);
         appSettings->saveIfNeeded();
     };
@@ -301,7 +304,7 @@ MainComponent::MainComponent()
     if (songToOpen.existsAsFile() && (songToOpen != lastSong || appSettings->getValue ("lastSongFile").isNotEmpty()))
         loadSongFrom (songToOpen);
     else
-        tracksBody.chooseInstrument (0, appSettings->getValue ("defaultPianoInstrument"), false);
+        tracksBody.chooseInstrument (0, getDefaultPianoInstrument(), false);
 
     startTimerHz (30);
 }
@@ -1014,7 +1017,7 @@ void MainComponent::newSong()
         SongState song;
         song.tracks.push_back ({ "Audio 1", 1.0f, {} });
         song.instrumentTracks.emplace_back(); // a Piano...
-        song.instrumentTracks[0].instrument = appSettings->getValue ("defaultPianoInstrument"); // ...with the instrument you last picked
+        song.instrumentTracks[0].instrument = getDefaultPianoInstrument(); // ...with the instrument you last picked
         applySong (song);
         rememberLastSong(); // (an empty path: next time, start with a new song too)
     });
@@ -2308,4 +2311,11 @@ void MainComponent::resized()
     tracksBody.setSize (tracksWidth, tracksBody.getRequiredHeight());
 
     updateZoom();
+}
+
+juce::String MainComponent::getDefaultPianoInstrument() const
+{
+    // (Older versions could save a drum kit here: a new song's Piano never starts as drums.)
+    const auto choice = appSettings->getValue ("defaultPianoInstrument");
+    return InstrumentTrack::isDrumKit (choice) ? juce::String() : choice;
 }
