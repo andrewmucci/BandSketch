@@ -38,7 +38,7 @@ or fine-tune them in the Step Sequencer.
 - [x] A new Drums track opens the Drummer; "Sound" shows its Smart Controls
 - [x] Editing a Drummer region (Step Sequencer / Piano Roll) makes it yours
 
-## Step 3: Following the song  <- built, waiting for your test
+## Step 3: Following the song  - done
 
 - [x] Drums stop at the end of the song (the last region on any track) - done in step 2
 - [x] Changing the style rewrites the Drummer's regions only (not ones you made) - done in step 2
@@ -48,7 +48,16 @@ or fine-tune them in the Step Sequencer.
 - [x] An ending: a fill in the song's last bar, then one big hit (crash, kick, snare)
       on the first beat after it
 
-## Step 4: More kits
+## Step 4: More kits  <- next
 
-- [ ] 2-3 more synthesized electronic kits (no download size)
-- [ ] 1-2 acoustic kits (recorded drums, SFZ), after checking their licences
+- [x] 4a: Dance, Lo-Fi and Trap kits (synthesized, no download size), in the Drums
+      track's instrument menu; a soft limit on the drum machine so big hits don't clip  <- waiting for your listen
+- [ ] 4b: an acoustic kit (recorded drums, SFZ), after checking its licence
+      Shortlist (licences as stated on each kit's page, checked 2026-12-13):
+      * FreePats Acoustic Drum Kit (Lars Muldjord's kit, stereo SFZ) - CC BY 4.0
+        (credit needed), FLAC 157 MiB - recommended
+        https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html
+      * Virtuosity Drums (Versilian Studios) - CC0, jazz kit, 1.1 GB, 6 mics; some
+        percussion comes from other libraries (check those too)
+      * AVL Drumkits (Glen MacArthur) - CC BY-SA 3.0, mono, 5 velocity layers
+      * Salamander Drumkit (Alexander Holm) - CC BY-SA 3.0, ~370 MB

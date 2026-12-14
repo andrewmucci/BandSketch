@@ -315,7 +315,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         writeMidiRegions (*trackXml, track.regions);
         writeAutomation (*trackXml, track.volumeAutomation);
 
-        if (track.instrument == ::InstrumentTrack::builtInDrums)
+        if (::InstrumentTrack::isDrumKit (track.instrument))
         {
             auto* drummerXml = trackXml->createNewChildElement ("Drummer");
             drummerXml->setAttribute ("style", (int) track.drummer.style);

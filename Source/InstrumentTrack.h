@@ -36,7 +36,20 @@ struct InstrumentTrack
     //   "builtin:drums" = the drum machine
     //   anything else   = an .sfz file (see SongFile::instrumentToText)
     static inline const juce::String builtIn808 = "builtin:808";
-    static inline const juce::String builtInDrums = "builtin:drums";
+    static inline const juce::String builtInDrums = "builtin:drums";            // the 808 kit
+    static inline const juce::String builtInDanceKit = "builtin:drums:dance";   // the other built-in kits
+    static inline const juce::String builtInLoFiKit = "builtin:drums:lofi";     // (the same drum machine,
+    static inline const juce::String builtInTrapKit = "builtin:drums:trap";     //  with other settings)
+
+    // Is it one of the built-in drum kits? Which one (DrumMachine808::Kit)?
+    static bool isDrumKit (const juce::String& choice) { return choice == builtInDrums || choice.startsWith (builtInDrums + ":"); }
+    static int drumKitOf (const juce::String& choice)
+    {
+        return choice == builtInDanceKit ? DrumMachine808::kitDance
+             : choice == builtInLoFiKit  ? DrumMachine808::kitLoFi
+             : choice == builtInTrapKit  ? DrumMachine808::kitTrap
+                                         : DrumMachine808::kit808;
+    }
     juce::String instrumentChoice; // (UI thread only)
 
     // Which built-in sound plays (when no SFZ instrument is loaded).

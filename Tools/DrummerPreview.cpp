@@ -16,7 +16,8 @@ namespace
     using Style = DrumGrooveSettings::Style;
 
     // Renders hits to a WAV file with the 808 Drum Machine.
-    bool renderToWav (const std::vector<DrumHit>& hits, double tempo, double lengthInBeats, const juce::File& file)
+    bool renderToWav (const std::vector<DrumHit>& hits, double tempo, double lengthInBeats, const juce::File& file,
+                      int kit = DrumMachine808::kit808)
     {
         constexpr double sampleRate = 44100.0;
         constexpr int blockSize = 512;
@@ -25,6 +26,7 @@ namespace
 
         DrumMachine808 drums;
         drums.prepare (sampleRate);
+        drums.setKit (kit);
         juce::AudioBuffer<float> output (2, totalSamples), block (2, blockSize);
         output.clear();
 
@@ -213,6 +215,23 @@ int main (int argc, char** argv)
         check (has (DrumGroove::crash, 31.9, 32.1) && countIn (31.9, 36.0) == 3, "the ending: one big hit after bar 8, then nothing");
         check (! has (DrumGroove::closedHat, 30.0, 32.0), "a fill before the ending");
         checkPromises (s, 9, "Rock with sections");
+    }
+
+    // The kits: the same groove on each one.
+    {
+        const std::pair<int, const char*> kits[] = { { DrumMachine808::kit808, "808" }, { DrumMachine808::kitDance, "Dance" },
+                                                     { DrumMachine808::kitLoFi, "Lo-Fi" }, { DrumMachine808::kitTrap, "Trap" } };
+        const std::pair<Style, double> grooves[] = { { Style::pop, 100.0 }, { Style::dance, 124.0 }, { Style::hipHop, 84.0 }, { Style::hipHop, 70.0 } };
+        for (size_t k = 0; k < std::size (kits); ++k)
+        {
+            DrumGrooveSettings s;
+            s.style = grooves[k].first;
+            s.tempo = grooves[k].second;
+            s.busy = 0.8f;
+            s.endingBar = 4;
+            const auto hits = DrumGroove::generate (s, 5);
+            renderToWav (hits, s.tempo, 20.0, folder.getChildFile (juce::String ("Kit ") + juce::String (k + 1) + " - " + kits[k].second + ".wav"), kits[k].first);
+        }
     }
 
     // Variations really differ.

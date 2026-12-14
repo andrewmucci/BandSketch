@@ -14,7 +14,10 @@ namespace
     // The instrument menu's item IDs.
     constexpr int simpleKeysItemId = 1;
     constexpr int bass808ItemId = 9000;
-    constexpr int drumsItemId = 9001;
+    constexpr int drumsItemId = 9001;      // the 808 kit
+    constexpr int danceKitItemId = 9002;   // the other built-in kits
+    constexpr int loFiKitItemId = 9003;
+    constexpr int trapKitItemId = 9004;
     constexpr int firstInstrumentItemId = 2;   // then one per .sfz file
     constexpr int openFolderItemId = 10000;
 }
@@ -89,6 +92,12 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
                 chooseInstrument (i, InstrumentTrack::builtIn808, true);
             else if (id == drumsItemId)
                 chooseInstrument (i, InstrumentTrack::builtInDrums, true);
+            else if (id == danceKitItemId)
+                chooseInstrument (i, InstrumentTrack::builtInDanceKit, true);
+            else if (id == loFiKitItemId)
+                chooseInstrument (i, InstrumentTrack::builtInLoFiKit, true);
+            else if (id == trapKitItemId)
+                chooseInstrument (i, InstrumentTrack::builtInTrapKit, true);
             else if (id >= firstInstrumentItemId && id - firstInstrumentItemId < instrumentFiles.size())
                 chooseInstrument (i, SongFile::instrumentToText (instrumentFiles[id - firstInstrumentItemId]), true);
         };
@@ -290,7 +299,7 @@ void TracksComponent::addTrackOfKind (NewTrackChooser::Kind kind)
         {
             // The instrument you last picked for a keyboard part (unless that was a drum machine).
             auto choice = getDefaultKeyboardInstrument ? getDefaultKeyboardInstrument() : juce::String();
-            if (choice == InstrumentTrack::builtInDrums)
+            if (InstrumentTrack::isDrumKit (choice))
                 choice = {};
             instrumentTracks[index].name = makeUniqueInstrumentName (index == 0 ? "Piano" : "Keys");
             chooseInstrument (index, choice, false);
@@ -441,8 +450,13 @@ void TracksComponent::refreshInstrumentMenus()
         menu.clear (juce::dontSendNotification);
         menu.addItem ("Simple Keys (built-in)", simpleKeysItemId);
         menu.addItem ("808 Bass (built-in)", bass808ItemId);
-        menu.addItem ("808 Drum Machine (built-in)", drumsItemId);
-        menu.addSeparator();
+        menu.addSectionHeading ("Drum kits");
+        menu.addItem ("808 Drum Machine (electronic)", drumsItemId);
+        menu.addItem ("Dance Kit (electronic)", danceKitItemId);
+        menu.addItem ("Lo-Fi Kit (electronic)", loFiKitItemId);
+        menu.addItem ("Trap Kit (electronic)", trapKitItemId);
+        if (! instrumentFiles.isEmpty())
+            menu.addSectionHeading ("Your instruments");
         for (int f = 0; f < instrumentFiles.size(); ++f)
             menu.addItem (shortNames[f], firstInstrumentItemId + f);
         menu.addSeparator();
@@ -453,6 +467,9 @@ void TracksComponent::refreshInstrumentMenus()
         const int index = instrumentFiles.indexOf (SongFile::instrumentFromText (choice));
         menu.setSelectedId (choice == InstrumentTrack::builtIn808 ? bass808ItemId
                             : choice == InstrumentTrack::builtInDrums ? drumsItemId
+                            : choice == InstrumentTrack::builtInDanceKit ? danceKitItemId
+                            : choice == InstrumentTrack::builtInLoFiKit ? loFiKitItemId
+                            : choice == InstrumentTrack::builtInTrapKit ? trapKitItemId
                             : index >= 0 && choice.isNotEmpty() ? firstInstrumentItemId + index
                                                                 : simpleKeysItemId,
                             juce::dontSendNotification);
@@ -464,10 +481,13 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
     auto& track = instrumentTracks[index];
     auto& sfz = track.sfz;
     track.instrumentChoice = choice;
-    const bool isBuiltIn = choice == InstrumentTrack::builtIn808 || choice == InstrumentTrack::builtInDrums;
-    track.builtIn = choice == InstrumentTrack::builtIn808   ? InstrumentTrack::bass808Sound
-                  : choice == InstrumentTrack::builtInDrums ? InstrumentTrack::drumsSound
-                                                            : InstrumentTrack::simpleKeysSound;
+    const bool isDrums = InstrumentTrack::isDrumKit (choice);
+    const bool isBuiltIn = choice == InstrumentTrack::builtIn808 || isDrums;
+    if (isDrums)
+        track.drums.setKit (InstrumentTrack::drumKitOf (choice));
+    track.builtIn = choice == InstrumentTrack::builtIn808 ? InstrumentTrack::bass808Sound
+                  : isDrums                               ? InstrumentTrack::drumsSound
+                                                          : InstrumentTrack::simpleKeysSound;
 
     // An .sfz file? (Simple Keys, the 808 and the drums are built in: no file.)
     const auto sfzFile = isBuiltIn ? juce::File() : SongFile::instrumentFromText (choice);
@@ -2366,7 +2386,7 @@ void TracksComponent::mouseExit (const juce::MouseEvent&)
 
 bool TracksComponent::isDrumTrack (int index) const
 {
-    return instrumentTracks[index].instrumentChoice == InstrumentTrack::builtInDrums;
+    return InstrumentTrack::isDrumKit (instrumentTracks[index].instrumentChoice);
 }
 
 std::vector<TracksComponent::MidiPart> TracksComponent::getMidiParts() const

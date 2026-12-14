@@ -10,6 +10,14 @@
 //             top end: that "metallic" sound is how the real 808 makes cymbals
 //   Toms, rim shot, cowbell, cymbal - variations on the same ideas
 //
+// Kits: the same drums with different settings ("dials"), so each kit has
+// its own character with nothing to download:
+//   808    - the classic: round boom, snappy snare, metallic hats
+//   Dance  - a short punchy kick, a big bright clap, crisp hats
+//   Lo-Fi  - a soft kick and snare, darker hats, through a "dusty" filter
+//            (fewer bits and a lower sample rate, like an old sampler)
+//   Trap   - a deep, long kick, a sharp snare, very tight hats
+//
 // The keys follow the General MIDI drum layout, so your keyboard's drum pads
 // play the right sounds: C1 (36) kick, D1 (38) snare, D#1 (39) clap,
 // F#1 (42) closed hat, A#1 (46) open hat, and so on (see drumForNote).
@@ -24,6 +32,14 @@ public:
     void render (juce::AudioBuffer<float>& output, int startSample, int numSamples, const juce::MidiBuffer& midi);
     void allNotesOff();
 
+    enum Kit { kit808, kitDance, kitLoFi, kitTrap, numKits };
+    void setKit (int newKit) { kit = newKit; } // (safe to call from the UI thread)
+    struct KitSound; // each kit's settings (see DrumMachine808.cpp)
+
+private:
+    const KitSound& getKitSound() const;
+public:
+
     enum Drum { kick, snare, clap, closedHat, openHat, lowTom, midTom, highTom, rimShot, cowbell, cymbal, numDrums };
     static int drumForNote (int noteNumber); // -1 = no drum on that key
 
@@ -37,6 +53,7 @@ private:
         bool choking = false;
         std::array<double, 6> phases {};   // oscillator positions (0 to 1)
         juce::IIRFilter filterA, filterB;  // shape the noise / metal
+        double length = 1.0;               // how long it rings (seconds)
     };
 
     void hit (int drum, int velocity);
@@ -46,4 +63,9 @@ private:
     double sampleRate = 48000.0;
     std::array<Voice, numDrums> voices;
     juce::Random random;
+    std::atomic<int> kit { kit808 };
+
+    // Lo-Fi's "dusty" filter (audio thread).
+    float lowPassState = 0.0f, heldSample = 0.0f;
+    int holdCounter = 0;
 };
