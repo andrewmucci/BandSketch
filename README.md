@@ -1,6 +1,11 @@
-# BandSketch
+# BandSketch: a free, open-source DAW for Windows
 
-**Free, open-source DAW for Windows:** a simple GarageBand-style app for recording vocals, guitar and MIDI, with a virtual drummer, tuner and MP3 export.
+**BandSketch is a free, simple music recording app for Windows**, in the spirit of
+GarageBand: get song ideas down fast. Record vocals or guitar from a USB mic or audio
+interface, play keys from a MIDI keyboard, let the virtual Drummer play along, then
+export an MP3 to share. No subscription, no ads, no account.
+
+![BandSketch: tracks for piano, drums and recorded audio, with the Drummer panel](docs/screenshot.png)
 
 ## Download
 
@@ -15,7 +20,10 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 ## What it does
 
 - **Record audio:** vocals, guitar, anything from your microphone or audio interface,
-  with loop recording (take after take) and a count-in.
+  with a count-in and loop recording. **Takes:** record over a part and the old one is
+  kept; pick the best take from the right-click menu.
+- **Built-in tuner:** click **Tuner** (or press T), pluck a string, and it turns green
+  when you're in tune.
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
   Simple Keys or an 808 bass, then fix the notes in the **Piano Roll**.
 - **The Drummer:** pick a style (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle),
@@ -24,7 +32,12 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Drum kits:** a recorded Acoustic Kit, plus 808, Dance and Trap electronic kits.
   Draw beats in the **Step Sequencer**.
 - **Sampler:** turn any recorded sound into an instrument you can play on the keyboard.
-- **Smart Controls, Mixer and volume automation** to shape the sound.
+- **Smart Controls, Mixer and volume automation** to shape the sound, with presets
+  for vocals, piano, acoustic guitar and drums.
+- **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
+  loudness of songs on streaming services (-14 LUFS), without distortion.
+- **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
+- **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).
 
