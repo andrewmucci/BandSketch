@@ -9,24 +9,32 @@ TrackHeaderComponent::TrackHeaderComponent()
     volumeSlider.setRange (0.0, 1.0);
     volumeSlider.setWantsKeyboardFocus (false); // keep the keyboard shortcuts working
 
-    // Mute (blue when on) and Solo (yellow when on), like most DAWs.
+    volumeSlider.setTooltip ("Volume (double-click to reset)");
+
+    // Mute (blue when on) and Solo (yellow when on): pills, so "on" is obvious.
     for (auto* button : { &muteButton, &soloButton })
     {
         addAndMakeVisible (button);
         button->setClickingTogglesState (true);
         button->setWantsKeyboardFocus (false);
-        button->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-        button->onStateChange = [this] { repaint(); }; // (the name dims while muted)
+        button->setColour (juce::TextButton::textColourOffId, Theme::textMuted);
+        button->onStateChange = [this] { repaint(); };
     }
-    muteButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff42a5f5));
-    soloButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffffca28));
-    addAndMakeVisible (automationButton);
-    automationButton.setWantsKeyboardFocus (false);
-    automationButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe8c547));
-    automationButton.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
-    automationButton.setTooltip ("Automation: draw how this track's volume changes over time");
+    muteButton.setColour (juce::TextButton::buttonOnColourId, Theme::mute);
+    muteButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    soloButton.setColour (juce::TextButton::buttonOnColourId, Theme::solo);
+    soloButton.setColour (juce::TextButton::textColourOnId, juce::Colour (0xff1a1a1a));
     muteButton.setTooltip ("Mute: silence this track");
     soloButton.setTooltip ("Solo: hear only this track (and other soloed ones)");
+
+    // Automation (a view, not a mix control, so it sits up by the name) and record-arm.
+    addAndMakeVisible (automationButton);
+    automationButton.setColours (Theme::warning, Theme::textMuted, juce::Colour (0xff1a1a1a));
+    automationButton.setTooltip ("Automation: draw how this track's volume changes over time");
+    addAndMakeVisible (armButton);
+    armButton.setColours (Theme::record, Theme::record.withAlpha (0.55f), juce::Colours::white);
+    armButton.setTooltip ("Record on this track (or click anywhere on the header)");
+    armButton.onClick = [this] { if (onClick) onClick(); };
 
     addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
 
@@ -57,7 +65,48 @@ void TrackHeaderComponent::setDescription (const juce::String& newDescription)
 void TrackHeaderComponent::setRecordTarget (bool shouldBeRecordTarget)
 {
     isRecordTarget = shouldBeRecordTarget;
+    armButton.setToggleState (shouldBeRecordTarget, juce::dontSendNotification);
     repaint();
+}
+
+void TrackHeaderComponent::setRecording (bool isRecordingNow)
+{
+    if (isRecordingNow == isRecording)
+        return;
+
+    isRecording = isRecordingNow;
+    if (isRecording)
+        startTimerHz (30);
+    else
+    {
+        stopTimer();
+        armButton.setPulse (-1.0f);
+    }
+}
+
+void TrackHeaderComponent::timerCallback()
+{
+    // A slow throb, about once a second.
+    const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    armButton.setPulse ((float) (0.5 + 0.5 * std::sin (t * juce::MathConstants<double>::twoPi)));
+}
+
+void TrackHeaderComponent::setSilenced (bool isSilent)
+{
+    if (isSilent != silenced)
+    {
+        silenced = isSilent;
+        repaint();
+    }
+}
+
+void TrackHeaderComponent::setShowsHint (bool shouldShow)
+{
+    if (shouldShow != showsHint)
+    {
+        showsHint = shouldShow;
+        repaint();
+    }
 }
 
 void TrackHeaderComponent::setMeterLevel (float newLevel)
@@ -65,71 +114,80 @@ void TrackHeaderComponent::setMeterLevel (float newLevel)
     if (std::abs (newLevel - meterLevel) > 0.001f)
     {
         meterLevel = newLevel;
-        repaint();
+        repaint (meterArea().toNearestInt().expanded (1));
     }
+}
+
+juce::Rectangle<float> TrackHeaderComponent::meterArea() const
+{
+    return { 13.0f, 10.0f, 5.0f, (float) getHeight() - 20.0f };
 }
 
 void TrackHeaderComponent::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    const juce::Colour recordRed (0xffe53935);
 
-    // Panel + colour stripe.
-    g.setColour (Theme::surface);
-    g.fillRoundedRectangle (bounds, 8.0f);
-    g.setColour (stripeColour);
-    g.fillRoundedRectangle (bounds.withWidth (8.0f), 4.0f);
-
-    // The record track gets a red outline and a red dot.
+    // Panel (red-tinted while it's the record track) + colour stripe.
+    g.setColour (isRecordTarget ? Theme::surface.interpolatedWith (Theme::record, 0.10f) : Theme::surface);
+    g.fillRoundedRectangle (bounds, Theme::radius);
+    g.setColour (silenced ? stripeColour.withMultipliedSaturation (0.3f).withMultipliedAlpha (0.6f) : stripeColour);
+    g.fillRoundedRectangle (bounds.withWidth (6.0f), 3.0f);
     if (isRecordTarget)
     {
-        g.setColour (recordRed);
-        g.drawRoundedRectangle (bounds.reduced (1.0f), 8.0f, 2.0f);
-        g.fillEllipse ((float) getWidth() - 38.0f, 12.0f, 10.0f, 10.0f);
+        g.setColour (Theme::record.withAlpha (0.75f));
+        g.drawRoundedRectangle (bounds.reduced (0.75f), Theme::radius, 1.5f);
     }
 
-    // Name and description.
-    auto text = getLocalBounds().reduced (20, 8);
-    g.setColour (muteButton.getToggleState() ? juce::Colours::grey : juce::Colours::white);
-    g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-    g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft);
-    g.setColour (juce::Colours::grey);
-    g.setFont (juce::FontOptions (13.0f));
-    if (! instrumentMenu.isVisible())
-        g.drawText (description, text.removeFromTop (18), juce::Justification::centredLeft);
-
-    const auto sliderBounds = volumeSlider.getBounds();
-    g.drawText ("Vol", sliderBounds.withX (sliderBounds.getX() - 40).withWidth (34), juce::Justification::centredRight);
-
-    // Level meter: green normally, red when close to clipping.
+    // Level meter, right next to the stripe: green, red when close to clipping.
     if (showsMeter)
     {
-        const auto meter = juce::Rectangle<float> ((float) getWidth() - 16.0f, 10.0f, 8.0f, (float) getHeight() - 20.0f);
-        g.setColour (juce::Colour (0xff17181b));
-        g.fillRoundedRectangle (meter, 3.0f);
+        const auto meter = meterArea();
+        g.setColour (Theme::well);
+        g.fillRoundedRectangle (meter, 2.5f);
 
         const float level = juce::jlimit (0.0f, 1.0f, meterLevel);
         if (level > 0.001f)
         {
             // Shown in decibels (-60 dB to 0 dB), which matches how loud things feel.
             const float proportion = juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (level) / 60.0f);
-            g.setColour (level > 0.9f ? juce::Colours::red : juce::Colours::limegreen);
-            g.fillRoundedRectangle (meter.withTrimmedTop (meter.getHeight() * (1.0f - proportion)), 3.0f);
+            g.setColour (level > 0.9f ? Theme::record : Theme::play);
+            g.fillRoundedRectangle (meter.withTrimmedTop (meter.getHeight() * (1.0f - proportion)), 2.5f);
         }
+    }
+
+    // Name, and (on empty audio tracks) a hint.
+    auto text = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (64).withTrimmedTop (8);
+    g.setColour (silenced ? Theme::textFaint : Theme::text);
+    g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
+    g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft, true);
+    if (! instrumentMenu.isVisible() && showsHint)
+    {
+        g.setColour (Theme::textFaint);
+        g.setFont (juce::FontOptions (12.5f));
+        g.drawText (description, text.removeFromTop (20).withTrimmedTop (2), juce::Justification::centredLeft, true);
     }
 }
 
 void TrackHeaderComponent::resized()
 {
-    auto bottomRow = getLocalBounds().reduced (20, 8).removeFromBottom (26).withTrimmedLeft (40);
-    soloButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
-    bottomRow.removeFromRight (4);
-    muteButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
-    bottomRow.removeFromRight (4);
-    automationButton.setBounds (bottomRow.removeFromRight (26).reduced (0, 2));
-    bottomRow.removeFromRight (8);
-    volumeSlider.setBounds (bottomRow);
-    instrumentMenu.setBounds (20, 31, getWidth() - 70, 20); // the description's line
+    auto area = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (10).reduced (0, 8);
+
+    // Top row: the name (painted), automation and arm on the right.
+    auto top = area.removeFromTop (24);
+    armButton.setBounds (top.removeFromRight (28));
+    top.removeFromRight (4);
+    automationButton.setBounds (top.removeFromRight (28));
+
+    // Bottom row: volume, then M and S.
+    auto bottom = area.removeFromBottom (22);
+    soloButton.setBounds (bottom.removeFromRight (30));
+    bottom.removeFromRight (4);
+    muteButton.setBounds (bottom.removeFromRight (30));
+    bottom.removeFromRight (10);
+    volumeSlider.setBounds (bottom.withTrimmedLeft (-6)); // (the thumb's own margin lines it up with the name)
+
+    // The middle row: the instrument picker (instrument tracks).
+    instrumentMenu.setBounds (area.withTrimmedTop (2).withTrimmedBottom (2).withTrimmedLeft (-6));
 }
 
 void TrackHeaderComponent::mouseDoubleClick (const juce::MouseEvent& event)

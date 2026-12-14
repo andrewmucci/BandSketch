@@ -5,8 +5,14 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_basics/juce_audio_basics.h> // for juce::Decibels (the meter)
+#include "TransportControls.h" // IconButton
 
-class TrackHeaderComponent : public juce::Component
+// Layout (84 px tall):
+//   | stripe | meter |  Name ...................... [~] [o]
+//   |        |       |  (instrument / hint)
+//   |        |       |  ====o================  [M] [S]
+class TrackHeaderComponent : public juce::Component,
+                             private juce::Timer
 {
 public:
     TrackHeaderComponent();
@@ -14,6 +20,9 @@ public:
     void setTrack (const juce::String& newName, const juce::String& newDescription, juce::Colour newStripeColour);
     void setDescription (const juce::String& newDescription);
     void setRecordTarget (bool shouldBeRecordTarget);
+    void setRecording (bool isRecordingNow);  // the arm button pulses while this track records
+    void setSilenced (bool isSilent);         // muted, or another track is soloed: the row dims
+    void setShowsHint (bool shouldShow);      // the description is a hint: only shown on empty tracks
     void setMeterLevel (float newLevel); // 0.0 to 1.0: what the track is playing (or the mic, when armed)
     void setShowsMeter (bool shouldShow) { showsMeter = shouldShow; repaint(); } // false for MIDI tracks (no mic)
 
@@ -29,7 +38,8 @@ public:
 
     juce::Slider volumeSlider;
     juce::TextButton muteButton { "M" }, soloButton { "S" }; // toggle on/off when clicked
-    juce::TextButton automationButton { "A" }; // show/hide the volume automation (the owner toggles it)
+    IconButton automationButton { "Automation", IconButton::Icon::automation }; // show/hide the volume automation (the owner toggles it)
+    IconButton armButton { "Record Arm", IconButton::Icon::record }; // makes this the record track (same as clicking the header)
     std::function<void()> onRightClick; // e.g. to show "Delete Track"
     juce::ComboBox instrumentMenu; // only shown on the Piano track (in place of the description)
     void setShowsInstrumentMenu (bool shouldShow) { instrumentMenu.setVisible (shouldShow); repaint(); }
@@ -39,6 +49,12 @@ private:
     juce::String name, description;
     juce::Colour stripeColour;
     bool isRecordTarget = false;
+    bool isRecording = false;
+    bool silenced = false;
+    bool showsHint = true;
+    void timerCallback() override; // (the pulse)
+    juce::Rectangle<float> meterArea() const;
+    static constexpr int contentLeft = 28; // where the name and controls start (after stripe + meter)
     bool showsMeter = true;
     float meterLevel = 0.0f;
 

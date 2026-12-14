@@ -19,7 +19,7 @@ a build that works and a commit.
 3. **Core recording actions are hidden.** Arming a track, cycle, count-in
    and go-to-start have no visible controls, and no shortcut is shown anywhere.
 
-## Step 1: Design system (LookAndFeel and theme)  <- built, waiting for your test
+## Step 1: Design system (LookAndFeel and theme)  - done
 
 - [x] `Theme.h`: one place for every colour (background, surface, raised,
       border, text, muted text, accent, record, play, warning), corner radii and
@@ -36,20 +36,20 @@ a build that works and a commit.
 - [x] Install it app-wide in `Main.cpp`, cleared safely at shutdown
 - [x] The window background and transport colours come from the theme
 
-## Step 2: Transport bar
+## Step 2: Transport bar  - done
 
-- [ ] Remove the painted "BandSketch" title (the Windows title bar already says it)
-- [ ] New/Open/Save/Save As/Export become one File menu button
-- [ ] Icon transport buttons: go to start, Play/Stop, Record, Cycle
+- [x] Remove the painted "BandSketch" title (the Windows title bar already says it)
+- [x] New/Open/Save/Save As/Export become one File menu button
+- [x] Icon transport buttons: go to start, Play/Stop, Record, Cycle
   (fixed width, centred). Record turns solid red while recording and pulses
   during the count-in.
-- [ ] Count-in toggle next to Click
-- [ ] Position display in one rounded "LCD": `5.2.1 | 150 BPM | 4/4`, with
+- [x] Count-in toggle next to Click
+- [x] Position display in one rounded "LCD": `5.2.1 | 150 BPM | 4/4`, with
   the beat flash built in
-- [ ] BPM: one value you drag or double-click to type, plus a Tap button
-- [ ] Audio Settings becomes a gear icon
+- [x] BPM: one value you drag or double-click to type, plus a Tap button
+- [x] Audio Settings becomes a gear icon
 
-## Step 3: Track headers
+## Step 3: Track headers  <- next
 
 - [ ] An explicit record-arm button that is red when armed, with a red-tinted
   header while armed and a pulsing dot while recording

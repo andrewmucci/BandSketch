@@ -21,6 +21,7 @@
 #include "MixerComponent.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
+#include "TransportControls.h"
 #include "PianoRollComponent.h"
 #include "StepSequencerComponent.h"
 #include "SongFile.h"
@@ -109,7 +110,10 @@ private:
     void updateQuantizeControls();
     void applyQuantizeFromControls();
     void toggleQuantize(); // the Q key
-    void drawBeatIndicator (juce::Graphics& g);
+    void toggleCycle();    // the C key and the cycle button (sets up 4 bars if there's no cycle yet)
+    void tapTempo();       // the T key and the Tap button
+    void showFileMenu();
+    void updateTopBar();   // ~30 times a second: the transport buttons and the position display
 
     //==============================================================================
     Transport transport; // play/record/tempo/position, shared with the timeline and the audio thread
@@ -203,26 +207,25 @@ private:
     void showMixer (bool shouldShow);
     void updateMixerStrips();
 
-    juce::TextButton playButton { "Play" };
-    juce::TextButton recordButton { "Record" };
-    juce::Slider bpmSlider;
-    juce::ComboBox timeSigMenu;
-    juce::ToggleButton clickToggle { "Click" };
+    // --- The top bar ---
+    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 ]  [Tap]  [Click] [Count-in]      [gear]
+    IconButton fileButton { "File", IconButton::Icon::menu, "File" };
+    IconButton toStartButton { "Go to Start", IconButton::Icon::toStart };
+    IconButton playButton { "Play", IconButton::Icon::play };
+    IconButton recordButton { "Record", IconButton::Icon::record };
+    IconButton cycleButton { "Cycle", IconButton::Icon::cycle };
+    PositionDisplay positionDisplay { transport };
+    juce::TextButton tapButton { "Tap" };
+    juce::TextButton clickToggle { "Click" };
+    juce::TextButton countInToggle { "Count-in" };
+    IconButton settingsButton { "Audio Settings", IconButton::Icon::gear };
+    std::vector<double> tapTimes; // when you tapped (ms), for Tap tempo
 
     juce::Label regionLabel;
     juce::ComboBox quantizeMenu, strengthMenu;
     double lastQuantizeGrid = 0.25; // what Q turns on (1/16 until you pick something else)
-    juce::Rectangle<int> beatIndicatorArea;
-    int lastShownClick = 0;
-
-    juce::TextButton settingsButton { "Audio Settings..." };
 
     // --- Songs ---
-    juce::TextButton newButton { "New" };
-    juce::TextButton openButton { "Open..." };
-    juce::TextButton saveButton { "Save" };
-    juce::TextButton saveAsButton { "Save As..." };
-    juce::TextButton exportButton { "Export..." };
     juce::File currentSongFile;                    // empty until the song is saved or opened
     bool hasUnsavedChanges = false;                // shows the dot in the title bar
     bool loadingSong = false;                      // true while applySong() sets the controls

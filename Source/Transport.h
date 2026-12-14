@@ -16,6 +16,7 @@ struct Transport
     std::atomic<bool> isPlaying { false };
     std::atomic<bool> isRecording { false };
     std::atomic<bool> clickEnabled { true };
+    std::atomic<bool> countInEnabled { true }; // a bar of clicks before recording starts
 
     std::atomic<double> bpm { 120.0 };
     std::atomic<int> timeSigNumerator { 4 };   // top number: clicks per bar

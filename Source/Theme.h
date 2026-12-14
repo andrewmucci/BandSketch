@@ -29,6 +29,7 @@ namespace Theme
     inline const juce::Colour solo         { 0xfff2c94c };
     inline const juce::Colour mute         { 0xff5b8cff };
     inline const juce::Colour warning      { 0xfff2c94c };
+    inline const juce::Colour cycle        { 0xfff2c94c }; // the cycle (loop) button and ruler strip
 
     // --- Shape ---
     constexpr float radiusSmall  = 5.0f;  // checkboxes, small chips

@@ -4,28 +4,16 @@
 
 MainComponent::MainComponent()
 {
+    // --- The top bar ---
+    // Left: the File menu. Middle: transport and the position display. Right: audio settings.
+    addAndMakeVisible (fileButton);
+    fileButton.onClick = [this] { showFileMenu(); };
+    fileButton.setTooltip ("New, Open, Save and Export");
+
     addAndMakeVisible (settingsButton);
     settingsButton.onClick = [this] { showAudioSettings(); };
-    settingsButton.setWantsKeyboardFocus (false); // keep the spacebar for play/stop
+    settingsButton.setTooltip ("Audio settings: your microphone, speakers and MIDI keyboard");
 
-    // --- Song buttons ---
-    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton, &exportButton })
-    {
-        addAndMakeVisible (button);
-        button->setWantsKeyboardFocus (false);
-    }
-    newButton.onClick = [this] { newSong(); };
-    openButton.onClick = [this] { openSong(); };
-    saveButton.onClick = [this] { saveSong(); };
-    saveAsButton.onClick = [this] { saveSongAs(); };
-    exportButton.onClick = [this]
-    {
-        juce::PopupMenu menu;
-        menu.addItem ("Song as Audio (WAV)...  Ctrl+E", [this] { exportSong(); });
-        menu.addItem ("Song as MIDI (.mid)...", [this] { exportSongAsMidi(); });
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (exportButton));
-    };
-    exportButton.setTooltip ("Export the song as audio (WAV) or as MIDI");
     tracksBody.onExportMidiRegion = [this] (int index, const MidiRegion& region)
     {
         std::vector<MidiExport::Part> parts { { tracksBody.getInstrumentTrackName (index), { region }, tracksBody.isDrumTrack (index) } };
@@ -33,51 +21,55 @@ MainComponent::MainComponent()
                                 std::move (parts), region.startBeat);
     };
 
-    // --- Transport controls ---
+    // Transport buttons.
+    addAndMakeVisible (toStartButton);
+    toStartButton.onClick = [this] { goToStart(); };
+    toStartButton.setTooltip ("Go to the start (Enter)");
+
     addAndMakeVisible (playButton);
     playButton.onClick = [this] { togglePlay(); };
-    playButton.setWantsKeyboardFocus (false);
+    playButton.setColours (Theme::play.darker (0.25f), Theme::text, juce::Colours::white);
 
     addAndMakeVisible (recordButton);
     recordButton.onClick = [this] { toggleRecord(); };
-    recordButton.setWantsKeyboardFocus (false);
+    recordButton.setColours (Theme::record, Theme::record, juce::Colours::white);
+    recordButton.setTooltip ("Record on the highlighted track (R)");
+
+    addAndMakeVisible (cycleButton);
+    cycleButton.onClick = [this] { toggleCycle(); };
+    cycleButton.setColours (Theme::cycle, Theme::textMuted, juce::Colour (0xff1a1a1a));
+    cycleButton.setTooltip ("Cycle: loop a section (C). Drag along the top of the ruler to set where.");
     updateTransportButtons();
 
-    addAndMakeVisible (bpmSlider);
-    bpmSlider.setSliderStyle (juce::Slider::IncDecButtons); // a number with - and + buttons
-    bpmSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 90, 36);
-    bpmSlider.setRange (40.0, 240.0, 1.0);
-    bpmSlider.setValue (transport.bpm.load(), juce::dontSendNotification);
-    bpmSlider.setTextValueSuffix (" BPM");
-    bpmSlider.setIncDecButtonsMode (juce::Slider::incDecButtonsDraggable_Vertical); // drag the buttons up/down too
-    bpmSlider.setWantsKeyboardFocus (false);
-    bpmSlider.onValueChange = [this]
-    {
-        transport.bpm = bpmSlider.getValue();
-        markSongChanged();
-    };
+    // The position display: bar.beat, tempo (drag or double-click), time signature (click).
+    addAndMakeVisible (positionDisplay);
+    positionDisplay.onTempoChanged = [this] (double) { markSongChanged(); };
+    positionDisplay.onTimeSignatureChanged = [this] (int, int) { markSongChanged(); repaint(); };
+    positionDisplay.onEditingFinished = [this] { grabKeyboardFocus(); };
 
-    // Time signature menu. Each item's ID is the numerator * 100 + denominator,
-    // so ID 304 means 3/4 and ID 608 means 6/8 (a simple way to pack two numbers into one).
-    addAndMakeVisible (timeSigMenu);
-    const std::pair<int, int> timeSignatures[] = { { 2, 4 }, { 3, 4 }, { 4, 4 }, { 5, 4 }, { 6, 8 }, { 7, 8 } };
-    for (auto [top, bottom] : timeSignatures)
-        timeSigMenu.addItem (juce::String (top) + "/" + juce::String (bottom), top * 100 + bottom);
-    timeSigMenu.setSelectedId (404, juce::dontSendNotification);
-    timeSigMenu.setWantsKeyboardFocus (false);
-    timeSigMenu.onChange = [this]
-    {
-        const int id = timeSigMenu.getSelectedId();
-        transport.timeSigNumerator = id / 100;
-        transport.timeSigDenominator = id % 100;
-        markSongChanged();
-        repaint();
-    };
+    addAndMakeVisible (tapButton);
+    tapButton.setWantsKeyboardFocus (false);
+    tapButton.onClick = [this] { tapTempo(); };
+    tapButton.setTooltip ("Tap tempo: click in time with the music, 4 times or more (T)");
 
-    addAndMakeVisible (clickToggle);
+    // Click and Count-in: on/off pills.
+    for (auto* toggle : { &clickToggle, &countInToggle })
+    {
+        addAndMakeVisible (toggle);
+        toggle->setClickingTogglesState (true);
+        toggle->setWantsKeyboardFocus (false);
+        toggle->setColour (juce::TextButton::buttonOnColourId, Theme::accent.withAlpha (0.85f));
+    }
     clickToggle.setToggleState (true, juce::dontSendNotification);
-    clickToggle.setWantsKeyboardFocus (false);
     clickToggle.onClick = [this] { transport.clickEnabled = clickToggle.getToggleState(); };
+    clickToggle.setTooltip ("Metronome click while playing and recording");
+    countInToggle.onClick = [this]
+    {
+        transport.countInEnabled = countInToggle.getToggleState();
+        if (appSettings != nullptr)
+            appSettings->setValue ("countIn", countInToggle.getToggleState());
+    };
+    countInToggle.setTooltip ("Count in: one bar of clicks before recording starts");
 
     // --- Quantize (for the selected Piano region) ---
     // Each menu item's ID is the grid size in 1/1000ths of a beat (0 = Off),
@@ -213,6 +205,8 @@ MainComponent::MainComponent()
     options.folderName = "BandSketch";
     options.filenameSuffix = ".settings";
     appSettings = std::make_unique<juce::PropertiesFile> (options);
+    countInToggle.setToggleState (appSettings->getBoolValue ("countIn", true), juce::dontSendNotification);
+    transport.countInEnabled = countInToggle.getToggleState();
 
     // Open the audio device: 2 input channels (mic), 2 output channels.
     // If you picked a device last time, reuse it. Otherwise use the Windows default.
@@ -367,8 +361,9 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
 
         if (recording)
         {
-            // Start one bar early, so you get a bar of clicks before recording begins.
-            songPositionInBeats -= transport.getQuarterNotesPerBar();
+            // Count-in: start one bar early, so you get a bar of clicks before recording begins.
+            if (transport.countInEnabled)
+                songPositionInBeats -= transport.getQuarterNotesPerBar();
 
             if (recordingPiano)
                 midiRecorder.startRecording (transport.recordStartPosition);
@@ -766,13 +761,12 @@ void MainComponent::updateTransportButtons()
     const bool playing = transport.isPlaying;
     const bool recording = transport.isRecording;
 
-    playButton.setButtonText (playing ? "Stop" : "Play");
-    playButton.setColour (juce::TextButton::buttonColourId,
-                          playing ? Theme::raisedDown : Theme::play.darker (0.35f)); // grey while playing / green
-
-    recordButton.setButtonText (recording ? "Recording" : "Record");
-    recordButton.setColour (juce::TextButton::buttonColourId,
-                            recording ? Theme::record : Theme::recordDim); // bright red while recording
+    // Play turns green and shows Stop while playing; Record fills red while recording.
+    playButton.setIcon (playing ? IconButton::Icon::stop : IconButton::Icon::play);
+    playButton.setToggleState (playing, juce::dontSendNotification);
+    playButton.setTooltip (playing ? "Stop (Space)" : "Play (Space)");
+    recordButton.setToggleState (recording, juce::dontSendNotification);
+    updateTopBar();
 }
 
 void MainComponent::addFinishedTakeToTimeline()
@@ -984,8 +978,9 @@ void MainComponent::applySong (const SongState& song)
     loadingSong = true;
 
     // Tempo and time signature: setting the controls WITH notification also updates the transport.
-    bpmSlider.setValue (song.bpm, juce::sendNotificationSync);
-    timeSigMenu.setSelectedId (song.timeSigNumerator * 100 + song.timeSigDenominator, juce::sendNotificationSync);
+    transport.bpm = song.bpm;
+    transport.timeSigNumerator = song.timeSigNumerator;
+    transport.timeSigDenominator = song.timeSigDenominator;
 
     tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
     transport.cycleEnabled = song.cycleEnabled;
@@ -1172,14 +1167,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('=') || key == juce::KeyPress ('+'))
                                                   { zoomAround (ruler.getWidth() / 2.0f, 1.5); return true; }
     if (key == juce::KeyPress ('-'))              { zoomAround (ruler.getWidth() / 2.0f, 1.0 / 1.5); return true; }
-    if (key == juce::KeyPress ('c'))              // cycle on/off (if one has been set)
-    {
-        if (transport.cycleEnd > transport.cycleStart)
-            transport.cycleEnabled = ! transport.cycleEnabled;
-        ruler.repaint();
-        markSongChanged();
-        return true;
-    }
+    if (key == juce::KeyPress ('c'))              { toggleCycle(); return true; }
+    if (key == juce::KeyPress ('t'))              { tapTempo();    return true; }
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
@@ -1222,6 +1211,7 @@ void MainComponent::timerCallback()
     for (auto& track : instrumentTracks.tracks)
         track.sfz.collectGarbage();
     tracksBody.updateInstrumentHeaders();
+    tracksBody.updateHeaderStates();
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
     updateQuantizeControls();
     updateSmartControls();
@@ -1235,13 +1225,7 @@ void MainComponent::timerCallback()
     ruler.repaint();
     tracksBody.repaint();
 
-    // Redraw the beat lights only when the click actually changes.
-    const int currentClick = (int) std::floor (transport.currentPosition.load() / transport.getQuarterNotesPerClick());
-    if (currentClick != lastShownClick)
-    {
-        lastShownClick = currentClick;
-        repaint (beatIndicatorArea);
-    }
+    updateTopBar();
 
     // Track meters: jump up instantly, fall back down smoothly. The record
     // track's meter also shows the mic, so you can check it before recording.
@@ -1935,44 +1919,99 @@ void MainComponent::showAudioSettings()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (Theme::background);
-
-    g.setColour (juce::Colours::white);
-    g.setFont (juce::FontOptions (26.0f, juce::Font::bold));
-    g.drawText ("BandSketch", getLocalBounds().reduced (20).removeFromTop (40),
-                juce::Justification::centredLeft);
-
-    drawBeatIndicator (g);
 }
 
-void MainComponent::drawBeatIndicator (juce::Graphics& g)
+//==============================================================================
+// The top bar
+
+void MainComponent::updateTopBar()
 {
-    // One light per click in the bar. The first one glows orange, the others green.
-    const bool playing = transport.isPlaying;
-    const double position = transport.currentPosition.load();
-    const int clicksPerBar = transport.timeSigNumerator;
-
-    const int click = (int) std::floor (position / transport.getQuarterNotesPerClick());
-    const int clickInBar = ((click % clicksPerBar) + clicksPerBar) % clicksPerBar; // works for negatives too
-    const bool countingIn = playing && transport.isRecording && position < transport.recordStartPosition;
-    const int barNumber = (int) std::floor (position / transport.getQuarterNotesPerBar()) + 1;
-
-    auto area = beatIndicatorArea;
-
-    for (int i = 0; i < clicksPerBar; ++i)
+    // Record throbs during the count-in.
+    const bool countingIn = transport.isPlaying && transport.isRecording
+                            && transport.currentPosition.load() < transport.recordStartPosition.load();
+    if (countingIn)
     {
-        auto light = area.removeFromLeft (36).withSizeKeepingCentre (22, 22).toFloat();
-        const bool lit = playing && i == clickInBar;
-
-        g.setColour (lit ? (i == 0 ? juce::Colours::orange : juce::Colours::limegreen)
-                         : juce::Colour (0xff3a3c42));
-        g.fillEllipse (light);
+        const double phase = transport.currentPosition.load() / transport.getQuarterNotesPerClick();
+        recordButton.setPulse ((float) (1.0 - (phase - std::floor (phase))));
+    }
+    else
+    {
+        recordButton.setPulse (-1.0f);
     }
 
-    area.removeFromLeft (12);
-    g.setColour (countingIn ? juce::Colours::orange : juce::Colours::white);
-    g.setFont (juce::FontOptions (20.0f));
-    g.drawText (countingIn ? juce::String ("Count-in") : "Bar " + juce::String (juce::jmax (1, barNumber)),
-                area, juce::Justification::centredLeft);
+    // The cycle can also be switched by the ruler or the C key.
+    const bool cycleOn = transport.cycleEnabled && transport.cycleEnd > transport.cycleStart;
+    if (cycleButton.getToggleState() != cycleOn)
+        cycleButton.setToggleState (cycleOn, juce::dontSendNotification);
+
+    positionDisplay.refresh();
+}
+
+void MainComponent::toggleCycle()
+{
+    // No cycle set yet? Make one: 4 bars from the bar the playhead is in.
+    if (transport.cycleEnd <= transport.cycleStart)
+    {
+        const double barLength = transport.getQuarterNotesPerBar();
+        const double start = std::floor (transport.startPosition.load() / barLength) * barLength;
+        transport.cycleStart = start;
+        transport.cycleEnd = start + 4.0 * barLength;
+        transport.cycleEnabled = true;
+    }
+    else
+    {
+        transport.cycleEnabled = ! transport.cycleEnabled;
+    }
+
+    ruler.repaint();
+    markSongChanged();
+    updateTopBar();
+}
+
+void MainComponent::tapTempo()
+{
+    // The average gap between your last few taps. A pause of over 2 seconds starts again.
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (! tapTimes.empty() && now - tapTimes.back() > 2000.0)
+        tapTimes.clear();
+    tapTimes.push_back (now);
+    if (tapTimes.size() > 6)
+        tapTimes.erase (tapTimes.begin());
+
+    if (tapTimes.size() >= 2)
+    {
+        const double averageGap = (tapTimes.back() - tapTimes.front()) / (double) (tapTimes.size() - 1);
+        const double bpm = juce::jlimit (40.0, 240.0, std::round (60000.0 / averageGap));
+        if (std::abs (bpm - transport.bpm.load()) > 1.0e-9)
+        {
+            transport.bpm = bpm;
+            markSongChanged();
+        }
+    }
+    positionDisplay.refresh();
+}
+
+void MainComponent::showFileMenu()
+{
+    juce::PopupMenu menu;
+    const auto add = [&menu] (const juce::String& text, const juce::String& keys, std::function<void()> action)
+    {
+        juce::PopupMenu::Item item (text);
+        item.shortcutKeyDescription = keys; // shown on the right
+        item.action = std::move (action);
+        menu.addItem (std::move (item));
+    };
+
+    add ("New Song", "Ctrl+N", [this] { newSong(); });
+    add ("Open...", "Ctrl+O", [this] { openSong(); });
+    menu.addSeparator();
+    add ("Save", "Ctrl+S", [this] { saveSong(); });
+    add ("Save As...", "Ctrl+Shift+S", [this] { saveSongAs(); });
+    menu.addSeparator();
+    add ("Export Song as Audio (WAV)...", "Ctrl+E", [this] { exportSong(); });
+    add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (fileButton).withMinimumWidth (280));
 }
 
 void MainComponent::previewNoteOn (MidiTrack* track, int noteNumber, int velocity)
@@ -2025,30 +2064,30 @@ void MainComponent::resized()
 {
     auto area = getLocalBounds().reduced (20);
 
-    // Top row: BandSketch   [New] [Open...] [Save] [Save As...]        [Audio Settings...]
-    auto topRow = area.removeFromTop (40);
-    settingsButton.setBounds (topRow.removeFromRight (160));
-    topRow.removeFromLeft (190); // the "BandSketch" title
-    for (auto* button : { &newButton, &openButton, &saveButton, &saveAsButton, &exportButton })
-    {
-        button->setBounds (topRow.removeFromLeft (96).reduced (0, 4));
-        topRow.removeFromLeft (8);
-    }
+    // The top bar:
+    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 ]  [Tap]  [Click] [Count-in]      [gear]
+    auto topBar = area.removeFromTop (48);
+    fileButton.setBounds (topBar.removeFromLeft (92).reduced (0, 5));
+    settingsButton.setBounds (topBar.removeFromRight (44).reduced (0, 5));
 
-    // Transport row: [Play] [Record] [120 BPM -+] [4/4 v] [x Click]  o o o o  Bar 1
-    area.removeFromTop (16);
-    auto transportRow = area.removeFromTop (44);
-    playButton.setBounds (transportRow.removeFromLeft (100));
-    transportRow.removeFromLeft (8);
-    recordButton.setBounds (transportRow.removeFromLeft (100));
-    transportRow.removeFromLeft (16);
-    bpmSlider.setBounds (transportRow.removeFromLeft (190));
-    transportRow.removeFromLeft (16);
-    timeSigMenu.setBounds (transportRow.removeFromLeft (80).reduced (0, 4));
-    transportRow.removeFromLeft (16);
-    clickToggle.setBounds (transportRow.removeFromLeft (90));
-    transportRow.removeFromLeft (16);
-    beatIndicatorArea = transportRow.removeFromLeft (360); // room for up to 7 lights + "Bar N"
+    constexpr int button = 46, gap = 6;
+    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 52 + 14 + 64 + gap + 88;
+    auto group = topBar.withSizeKeepingCentre (groupWidth, topBar.getHeight());
+    group.setX (juce::jlimit (topBar.getX() + 12, juce::jmax (topBar.getX() + 12, topBar.getRight() - 12 - groupWidth), group.getX()));
+    for (auto* b : { (juce::Component*) &toStartButton, (juce::Component*) &playButton,
+                     (juce::Component*) &recordButton, (juce::Component*) &cycleButton })
+    {
+        b->setBounds (group.removeFromLeft (button).reduced (0, 4));
+        group.removeFromLeft (gap);
+    }
+    group.removeFromLeft (14 - gap);
+    positionDisplay.setBounds (group.removeFromLeft (PositionDisplay::preferredWidth));
+    group.removeFromLeft (8);
+    tapButton.setBounds (group.removeFromLeft (52).reduced (0, 8));
+    group.removeFromLeft (14);
+    clickToggle.setBounds (group.removeFromLeft (64).reduced (0, 8));
+    group.removeFromLeft (gap);
+    countInToggle.setBounds (group.removeFromLeft (88).reduced (0, 8));
 
     // Status bar along the bottom: device info on the left, last note on the right.
     auto statusRow = area.removeFromBottom (40);

@@ -5,6 +5,7 @@
 namespace
 {
     const juce::Colour laneColour       = Theme::surface;
+    const juce::String emptyAudioTrackHint { "Empty - click here, then press R to record" };
     const juce::Colour gridColour       { 0xff26282d };
     const juce::Colour midiTrackColour  { 0xff5c9ded }; // blue = MIDI track
     const juce::Colour audioTrackColour { 0xffe0a030 }; // amber = audio track
@@ -119,7 +120,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         header.onRename = [this, i] (const juce::String& newName)
         {
             audioTracks[i].name = newName;
-            audioHeaders[(size_t) i].setTrack (newName, "Audio track  -  click to record here", audioTracks[i].colour);
+            audioHeaders[(size_t) i].setTrack (newName, emptyAudioTrackHint, audioTracks[i].colour);
             notifySongChanged();
             if (onTracksRearranged)
                 onTracksRearranged();
@@ -131,7 +132,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             addColourMenu (menu, audioTracks[i].colour, [this, i] (juce::Colour colour)
             {
                 audioTracks[i].colour = colour;
-                audioHeaders[(size_t) i].setTrack (audioTracks[i].name, "Audio track  -  click to record here", colour);
+                audioHeaders[(size_t) i].setTrack (audioTracks[i].name, emptyAudioTrackHint, colour);
             });
             menu.addItem ("Delete Track", audioTracks.size() > 1 && ! transport.isRecording,
                           false, [this, i] { deleteAudioTrack (i); });
@@ -334,6 +335,20 @@ void TracksComponent::refreshInstrumentMenus()
     instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
     instrumentFiles.sort();
 
+    // Short names: "KeyPleezer LivingRoom Upright - Free Micro SFZ - vel XFade"
+    // becomes "KeyPleezer LivingRoom Upright" (unless two would end up the same).
+    juce::StringArray shortNames;
+    for (auto& file : instrumentFiles)
+    {
+        const auto full = file.getFileNameWithoutExtension();
+        const auto cut = full.upToFirstOccurrenceOf (" - ", false, false).trim();
+        shortNames.add (cut.isNotEmpty() ? cut : full);
+    }
+    const auto cutNames = shortNames;
+    for (int f = 0; f < instrumentFiles.size(); ++f)
+        if (std::count (cutNames.begin(), cutNames.end(), cutNames[f]) > 1) // shared: use the full name
+            shortNames.set (f, instrumentFiles[f].getFileNameWithoutExtension());
+
     for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
     {
         auto& menu = instrumentHeaders[(size_t) i].instrumentMenu;
@@ -343,7 +358,7 @@ void TracksComponent::refreshInstrumentMenus()
         menu.addItem ("808 Drum Machine (built-in)", drumsItemId);
         menu.addSeparator();
         for (int f = 0; f < instrumentFiles.size(); ++f)
-            menu.addItem (instrumentFiles[f].getFileNameWithoutExtension(), firstInstrumentItemId + f);
+            menu.addItem (shortNames[f], firstInstrumentItemId + f);
         menu.addSeparator();
         menu.addItem ("Open Instruments folder...", openFolderItemId);
 
@@ -388,6 +403,45 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
 
     refreshInstrumentMenus();
     updateInstrumentHeaders();
+}
+
+bool TracksComponent::isSilenced (int track) const
+{
+    bool anySoloed = false;
+    for (int i = 0; i < instrumentTracks.size(); ++i) anySoloed = anySoloed || instrumentTracks[i].midi.soloed;
+    for (int i = 0; i < audioTracks.size(); ++i)      anySoloed = anySoloed || audioTracks[i].soloed;
+
+    const bool muted  = TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].midi.muted.load()
+                                                               : audioTracks[track].muted.load();
+    const bool soloed = TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].midi.soloed.load()
+                                                               : audioTracks[track].soloed.load();
+    return muted || (anySoloed && ! soloed);
+}
+
+int TracksComponent::getTrackOnRow (int row) const
+{
+    // Instrument tracks come first, then audio tracks (see getRowOf).
+    return row < instrumentTracks.size() ? TrackLayout::instrumentTrack (row) : row - instrumentTracks.size();
+}
+
+void TracksComponent::updateHeaderStates()
+{
+    // ~30 times a second: the arm pulse, dimming for silent tracks, and hints on empty tracks.
+    const bool recording = transport.isRecording;
+    for (int i = 0; i < instrumentTracks.size(); ++i)
+    {
+        auto& header = instrumentHeaders[(size_t) i];
+        const int track = TrackLayout::instrumentTrack (i);
+        header.setRecording (recording && track == recordTrackIndex);
+        header.setSilenced (isSilenced (track));
+    }
+    for (int i = 0; i < audioTracks.size(); ++i)
+    {
+        auto& header = audioHeaders[(size_t) i];
+        header.setRecording (recording && i == recordTrackIndex);
+        header.setSilenced (isSilenced (i));
+        header.setShowsHint (audioTracks[i].getRegions().empty());
+    }
 }
 
 void TracksComponent::updateInstrumentHeaders()
@@ -450,7 +504,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
-    header.setTrack (state.name, "Audio track  -  click to record here", state.colour);
+    header.setTrack (state.name, emptyAudioTrackHint, state.colour);
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
@@ -1016,6 +1070,14 @@ void TracksComponent::paint (juce::Graphics& g)
                         juce::Justification::centredLeft);
         }
     }
+
+    // Muted tracks (or ones silenced by another track's Solo) fade back.
+    for (int row = 0; row < numRows; ++row)
+        if (isSilenced (getTrackOnRow (row)))
+        {
+            g.setColour (Theme::background.withAlpha (0.55f));
+            g.fillRoundedRectangle (getLaneArea (row).toFloat(), 6.0f);
+        }
 
     // Automation curves, on top of the regions of tracks that show them.
     for (int index = 0; index < instrumentTracks.size(); ++index)

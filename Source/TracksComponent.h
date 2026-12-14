@@ -90,6 +90,7 @@ public:
     void refreshInstrumentMenus();
     void chooseInstrument (int index, const juce::String& choice, bool chosenByYou); // see InstrumentTrack::instrumentChoice
     void updateInstrumentHeaders(); // shows "(loading...)" while samples load: call it regularly
+    void updateHeaderStates();      // arm pulse, dimming, hints: call it regularly too
     std::function<void (const juce::String& choice)> onInstrumentChosen; // you picked one from a menu
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
@@ -227,6 +228,8 @@ private:
     juce::Rectangle<int> getLaneArea (int row) const;
     int getRowOf (int track) const; // which row a track is on (instrument tracks first)
     int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
+    int getTrackOnRow (int row) const;
+    bool isSilenced (int track) const; // muted, or another track is soloed
     int getInstrumentTrackAt (int y) const; // its index, or -1 if not over an instrument lane
     float beatToX (double beat) const { return (float) TrackLayout::laneLeft + view.beatToX (beat); }
     int getAudioTrackAt (int y) const; // -1 if not over an audio lane
