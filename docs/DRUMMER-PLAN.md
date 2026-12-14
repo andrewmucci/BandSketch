@@ -12,7 +12,7 @@ variation).
 What it writes is ordinary drum regions, so you can still move, copy, delete
 or fine-tune them in the Step Sequencer.
 
-## Step 1: The groove engine  <- built, waiting for your listen
+## Step 1: The groove engine  - done
 
 - [x] `DrumGroove` (Source/DrumGroove.h/.cpp): plain C++, no user interface
 - [x] Styles: Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle
@@ -28,12 +28,15 @@ or fine-tune them in the Step Sequencer.
 - [x] A preview tool (DrummerPreview) that writes each style to a WAV file
       with the 808 kit, so we can listen before any user interface exists
 
-## Step 2: The Drummer panel
+## Step 2: The Drummer panel  <- built, waiting for your test
 
-- [ ] Shown at the bottom (where Smart Controls are) when a Drums track is selected
-- [ ] Style cards, Simple/Busy and Soft/Loud sliders, Fills menu
-- [ ] "New variation" and "Fill my song with drums" (whole song, or the loop)
-- [ ] One undo step for the whole thing
+- [x] Shown at the bottom (where Smart Controls are) when a Drums track is selected
+- [x] Style cards, Simple/Busy and Soft/Loud sliders, Fills menu
+- [x] "New variation" and "Fill my song with drums" (whole song, or the loop)
+- [x] One undo step for the whole thing
+- [x] Picking a style on an empty Drums track writes the drums straight away
+- [x] A new Drums track opens the Drummer; "Sound" shows its Smart Controls
+- [x] Editing a Drummer region (Step Sequencer / Piano Roll) makes it yours
 
 ## Step 3: Following the song
 

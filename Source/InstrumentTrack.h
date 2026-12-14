@@ -16,6 +16,7 @@
 #include "Bass808.h"
 #include "DrumMachine808.h"
 #include "TrackEffects.h"
+#include "DrumGroove.h"
 
 struct InstrumentTrack
 {
@@ -49,6 +50,7 @@ struct InstrumentTrack
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     int lastEngine = simpleKeysSound;         // what played last block (audio thread only)
 
+    DrumGrooveSettings drummer; // the Drummer's style and sliders (Drums tracks; UI thread only)
     juce::String name; // e.g. "Piano" (UI thread only)
     juce::Colour colour { 0xff5c9ded }; // the header stripe and regions (UI thread only)
     int id = 0;        // tells tracks apart, even after one is deleted (UI thread only)

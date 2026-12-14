@@ -73,6 +73,8 @@ namespace
             regionXml->setAttribute ("length", region.length);
             regionXml->setAttribute ("quantizeGrid", region.quantizeGrid);
             regionXml->setAttribute ("quantizeStrength", region.quantizeStrength);
+            if (region.byDrummer)
+                regionXml->setAttribute ("byDrummer", true);
             if (region.numTakes > 1)
             {
                 regionXml->setAttribute ("numTakes", region.numTakes);
@@ -117,6 +119,7 @@ namespace
             region.takeSpacing = juce::jmax (0.0, regionXml->getDoubleAttribute ("takeSpacing"));
             region.numTakes = region.takeSpacing > 0.0 ? juce::jlimit (1, 999, regionXml->getIntAttribute ("numTakes", 1)) : 1;
             region.currentTake = juce::jlimit (0, region.numTakes - 1, regionXml->getIntAttribute ("currentTake"));
+            region.byDrummer = regionXml->getBoolAttribute ("byDrummer");
             regions.push_back (region);
         }
 
@@ -311,6 +314,16 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("soloed", track.soloed);
         writeMidiRegions (*trackXml, track.regions);
         writeAutomation (*trackXml, track.volumeAutomation);
+
+        if (track.instrument == ::InstrumentTrack::builtInDrums)
+        {
+            auto* drummerXml = trackXml->createNewChildElement ("Drummer");
+            drummerXml->setAttribute ("style", (int) track.drummer.style);
+            drummerXml->setAttribute ("busy", track.drummer.busy);
+            drummerXml->setAttribute ("loud", track.drummer.loud);
+            drummerXml->setAttribute ("fillEvery", track.drummer.fillEvery);
+            drummerXml->setAttribute ("variation", track.drummer.variation);
+        }
     }
 
     if (! root.writeTo (songFile))
@@ -424,6 +437,15 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.regions = readMidiRegions (*trackXml);
         track.volumeAutomation = readAutomation (*trackXml);
+        if (auto* drummerXml = trackXml->getChildByName ("Drummer"))
+        {
+            track.drummer.style = (DrumGrooveSettings::Style) juce::jlimit (0, DrumGrooveSettings::numStyles - 1, drummerXml->getIntAttribute ("style"));
+            track.drummer.busy = (float) juce::jlimit (0.0, 1.0, drummerXml->getDoubleAttribute ("busy", 0.5));
+            track.drummer.loud = (float) juce::jlimit (0.0, 1.0, drummerXml->getDoubleAttribute ("loud", 0.6));
+            const int fills = drummerXml->getIntAttribute ("fillEvery", 4);
+            track.drummer.fillEvery = fills == 0 || fills == 8 ? fills : 4;
+            track.drummer.variation = juce::jlimit (0, 9999, drummerXml->getIntAttribute ("variation"));
+        }
         song.instrumentTracks.push_back (std::move (track));
     }
 

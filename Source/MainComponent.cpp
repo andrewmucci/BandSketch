@@ -91,7 +91,12 @@ MainComponent::MainComponent()
     tracksViewport.setScrollBarsShown (true, false);         // vertical scrolling only
     tracksViewport.setWantsKeyboardFocus (false);            // keep keyboard shortcuts going to MainComponent
 
-    tracksBody.onSongChanged = [this] { markSongChanged(); };
+    tracksBody.onSongChanged = [this]
+    {
+        markSongChanged();
+        if (drummerShown)
+            refreshDrummerPanel(); // (e.g. after undo: the settings and drums it shows)
+    };
     ruler.onCycleChanged = [this] { markSongChanged(); };
 
     // Zooming: wheel on the ruler, Ctrl + wheel or pinch on the tracks. Scrolling:
@@ -126,6 +131,39 @@ MainComponent::MainComponent()
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
+    smartControls.onShowDrummer = [this] { drumsShowSound = false; shownSmartControlsTrack = -2; };
+
+    // --- The Drummer ---
+    addChildComponent (drummerPanel);
+    drummerPanel.onChange = [this] (DrumGrooveSettings settings, bool fillIfEmpty)
+    {
+        const int index = getSelectedDrumTrack();
+        if (index < 0)
+            return;
+        tracksBody.setDrummerSettings (index, settings);
+        if (fillIfEmpty && ! tracksBody.hasDrummerPart (index))
+            tracksBody.fillWithDrummer (index); // you picked a style: here are your drums
+        refreshDrummerPanel();
+        closeEditorIfItsRegionIsGone();
+    };
+    drummerPanel.onFill = [this]
+    {
+        if (const int index = getSelectedDrumTrack(); index >= 0)
+        {
+            tracksBody.fillWithDrummer (index);
+            refreshDrummerPanel();
+            closeEditorIfItsRegionIsGone();
+        }
+    };
+    drummerPanel.onShowSmartControls = [this] { drumsShowSound = true; shownSmartControlsTrack = -2; };
+    tracksBody.onDrumsTrackAdded = [this]
+    {
+        // A new Drums track: open the Drummer, so you can pick a style straight away.
+        drumsShowSound = false;
+        shownSmartControlsTrack = -2;
+        if (! smartControlsShown)
+            showSmartControlsPanel (true);
+    };
 
     // --- Piano Roll (double-click a MIDI region) ---
     addChildComponent (pianoRoll);
@@ -1250,6 +1288,7 @@ void MainComponent::timerCallback()
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
     updateQuantizeControls();
     updateSmartControls();
+    drummerPanel.setFillsLoop (tracksBody.willFillLoop());
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
     if (stepSequencer.isVisible())
@@ -1619,12 +1658,23 @@ void MainComponent::importFiles (juce::Array<juce::File> files, int trackIndex, 
 
 void MainComponent::updateSmartControls()
 {
-    // The panel follows the selected (record) track.
+    // The panel follows the selected (record) track. A Drums track shows the
+    // Drummer instead (unless you asked for its Sound).
     const int track = tracksBody.getRecordTrackIndex();
-    if (track == shownSmartControlsTrack)
+    const bool isDrums = getSelectedDrumTrack() >= 0;
+    const bool wantDrummer = isDrums && ! drumsShowSound;
+    if (track == shownSmartControlsTrack && wantDrummer == drummerShown)
         return;
 
+    if (track != shownSmartControlsTrack && shownSmartControlsTrack != -2)
+        drumsShowSound = false; // another track: Drums tracks start on the Drummer again
+
     shownSmartControlsTrack = track;
+    drummerShown = isDrums && ! drumsShowSound;
+    smartControls.setDrummerButtonVisible (isDrums);
+    if (drummerShown)
+        refreshDrummerPanel();
+    resized();
 
     if (const int index = TrackLayout::instrumentIndex (track); TrackLayout::isInstrumentTrack (track) && index < instrumentTracks.size())
         smartControls.showTrack (instrumentTracks[index].name, instrumentTracks[index].colour, &instrumentTracks[index].effects);
@@ -1632,6 +1682,37 @@ void MainComponent::updateSmartControls()
         smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects);
     else
         smartControls.showTrack ({}, Theme::textMuted, nullptr);
+}
+
+int MainComponent::getSelectedDrumTrack() const
+{
+    const int track = tracksBody.getRecordTrackIndex();
+    const int index = TrackLayout::instrumentIndex (track);
+    return TrackLayout::isInstrumentTrack (track) && index < instrumentTracks.size() && tracksBody.isDrumTrack (index) ? index : -1;
+}
+
+void MainComponent::refreshDrummerPanel()
+{
+    if (const int index = getSelectedDrumTrack(); index >= 0)
+        drummerPanel.showTrack (instrumentTracks[index].name, instrumentTracks[index].colour,
+                                tracksBody.getDrummerSettings (index), tracksBody.hasDrummerPart (index));
+}
+
+void MainComponent::closeEditorIfItsRegionIsGone()
+{
+    auto isGone = [] (MidiTrack* track, int regionId)
+    {
+        if (track == nullptr)
+            return false;
+        for (const auto& region : track->getRegions())
+            if (region.id == regionId)
+                return false;
+        return true;
+    };
+
+    if ((pianoRoll.isVisible() && isGone (pianoRoll.getShownTrack(), pianoRoll.getShownRegionId()))
+        || (stepSequencer.isVisible() && isGone (stepSequencer.getShownTrack(), stepSequencer.getShownRegionId())))
+        closePianoRoll();
 }
 
 //==============================================================================
@@ -2182,14 +2263,16 @@ void MainComponent::resized()
     // (or the Piano Roll in their place, taller, while it's open).
     // (Smart Controls can be tucked away with B; an open editor always shows.)
     const bool editorOpen = pianoRoll.isVisible() || stepSequencer.isVisible();
-    smartControls.setVisible (smartControlsShown && ! editorOpen);
+    smartControls.setVisible (smartControlsShown && ! editorOpen && ! drummerShown);
+    drummerPanel.setVisible (smartControlsShown && ! editorOpen && drummerShown);
     pianoRoll.setBounds (area.withTop (area.getBottom() - juce::jmin (320, area.getHeight() / 2)));
     stepSequencer.setBounds (pianoRoll.getBounds());
     smartControls.setBounds (area.withTop (area.getBottom() - 130));
+    drummerPanel.setBounds (area.withTop (area.getBottom() - DrummerPanel::preferredHeight));
     if (editorOpen)
         area.removeFromBottom (pianoRoll.getHeight() + 12);
     else if (smartControlsShown)
-        area.removeFromBottom (smartControls.getHeight() + 12);
+        area.removeFromBottom ((drummerShown ? drummerPanel.getHeight() : smartControls.getHeight()) + 12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.
     // Region row: "Take 3:  [Quantize: 1/16 v]  [Strength: 100% v]"

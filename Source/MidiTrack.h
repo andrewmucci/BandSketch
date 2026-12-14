@@ -53,6 +53,10 @@ struct MidiRegion
     int numTakes = 1, currentTake = 0;
     double takeSpacing = 0.0;
 
+    // Written by the Drummer (so changing its style can rewrite it). Once you
+    // edit the notes yourself, it's yours, and the Drummer leaves it alone.
+    bool byDrummer = false;
+
     void chooseTake (int take)
     {
         take = juce::jlimit (0, numTakes - 1, take);

@@ -16,12 +16,17 @@ public:
 
     std::function<void()> onKnobChanged; // so MainComponent can mark the song as changed
 
+    // Drums tracks: a "Drummer" button, back to the Drummer panel.
+    void setDrummerButtonVisible (bool shouldShow);
+    std::function<void()> onShowDrummer;
+
     void paint (juce::Graphics& g) override;
     void resized() override;
 
 private:
     std::array<juce::Slider, TrackEffects::numKnobs> knobs;
     juce::TextButton resetButton { "Reset" };
+    juce::TextButton drummerButton { "Drummer" };
     juce::ComboBox presetMenu;
     void setAllKnobs (const TrackEffects::KnobValues& values); // turns the knobs (the track's effects follow)
 

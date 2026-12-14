@@ -298,6 +298,8 @@ void TracksComponent::addTrackOfKind (NewTrackChooser::Kind kind)
         redrawInstrumentHeader (index);
         if (onTracksRearranged)
             onTracksRearranged(); // (the mixer and Smart Controls show the name)
+        if (kind == NewTrackChooser::Kind::drums && onDrumsTrackAdded)
+            onDrumsTrackAdded();
     }
 
     notifySongChanged();
@@ -337,7 +339,7 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
              track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour, track.pan.load(),
-             track.volumeAutomation.getPoints(), track.showAutomation };
+             track.volumeAutomation.getPoints(), track.showAutomation, track.drummer };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -354,6 +356,7 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     track.pan = state.pan;
     track.volumeAutomation.setPoints (state.volumeAutomation);
     track.showAutomation = state.showAutomation;
+    track.drummer = state.drummer;
 
     auto& header = instrumentHeaders[(size_t) index];
     header.setTrack (state.name, {}, state.colour);
@@ -672,7 +675,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.drummer });
     }
 
     return tracks;
@@ -686,7 +689,7 @@ void TracksComponent::setSongTracks (const SongState& song)
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                                  loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan,
-                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty() });
+                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.drummer });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
@@ -2641,4 +2644,170 @@ void TracksComponent::drawAutomation (juce::Graphics& g, int track)
             g.drawText (text, juce::Rectangle<float> (centre.x + 9.0f, centre.y - 18.0f, 140.0f, 16.0f), juce::Justification::centredLeft);
         }
     }
+}
+
+//==============================================================================
+// The Drummer
+
+bool TracksComponent::hasDrummerPart (int index) const
+{
+    for (const auto& region : instrumentTracks[index].midi.getRegions())
+        if (region.byDrummer)
+            return true;
+    return false;
+}
+
+bool TracksComponent::willFillLoop() const
+{
+    return transport.cycleEnabled && transport.cycleEnd > transport.cycleStart;
+}
+
+void TracksComponent::setDrummerSettings (int index, DrumGrooveSettings settings) // (a copy: see DrummerPanel::changed)
+{
+    if (index < 0 || index >= instrumentTracks.size() || transport.isRecording)
+        return;
+
+    const bool rewrite = hasDrummerPart (index);
+    if (rewrite)
+        saveUndoState();
+
+    instrumentTracks[index].drummer = settings;
+    if (rewrite)
+        writeDrummerPart (index, 0.0, 0.0); // the same bars as before, in the new style
+
+    notifySongChanged();
+    repaint();
+}
+
+void TracksComponent::fillWithDrummer (int index)
+{
+    if (index < 0 || index >= instrumentTracks.size() || transport.isRecording)
+        return;
+
+    saveUndoState();
+
+    // The loop, if it's on. Otherwise the whole song (to the end of the last
+    // region on any track), or 8 bars if the song is still empty.
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    double start = 0.0, end = 0.0;
+    if (willFillLoop())
+    {
+        start = transport.cycleStart;
+        end = transport.cycleEnd;
+    }
+    else
+    {
+        end = getSongEndBeat (index);
+        if (end <= 0.0)
+            end = 8 * beatsPerBar;
+    }
+
+    // Whole bars only.
+    start = std::floor (start / beatsPerBar + 1.0e-6) * beatsPerBar;
+    end = std::ceil (end / beatsPerBar - 1.0e-6) * beatsPerBar;
+
+    writeDrummerPart (index, start, end);
+    notifySongChanged();
+    repaint();
+}
+
+double TracksComponent::getSongEndBeat (int ignoringDrummerOfTrack) const
+{
+    double end = 0.0;
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            if (region.clip != nullptr)
+                end = juce::jmax (end, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
+
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : instrumentTracks[index].midi.getRegions())
+            if (! (region.byDrummer && index == ignoringDrummerOfTrack))
+                end = juce::jmax (end, region.getEndBeat());
+
+    return end;
+}
+
+// Writes the Drummer's part again, with the track's current settings: over the
+// bars its regions cover now, plus extraStart-extraEnd. Bars where one of YOUR
+// regions is are skipped. It's written as one region per phrase (4 or 8 bars),
+// so it's easy to move, copy or delete a section.
+void TracksComponent::writeDrummerPart (int index, double extraStart, double extraEnd)
+{
+    auto& track = instrumentTracks[index];
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+
+    std::vector<MidiRegion> yours;
+    std::vector<std::pair<double, double>> drummerSpans;
+    for (const auto& region : track.midi.getRegions())
+    {
+        if (region.byDrummer)
+            drummerSpans.push_back ({ region.startBeat, region.getEndBeat() });
+        else
+            yours.push_back (region);
+    }
+    if (extraEnd > extraStart)
+        drummerSpans.push_back ({ extraStart, extraEnd });
+
+    double last = 0.0;
+    for (const auto& span : drummerSpans)
+        last = juce::jmax (last, span.second);
+    const int numBars = (int) std::ceil (last / beatsPerBar - 1.0e-6);
+
+    // Which bars get drums: covered (at least half) by the Drummer's spans, and none of yours there.
+    std::vector<bool> drumsInBar ((size_t) juce::jmax (0, numBars), false);
+    for (int bar = 0; bar < numBars; ++bar)
+    {
+        const double barStart = bar * beatsPerBar, barEnd = barStart + beatsPerBar;
+        double covered = 0.0;
+        for (const auto& span : drummerSpans)
+            covered += juce::jmax (0.0, juce::jmin (span.second, barEnd) - juce::jmax (span.first, barStart));
+
+        bool yoursHere = false;
+        for (const auto& region : yours)
+            yoursHere = yoursHere || (region.startBeat < barEnd - 1.0e-6 && region.getEndBeat() > barStart + 1.0e-6);
+
+        drumsInBar[(size_t) bar] = covered >= beatsPerBar * 0.5 - 1.0e-6 && ! yoursHere;
+    }
+
+    // The drums, from the start of the song (so the fills land at the end of every 4 or 8 bars).
+    auto settings = track.drummer;
+    settings.tempo = transport.bpm;
+    settings.timeSigNumerator = transport.timeSigNumerator;
+    settings.timeSigDenominator = transport.timeSigDenominator;
+    const auto hits = DrumGroove::generate (settings, numBars);
+
+    const int phrase = settings.fillEvery > 0 ? settings.fillEvery : 4;
+    const juce::String regionName = juce::String (DrumGroove::getStyleName (settings.style)) + " Drummer";
+
+    auto regions = yours;
+    for (int bar = 0; bar < numBars;)
+    {
+        if (! drumsInBar[(size_t) bar])
+        {
+            ++bar;
+            continue;
+        }
+
+        int endBar = bar + 1;
+        while (endBar < numBars && drumsInBar[(size_t) endBar] && endBar % phrase != 0)
+            ++endBar;
+
+        MidiRegion region;
+        region.name = regionName;
+        region.startBeat = bar * beatsPerBar;
+        region.length = (endBar - bar) * beatsPerBar;
+        region.byDrummer = true;
+
+        MidiNotes notes;
+        for (const auto& hit : hits)
+            if (hit.startBeat >= region.startBeat && hit.startBeat < region.getEndBeat())
+                notes.push_back ({ hit.noteNumber, hit.velocity, hit.startBeat - region.startBeat, hit.lengthInBeats });
+        region.notes = std::make_shared<const MidiNotes> (std::move (notes));
+        regions.push_back (std::move (region));
+
+        bar = endBar;
+    }
+
+    std::sort (regions.begin(), regions.end(), [] (const MidiRegion& a, const MidiRegion& b) { return a.startBeat < b.startBeat; });
+    track.midi.setRegions (std::move (regions));
 }

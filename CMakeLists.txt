@@ -68,6 +68,7 @@ target_sources(BandSketch PRIVATE
     Source/Bass808.cpp
     Source/DrumMachine808.cpp
     Source/DrumGroove.cpp
+    Source/DrummerPanel.cpp
     Source/PianoRollComponent.cpp
     Source/StepSequencerComponent.cpp)
 

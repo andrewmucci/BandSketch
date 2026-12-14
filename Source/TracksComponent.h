@@ -94,6 +94,7 @@ public:
     void updateHeaderStates();      // arm pulse, dimming, hints: call it regularly too
     std::function<void (const juce::String& choice)> onInstrumentChosen; // you picked one from a menu
     std::function<juce::String()> getDefaultKeyboardInstrument;           // for new Keyboard tracks
+    std::function<void()> onDrumsTrackAdded;                              // (opens the Drummer)
 
     // Called whenever the song changes (an edit, a recording, undo, a volume...),
     // so MainComponent can show the "unsaved changes" dot.
@@ -114,6 +115,14 @@ public:
     // The mixer changed a volume or mute/solo: show it on the track headers too.
     void refreshHeaderControls();
     int getNumInstrumentTracks() const { return instrumentTracks.size(); }
+
+    // The Drummer (see DrumGroove.h). It only ever rewrites the regions it made
+    // itself (MidiRegion::byDrummer), never ones you recorded or edited.
+    DrumGrooveSettings getDrummerSettings (int index) const { return instrumentTracks[index].drummer; }
+    bool hasDrummerPart (int index) const;
+    void setDrummerSettings (int index, DrumGrooveSettings settings); // rewrites its part (undoable)
+    void fillWithDrummer (int index); // the loop (if it's on), else the whole song (undoable)
+    bool willFillLoop() const;        // (what "Fill" will do, for the button's text)
 
     // Zooming and scrolling (MainComponent does the work). x is in lane pixels (0 = the lanes' left edge).
     std::function<void (float x, float wheelAmount)> onZoom;
@@ -163,6 +172,7 @@ private:
         float pan = 0.0f;
         AutomationPoints volumeAutomation;
         bool showAutomation = false;
+        DrumGrooveSettings drummer;
     };
 
     struct Snapshot
@@ -207,6 +217,8 @@ private:
     void redrawInstrumentHeader (int index); // shows its name and colour as they are now
     void addColourMenu (juce::PopupMenu& menu, juce::Colour current, std::function<void (juce::Colour)> choose);
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
+    double getSongEndBeat (int ignoringDrummerOfTrack) const;
+    void writeDrummerPart (int index, double extraStart, double extraEnd);
 
     std::vector<Snapshot> undoStack, redoStack;
     static constexpr size_t maxUndoSteps = 200;

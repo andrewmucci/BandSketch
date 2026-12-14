@@ -63,6 +63,11 @@ SmartControlsPanel::SmartControlsPanel()
     resetButton.setWantsKeyboardFocus (false);
     resetButton.onClick = [this] { setAllKnobs (TrackEffects::getDefaults()); };
 
+    addChildComponent (drummerButton);
+    drummerButton.setWantsKeyboardFocus (false);
+    drummerButton.setTooltip ("Back to the Drummer (styles, Simple/Busy, fills)");
+    drummerButton.onClick = [this] { if (onShowDrummer) onShowDrummer(); };
+
     // The preset menu. Item IDs: 1, 2, 3... in the order below (0 means "nothing chosen").
     addAndMakeVisible (presetMenu);
     presetMenu.setWantsKeyboardFocus (false);
@@ -93,6 +98,15 @@ void SmartControlsPanel::setAllKnobs (const TrackEffects::KnobValues& values)
 {
     for (int i = 0; i < TrackEffects::numKnobs; ++i)
         knobs[(size_t) i].setValue (values[(size_t) i]); // (each one notifies, so the effects follow)
+}
+
+void SmartControlsPanel::setDrummerButtonVisible (bool shouldShow)
+{
+    if (drummerButton.isVisible() != shouldShow)
+    {
+        drummerButton.setVisible (shouldShow);
+        resized();
+    }
 }
 
 void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects)
@@ -152,7 +166,14 @@ void SmartControlsPanel::resized()
     area.removeFromLeft (titleWidth);
     auto buttons = area.removeFromRight (190).reduced (12, 0);
     presetMenu.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).withSizeKeepingCentre (buttons.getWidth(), 28));
-    resetButton.setBounds (buttons.withSizeKeepingCentre (80, 28));
+    if (drummerButton.isVisible())
+    {
+        auto row = buttons.withSizeKeepingCentre (buttons.getWidth(), 28);
+        resetButton.setBounds (row.removeFromLeft (70));
+        drummerButton.setBounds (row.withTrimmedLeft (8));
+    }
+    else
+        resetButton.setBounds (buttons.withSizeKeepingCentre (80, 28));
 
     area.removeFromBottom (20); // room for the knob names
     const int knobWidth = juce::jmin (110, area.getWidth() / TrackEffects::numKnobs);

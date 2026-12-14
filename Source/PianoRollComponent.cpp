@@ -461,7 +461,10 @@ void PianoRollComponent::replaceNotes (const MidiRegion& region, MidiNotes newNo
     auto regions = midiTrack->getRegions();
     for (auto& r : regions)
         if (r.id == region.id)
+        {
             r.notes = std::make_shared<const MidiNotes> (std::move (newNotes));
+            r.byDrummer = false; // you've changed it: it's yours now
+        }
 
     midiTrack->setRegions (std::move (regions));
     selectedNotes = std::move (newSelection);

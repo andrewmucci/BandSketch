@@ -16,6 +16,7 @@
 #include "SfzInstrument.h"
 #include "TrackEffects.h"
 #include "SmartControlsPanel.h"
+#include "DrummerPanel.h"
 #include "TimelineView.h"
 #include "MidiExport.h"
 #include "MixerComponent.h"
@@ -175,6 +176,15 @@ private:
     void previewNoteOn (MidiTrack* track, int noteNumber, int velocity);
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
+
+    // The Drummer: takes Smart Controls' place when a Drums track is selected
+    // (its "Sound" button shows the Smart Controls instead).
+    DrummerPanel drummerPanel;
+    bool drummerShown = false;     // is the Drummer panel the one at the bottom?
+    bool drumsShowSound = false;   // you pressed "Sound" (until you press "Drummer")
+    int getSelectedDrumTrack() const; // the selected track, if it's a Drums track (else -1)
+    void refreshDrummerPanel();
+    void closeEditorIfItsRegionIsGone(); // (the Drummer rewrote the region being edited)
 
     // --- Mixing and export ---
     static constexpr int noTrack = -100;

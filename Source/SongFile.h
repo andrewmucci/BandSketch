@@ -51,6 +51,7 @@ struct SongState
         juce::Colour colour { 0xff5c9ded };
         float pan = 0.0f;
         AutomationPoints volumeAutomation;
+        DrumGrooveSettings drummer; // the Drummer's settings (Drums tracks)
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;
