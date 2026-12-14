@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.3.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.4.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
