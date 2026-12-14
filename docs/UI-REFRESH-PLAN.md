@@ -73,7 +73,7 @@ a build that works and a commit.
 - [x] One text-size scale in Theme.h, larger and higher-contrast text
 - [x] Interface size (Ctrl + / Ctrl - / Ctrl 0, File > Interface Size: 90-150%), remembered
 
-## Step 5: First-run flow and Windows polish  <- built, waiting for your test
+## Step 5: First-run flow and Windows polish  - done
 
 - [x] A single "+" button that asks what you want to record (Voice/Guitar,
   Keyboard, Drums) and sets the track up
@@ -83,4 +83,4 @@ a build that works and a commit.
 
 ## Afterwards
 
-- [ ] Build the 1.3 installer once steps 1 to 5 are in
+- [x] Build the 1.3 installer once steps 1 to 5 are in (BandSketch-1.3.0-Setup.exe)
