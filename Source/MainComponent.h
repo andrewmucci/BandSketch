@@ -111,7 +111,6 @@ private:
     void applyQuantizeFromControls();
     void toggleQuantize(); // the Q key
     void toggleCycle();    // the C key and the cycle button (sets up 4 bars if there's no cycle yet)
-    void tapTempo();       // the T key and the Tap button
     void showFileMenu();
     void updateTopBar();   // ~30 times a second: the transport buttons and the position display
 
@@ -208,18 +207,15 @@ private:
     void updateMixerStrips();
 
     // --- The top bar ---
-    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 ]  [Tap]  [Click] [Count-in]      [gear]
+    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 | click ]  [Count-in]      [gear]
     IconButton fileButton { "File", IconButton::Icon::menu, "File" };
     IconButton toStartButton { "Go to Start", IconButton::Icon::toStart };
     IconButton playButton { "Play", IconButton::Icon::play };
     IconButton recordButton { "Record", IconButton::Icon::record };
     IconButton cycleButton { "Cycle", IconButton::Icon::cycle };
     PositionDisplay positionDisplay { transport };
-    juce::TextButton tapButton { "Tap" };
-    juce::TextButton clickToggle { "Click" };
     juce::TextButton countInToggle { "Count-in" };
     IconButton settingsButton { "Audio Settings", IconButton::Icon::gear };
-    std::vector<double> tapTimes; // when you tapped (ms), for Tap tempo
 
     juce::Label regionLabel;
     juce::ComboBox quantizeMenu, strengthMenu;

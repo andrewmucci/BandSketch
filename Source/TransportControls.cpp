@@ -185,9 +185,10 @@ PositionDisplay::PositionDisplay (Transport& t) : transport (t)
 void PositionDisplay::resized()
 {
     auto area = getLocalBounds();
-    positionArea = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.47f));
-    tempoArea = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.58f));
-    timeSignatureArea = area;
+    positionArea = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.27f));
+    tempoArea = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.30f));
+    timeSignatureArea = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.37f));
+    clickArea = area;
     tempoEditor.setBounds (tempoArea.reduced (6, 8));
 }
 
@@ -195,6 +196,7 @@ PositionDisplay::Part PositionDisplay::partAt (juce::Point<int> p) const
 {
     if (tempoArea.contains (p))          return Part::tempo;
     if (timeSignatureArea.contains (p))  return Part::timeSignature;
+    if (clickArea.contains (p))          return Part::click;
     if (positionArea.contains (p))       return Part::position;
     return Part::none;
 }
@@ -207,7 +209,7 @@ void PositionDisplay::refresh()
     juce::String key;
     key << click << '|' << (int) transport.isPlaying.load() << (int) transport.isRecording.load()
         << '|' << transport.bpm.load() << '|' << transport.timeSigNumerator.load() << '/' << transport.timeSigDenominator.load()
-        << '|' << (int) (position < transport.recordStartPosition.load());
+        << '|' << (int) (position < transport.recordStartPosition.load()) << (int) transport.clickEnabled.load();
     if (key != shownKey)
     {
         shownKey = key;
@@ -262,17 +264,6 @@ void PositionDisplay::paint (juce::Graphics& g)
                      Theme::text, false);
     }
 
-    // The beat lights, top right of the position section: the first click of each bar is orange.
-    {
-        const float dot = 6.0f, gap = 4.0f;
-        float x = (float) positionArea.getRight() - 12.0f - (float) clicksPerBar * (dot + gap) + gap;
-        for (int i = 0; i < clicksPerBar; ++i, x += dot + gap)
-        {
-            const bool lit = playing && i == clickInBar;
-            g.setColour (lit ? (i == 0 ? Theme::warning : Theme::play) : Theme::raisedDown);
-            g.fillEllipse (x, (float) positionArea.getY() + 8.0f, dot, dot);
-        }
-    }
 
     drawSection (tempoArea, "TEMPO", juce::String (juce::roundToInt (transport.bpm.load())), Theme::text,
                  hovered == Part::tempo || draggingTempo);
@@ -280,9 +271,37 @@ void PositionDisplay::paint (juce::Graphics& g)
                  juce::String (transport.timeSigNumerator.load()) + "/" + juce::String (transport.timeSigDenominator.load()),
                  Theme::text, hovered == Part::timeSignature);
 
+    // The click: its on/off switch and the beat lights in one place. Blue while it's on;
+    // the lights pulse with the beat either way (the first beat of each bar is orange).
+    {
+        const bool clickOn = transport.clickEnabled;
+        const auto section = clickArea.toFloat().reduced (4.0f);
+        g.setColour (clickOn ? Theme::accent.withAlpha (hovered == Part::click ? 0.32f : 0.22f)
+                             : Theme::raised.withAlpha (hovered == Part::click ? 0.8f : 0.0f));
+        g.fillRoundedRectangle (section, Theme::radiusSmall);
+
+        auto inner = clickArea.reduced (12, 5);
+        g.setFont (captionFont);
+        g.setColour (clickOn ? Theme::accent.brighter (0.5f) : Theme::textFaint);
+        g.drawText (clickOn ? "CLICK" : "CLICK OFF", inner.removeFromTop (13), juce::Justification::centredLeft, false);
+
+        const float dot = clicksPerBar > 5 ? 7.0f : 9.0f, gap = clicksPerBar > 5 ? 4.0f : 6.0f;
+        float x = (float) inner.getX();
+        const float y = (float) inner.getCentreY() - dot * 0.5f;
+        for (int i = 0; i < clicksPerBar; ++i, x += dot + gap)
+        {
+            const bool lit = playing && i == clickInBar;
+            auto colour = lit ? (i == 0 ? Theme::warning : Theme::play) : Theme::raisedDown;
+            if (! clickOn && lit)
+                colour = colour.withMultipliedSaturation (0.3f).withMultipliedAlpha (0.6f);
+            g.setColour (colour);
+            g.fillEllipse (x, y, dot, dot);
+        }
+    }
+
     // Hairlines between the sections.
     g.setColour (Theme::border);
-    for (auto x : { tempoArea.getX(), timeSignatureArea.getX() })
+    for (auto x : { tempoArea.getX(), timeSignatureArea.getX(), clickArea.getX() })
         g.fillRect ((float) x, bounds.getY() + 10.0f, 1.0f, bounds.getHeight() - 20.0f);
 }
 
@@ -294,10 +313,11 @@ void PositionDisplay::mouseMove (const juce::MouseEvent& e)
 
     hovered = part;
     setMouseCursor (part == Part::tempo ? juce::MouseCursor::UpDownResizeCursor
-                    : part == Part::timeSignature ? juce::MouseCursor::PointingHandCursor
+                    : part == Part::timeSignature || part == Part::click ? juce::MouseCursor::PointingHandCursor
                                                   : juce::MouseCursor::NormalCursor);
-    setTooltip (part == Part::tempo ? "Tempo: drag up or down, or double-click to type it (or use Tap)"
+    setTooltip (part == Part::tempo ? "Tempo: drag up or down, or double-click to type it"
                 : part == Part::timeSignature ? "Time signature: click to change it"
+                : part == Part::click ? "The metronome click: click to turn it on or off"
                                               : "Where the playhead is: bar and beat");
     repaint();
 }
@@ -319,6 +339,13 @@ void PositionDisplay::mouseDown (const juce::MouseEvent& e)
     else if (part == Part::timeSignature)
     {
         showTimeSignatureMenu();
+    }
+    else if (part == Part::click)
+    {
+        transport.clickEnabled = ! transport.clickEnabled;
+        repaint();
+        if (onClickToggled)
+            onClickToggled();
     }
 }
 

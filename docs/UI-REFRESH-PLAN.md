@@ -46,19 +46,19 @@ a build that works and a commit.
 - [x] Count-in toggle next to Click
 - [x] Position display in one rounded "LCD": `5.2.1 | 150 BPM | 4/4`, with
   the beat flash built in
-- [x] BPM: one value you drag or double-click to type, plus a Tap button
+- [x] BPM: one value you drag or double-click to type (Tap tempo was tried, then removed: too easy to change the song by accident)
 - [x] Audio Settings becomes a gear icon
 
-## Step 3: Track headers  <- next
+## Step 3: Track headers  <- built, waiting for your test
 
-- [ ] An explicit record-arm button that is red when armed, with a red-tinted
+- [x] An explicit record-arm button that is red when armed, with a red-tinted
   header while armed and a pulsing dot while recording
-- [ ] M and S as pill toggles with strong fills; M dims the whole row, S glows yellow
-- [ ] A (automation) moves out of the M/S cluster, so it's not a mix control
-- [ ] Level meter next to the colour stripe; volume and pan easier to hit
-- [ ] Hints like "click to record here" only on empty tracks
-- [ ] Instrument picker shows a short name with an icon, not a cut-off dropdown
-- [ ] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
+- [x] M and S as pill toggles with strong fills; M dims the whole row, S glows yellow
+- [x] A (automation) moves out of the M/S cluster, so it's not a mix control
+- [x] Level meter next to the colour stripe; volume and pan easier to hit
+- [x] Hints like "click to record here" only on empty tracks
+- [x] Instrument picker shows a short name with an icon, not a cut-off dropdown
+- [x] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
 
 ## Step 4: Progressive disclosure
 

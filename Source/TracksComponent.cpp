@@ -335,19 +335,44 @@ void TracksComponent::refreshInstrumentMenus()
     instrumentFiles = SongFile::getInstrumentsFolder().findChildFiles (juce::File::findFiles, true, "*.sfz");
     instrumentFiles.sort();
 
-    // Short names: "KeyPleezer LivingRoom Upright - Free Micro SFZ - vel XFade"
-    // becomes "KeyPleezer LivingRoom Upright" (unless two would end up the same).
+    // Short names. File names are split at " - ": the first part is the name, and
+    // other parts are kept only if they tell versions of the same instrument apart.
+    // "KeyPleezer LivingRoom Upright - Free Micro SFZ - muted" -> "KeyPleezer LivingRoom Upright - muted"
     juce::StringArray shortNames;
-    for (auto& file : instrumentFiles)
     {
-        const auto full = file.getFileNameWithoutExtension();
-        const auto cut = full.upToFirstOccurrenceOf (" - ", false, false).trim();
-        shortNames.add (cut.isNotEmpty() ? cut : full);
+        std::vector<juce::StringArray> parts;
+        for (auto& file : instrumentFiles)
+        {
+            juce::StringArray split;
+            auto rest = file.getFileNameWithoutExtension();
+            while (rest.contains (" - "))
+            {
+                split.add (rest.upToFirstOccurrenceOf (" - ", false, false).trim());
+                rest = rest.fromFirstOccurrenceOf (" - ", false, false);
+            }
+            split.add (rest.trim());
+            parts.push_back (split);
+        }
+
+        for (size_t f = 0; f < parts.size(); ++f)
+        {
+            juce::String name = parts[f][0].trim();
+            for (int k = 1; k < parts[f].size(); ++k)
+            {
+                // Is this part in EVERY file with the same first part? Then it doesn't help: skip it.
+                bool shared = true, hasSiblings = false;
+                for (size_t other = 0; other < parts.size(); ++other)
+                    if (other != f && parts[other][0] == parts[f][0])
+                    {
+                        hasSiblings = true;
+                        shared = shared && parts[other].contains (parts[f][k]);
+                    }
+                if (hasSiblings && ! shared)
+                    name << " - " << parts[f][k].trim();
+            }
+            shortNames.add (name.isNotEmpty() ? name : instrumentFiles[(int) f].getFileNameWithoutExtension());
+        }
     }
-    const auto cutNames = shortNames;
-    for (int f = 0; f < instrumentFiles.size(); ++f)
-        if (std::count (cutNames.begin(), cutNames.end(), cutNames[f]) > 1) // shared: use the full name
-            shortNames.set (f, instrumentFiles[f].getFileNameWithoutExtension());
 
     for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
     {

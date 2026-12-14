@@ -47,22 +47,11 @@ MainComponent::MainComponent()
     positionDisplay.onTimeSignatureChanged = [this] (int, int) { markSongChanged(); repaint(); };
     positionDisplay.onEditingFinished = [this] { grabKeyboardFocus(); };
 
-    addAndMakeVisible (tapButton);
-    tapButton.setWantsKeyboardFocus (false);
-    tapButton.onClick = [this] { tapTempo(); };
-    tapButton.setTooltip ("Tap tempo: click in time with the music, 4 times or more (T)");
-
-    // Click and Count-in: on/off pills.
-    for (auto* toggle : { &clickToggle, &countInToggle })
-    {
-        addAndMakeVisible (toggle);
-        toggle->setClickingTogglesState (true);
-        toggle->setWantsKeyboardFocus (false);
-        toggle->setColour (juce::TextButton::buttonOnColourId, Theme::accent.withAlpha (0.85f));
-    }
-    clickToggle.setToggleState (true, juce::dontSendNotification);
-    clickToggle.onClick = [this] { transport.clickEnabled = clickToggle.getToggleState(); };
-    clickToggle.setTooltip ("Metronome click while playing and recording");
+    // Count-in: an on/off pill, right next to the click (in the position display).
+    addAndMakeVisible (countInToggle);
+    countInToggle.setClickingTogglesState (true);
+    countInToggle.setWantsKeyboardFocus (false);
+    countInToggle.setColour (juce::TextButton::buttonOnColourId, Theme::accent.withAlpha (0.85f));
     countInToggle.onClick = [this]
     {
         transport.countInEnabled = countInToggle.getToggleState();
@@ -1168,7 +1157,6 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
                                                   { zoomAround (ruler.getWidth() / 2.0f, 1.5); return true; }
     if (key == juce::KeyPress ('-'))              { zoomAround (ruler.getWidth() / 2.0f, 1.0 / 1.5); return true; }
     if (key == juce::KeyPress ('c'))              { toggleCycle(); return true; }
-    if (key == juce::KeyPress ('t'))              { tapTempo();    return true; }
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
@@ -1968,29 +1956,6 @@ void MainComponent::toggleCycle()
     updateTopBar();
 }
 
-void MainComponent::tapTempo()
-{
-    // The average gap between your last few taps. A pause of over 2 seconds starts again.
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    if (! tapTimes.empty() && now - tapTimes.back() > 2000.0)
-        tapTimes.clear();
-    tapTimes.push_back (now);
-    if (tapTimes.size() > 6)
-        tapTimes.erase (tapTimes.begin());
-
-    if (tapTimes.size() >= 2)
-    {
-        const double averageGap = (tapTimes.back() - tapTimes.front()) / (double) (tapTimes.size() - 1);
-        const double bpm = juce::jlimit (40.0, 240.0, std::round (60000.0 / averageGap));
-        if (std::abs (bpm - transport.bpm.load()) > 1.0e-9)
-        {
-            transport.bpm = bpm;
-            markSongChanged();
-        }
-    }
-    positionDisplay.refresh();
-}
-
 void MainComponent::showFileMenu()
 {
     juce::PopupMenu menu;
@@ -2065,13 +2030,13 @@ void MainComponent::resized()
     auto area = getLocalBounds().reduced (20);
 
     // The top bar:
-    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 ]  [Tap]  [Click] [Count-in]      [gear]
+    // [File]      [|<] [>] [o] [cycle]  [ 5.2 | 150 | 4/4 | click ]  [Count-in]      [gear]
     auto topBar = area.removeFromTop (48);
     fileButton.setBounds (topBar.removeFromLeft (92).reduced (0, 5));
     settingsButton.setBounds (topBar.removeFromRight (44).reduced (0, 5));
 
     constexpr int button = 46, gap = 6;
-    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 52 + 14 + 64 + gap + 88;
+    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 88;
     auto group = topBar.withSizeKeepingCentre (groupWidth, topBar.getHeight());
     group.setX (juce::jlimit (topBar.getX() + 12, juce::jmax (topBar.getX() + 12, topBar.getRight() - 12 - groupWidth), group.getX()));
     for (auto* b : { (juce::Component*) &toStartButton, (juce::Component*) &playButton,
@@ -2083,10 +2048,6 @@ void MainComponent::resized()
     group.removeFromLeft (14 - gap);
     positionDisplay.setBounds (group.removeFromLeft (PositionDisplay::preferredWidth));
     group.removeFromLeft (8);
-    tapButton.setBounds (group.removeFromLeft (52).reduced (0, 8));
-    group.removeFromLeft (14);
-    clickToggle.setBounds (group.removeFromLeft (64).reduced (0, 8));
-    group.removeFromLeft (gap);
     countInToggle.setBounds (group.removeFromLeft (88).reduced (0, 8));
 
     // Status bar along the bottom: device info on the left, last note on the right.

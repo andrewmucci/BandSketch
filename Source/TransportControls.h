@@ -1,9 +1,10 @@
 #pragma once
 // TransportControls.h - the pieces of the top bar:
 //   IconButton      - a round-cornered button that draws an icon (play, record, cycle...)
-//   PositionDisplay - the "LCD" in the middle: bar.beat, tempo and time signature,
-//                     with the beat lights. Drag or double-click the tempo to change it,
-//                     click the time signature to pick another.
+//   PositionDisplay - the "LCD" in the middle: bar.beat, tempo, time signature and the
+//                     click (metronome) with its beat lights. Drag or double-click the tempo
+//                     to change it, click the time signature to pick another, click CLICK
+//                     to turn the metronome on or off.
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Transport.h"
@@ -43,6 +44,7 @@ public:
     std::function<void (double)> onTempoChanged;          // the new BPM (already set on the transport)
     std::function<void (int, int)> onTimeSignatureChanged; // numerator, denominator (already set too)
     std::function<void()> onEditingFinished;               // hand the keyboard back to the main window
+    std::function<void()> onClickToggled;                  // the metronome was switched (already set too)
 
     void refresh(); // ~30 times a second: repaints only if what's shown changed
 
@@ -56,10 +58,10 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
-    static constexpr int preferredWidth = 270;
+    static constexpr int preferredWidth = 340;
 
 private:
-    enum class Part { none, position, tempo, timeSignature };
+    enum class Part { none, position, tempo, timeSignature, click };
     Part partAt (juce::Point<int>) const;
     void setTempo (double bpm);
     void startTypingTempo();
@@ -67,7 +69,7 @@ private:
     void showTimeSignatureMenu();
 
     Transport& transport;
-    juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea;
+    juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea, clickArea;
     Part hovered = Part::none;
     bool draggingTempo = false;
     double dragStartTempo = 120.0;
