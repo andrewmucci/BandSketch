@@ -38,6 +38,7 @@ public:
         {
             addAndMakeVisible (panKnob);
             panKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            panKnob.setScrollWheelEnabled (false); // (the wheel scrolls; drag to change it)
             panKnob.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
             panKnob.setRange (-1.0, 1.0);
             panKnob.setDoubleClickReturnValue (true, 0.0); // double-click: back to the middle
@@ -70,6 +71,7 @@ public:
 
         addAndMakeVisible (fader);
         fader.setSliderStyle (juce::Slider::LinearVertical);
+        fader.setScrollWheelEnabled (false); // (the wheel scrolls; drag to change it)
         fader.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         fader.setRange (0.0, info.maxVolume);
         fader.setSkewFactorFromMidPoint (info.maxVolume * 0.3); // more room for the useful, quieter settings

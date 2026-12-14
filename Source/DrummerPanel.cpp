@@ -13,6 +13,7 @@ DrummerPanel::DrummerPanel()
     {
         addAndMakeVisible (*slider);
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
+        slider->setScrollWheelEnabled (false); // (drag or click to change it)
         slider->setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
         slider->setRange (0.0, 1.0);
         slider->setWantsKeyboardFocus (false);

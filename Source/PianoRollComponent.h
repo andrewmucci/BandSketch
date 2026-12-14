@@ -14,6 +14,8 @@
 //   drag a note              move the selected notes in time (snaps to the grid) or pitch
 //   drag a note's right end  make the selected notes longer or shorter
 //   double-click empty grid  add a note
+//   Up / Down arrow          move the selected notes up or down a semitone
+//   Shift + Up / Down        ...an octave
 //   Delete                   remove the selected notes
 //   Ctrl+C / Ctrl+X / Ctrl+V copy / cut / paste notes (pasted at the playhead)
 //   Velocity slider          how hard the selected notes are played
@@ -91,6 +93,7 @@ private:
     // Puts `newNotes` into the region (sorted), and selects `newSelection`.
     void replaceNotes (const MidiRegion& region, MidiNotes newNotes, std::vector<MidiNote> newSelection);
     void previewKey (int noteNumber, int velocity);
+    void transposeSelection (int semitones); // the Up/Down arrow keys
 
     void selectionChanged();               // updates the velocity slider
     void setSelectedVelocity (int velocity);

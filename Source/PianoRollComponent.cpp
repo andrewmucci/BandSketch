@@ -758,6 +758,15 @@ bool PianoRollComponent::keyPressed (const juce::KeyPress& key)
     if (ctrlKey ('x')) { copySelection(); deleteSelection(); return true; }
     if (ctrlKey ('v')) { pasteNotes(); return true; }
 
+    // Up/Down: move the selected notes a semitone (Shift: an octave). Ctrl or Alt
+    // with the arrows does the same, for fingers used to other music apps.
+    if (key.getKeyCode() == juce::KeyPress::upKey || key.getKeyCode() == juce::KeyPress::downKey)
+    {
+        const int direction = key.getKeyCode() == juce::KeyPress::upKey ? 1 : -1;
+        transposeSelection (direction * (key.getModifiers().isShiftDown() ? 12 : 1));
+        return true;
+    }
+
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
     {
         deleteSelection();
@@ -875,6 +884,56 @@ void PianoRollComponent::setSelectedVelocity (int velocity)
 
     labelNote.reset();
     replaceNotes (*region, std::move (notes), std::move (changed));
+}
+
+void PianoRollComponent::transposeSelection (int semitones)
+{
+    const auto region = findRegion();
+    if (! region || selectedNotes.empty() || semitones == 0)
+        return;
+
+    // Not past the lowest or highest key: if any note would go off the end, nothing moves.
+    for (const auto& note : selectedNotes)
+        if (! note.isPedal() && (note.noteNumber + semitones < 0 || note.noteNumber + semitones > 127))
+            return;
+
+    if (onBeforeEdit)
+        onBeforeEdit(); // (each press is one undo step)
+
+    MidiNotes notes = *region->notes;
+    std::vector<MidiNote> moved;
+    for (auto& note : notes)
+        if (isSelected (note) && ! note.isPedal())
+        {
+            note.noteNumber += semitones;
+            moved.push_back (note);
+        }
+
+    if (moved.empty())
+        return;
+
+    // Hear where they landed (the highest one), and keep them in view.
+    const auto highest = *std::max_element (moved.begin(), moved.end(),
+                                            [] (const MidiNote& a, const MidiNote& b) { return a.noteNumber < b.noteNumber; });
+    const int lowestMoved = std::min_element (moved.begin(), moved.end(),
+                                              [] (const MidiNote& a, const MidiNote& b) { return a.noteNumber < b.noteNumber; })->noteNumber;
+    const int rowsShown = juce::jmax (1, getGridArea().getHeight() / rowHeight);
+    if (highest.noteNumber > topKey)
+        topKey = juce::jmin (127, highest.noteNumber + 1);
+    else if (lowestMoved <= lowestKeyShown())
+        topKey = juce::jlimit (rowsShown - 1, 127, lowestMoved + rowsShown - 2);
+
+    labelNote.reset();
+    replaceNotes (*region, std::move (notes), std::move (moved));
+    previewKey (highest.noteNumber, highest.velocity);
+
+    // A short blip (there's no mouse-up to let go of it): released after a moment,
+    // unless another key has started sounding since.
+    juce::Timer::callAfterDelay (250, [safeThis = juce::Component::SafePointer<PianoRollComponent> (this), key = highest.noteNumber]
+    {
+        if (safeThis != nullptr && safeThis->soundingKey == key)
+            safeThis->previewKey (key, 0);
+    });
 }
 
 void PianoRollComponent::movePlayheadTo (float x)

@@ -8,6 +8,7 @@ TrackHeaderComponent::TrackHeaderComponent()
     volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
     volumeSlider.setRange (0.0, 1.0);
     volumeSlider.setWantsKeyboardFocus (false); // keep the keyboard shortcuts working
+    volumeSlider.setScrollWheelEnabled (false); // the wheel scrolls the tracks, not the volume (drag to change it)
 
     volumeSlider.setTooltip ("Volume (double-click to reset)");
 
