@@ -43,13 +43,13 @@ a build that works and a commit.
 - [x] Icon transport buttons: go to start, Play/Stop, Record, Cycle
   (fixed width, centred). Record turns solid red while recording and pulses
   during the count-in.
-- [x] Count-in toggle next to Click
+- [x] Count-in toggle next to Click (Click now lives in the position display, with the beat lights)
 - [x] Position display in one rounded "LCD": `5.2.1 | 150 BPM | 4/4`, with
   the beat flash built in
 - [x] BPM: one value you drag or double-click to type (Tap tempo was tried, then removed: too easy to change the song by accident)
 - [x] Audio Settings becomes a gear icon
 
-## Step 3: Track headers  <- built, waiting for your test
+## Step 3: Track headers  - done
 
 - [x] An explicit record-arm button that is red when armed, with a red-tinted
   header while armed and a pulsing dot while recording
@@ -60,7 +60,7 @@ a build that works and a commit.
 - [x] Instrument picker shows a short name with an icon, not a cut-off dropdown
 - [x] Tighter gaps between tracks (4 to 6 px); calmer lane backgrounds
 
-## Step 4: Progressive disclosure
+## Step 4: Progressive disclosure  <- next
 
 - [ ] Quantize and Strength appear only when an instrument region is selected
 - [ ] Timeline scrollbar hidden at Zoom to Fit

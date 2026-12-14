@@ -216,5 +216,6 @@ void AudioTrack::setRegions (std::vector<AudioRegion> newRegions)
         const juce::SpinLock::ScopedLockType scopedLock (lock);
         std::swap (regions, newRegions); // a quick swap while locked...
     }
+    numRegions = (int) regions.size();
     // ...and the OLD regions are freed here, after unlocking, on the UI thread.
 }

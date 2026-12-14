@@ -104,6 +104,7 @@ public:
     // --- UI thread ---
     std::vector<AudioRegion> getRegions() const;           // a copy, safe to look at
     void setRegions (std::vector<AudioRegion> newRegions); // replace them all
+    bool hasRegions() const { return numRegions.load() > 0; } // (no lock: cheap enough to ask constantly)
 
     // Adds a region "on top": any older regions underneath it are trimmed or
     // split so they don't play at the same time. (Their clips are untouched, so
@@ -133,6 +134,7 @@ private:
     // to lock: if the UI is mid-edit it skips one block instead of waiting (waiting
     // on the audio thread causes dropouts).
     mutable juce::SpinLock lock;
+    std::atomic<int> numRegions { 0 };
     std::vector<AudioRegion> regions;
 };
 

@@ -465,7 +465,7 @@ void TracksComponent::updateHeaderStates()
         auto& header = audioHeaders[(size_t) i];
         header.setRecording (recording && i == recordTrackIndex);
         header.setSilenced (isSilenced (i));
-        header.setShowsHint (audioTracks[i].getRegions().empty());
+        header.setShowsHint (! audioTracks[i].hasRegions()); // (not getRegions: that would hold up the audio)
     }
 }
 
