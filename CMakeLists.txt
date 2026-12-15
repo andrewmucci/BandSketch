@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.5.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.5.1 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -71,6 +71,8 @@ target_sources(BandSketch PRIVATE
     Source/DrummerPanel.cpp
     Source/PitchDetector.cpp
     Source/TunerPanel.cpp
+    Source/LatencyMeasurer.cpp
+    Source/RecordingDelayPanel.cpp
     Source/Loudness.cpp
     Source/Mp3Writer.cpp
     Source/PianoRollComponent.cpp
@@ -146,6 +148,20 @@ target_compile_features(TunerCheck PRIVATE cxx_std_20)
 target_link_libraries(TunerCheck
     PRIVATE
         juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# LatencyCheck: a developer tool (not shipped). Runs the recording-delay
+# measurement through a pretend device with a known delay. Build and run it with:
+#   cmake --build build --config Release --target LatencyCheck
+juce_add_console_app(LatencyCheck PRODUCT_NAME "LatencyCheck")
+set_target_properties(LatencyCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(LatencyCheck PRIVATE Tools/LatencyCheck.cpp Source/LatencyMeasurer.cpp)
+target_compile_features(LatencyCheck PRIVATE cxx_std_20)
+target_link_libraries(LatencyCheck
+    PRIVATE
+        juce::juce_audio_basics
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

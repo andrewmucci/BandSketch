@@ -46,6 +46,11 @@ public:
     std::function<void()> onEditingFinished;               // hand the keyboard back to the main window
     std::function<void()> onClickToggled;                  // the metronome was switched (already set too)
 
+    // Does the song have recordings? Then the tempo is locked: recordings can't
+    // speed up or slow down, so a new tempo would pull them off the beat. Dragging
+    // and the mouse wheel do nothing; clicking asks first.
+    std::function<bool()> isTempoLocked;
+
     void refresh(); // ~30 times a second: repaints only if what's shown changed
 
     void paint (juce::Graphics&) override;
@@ -67,6 +72,9 @@ private:
     void startTypingTempo();
     void finishTypingTempo (bool keep);
     void showTimeSignatureMenu();
+    bool tempoLocked() const { return isTempoLocked && isTempoLocked(); }
+    void askToChangeLockedTempo();
+    bool askingAboutTempo = false;
 
     Transport& transport;
     juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea, clickArea;

@@ -315,7 +315,8 @@ void PositionDisplay::mouseMove (const juce::MouseEvent& e)
     setMouseCursor (part == Part::tempo ? juce::MouseCursor::UpDownResizeCursor
                     : part == Part::timeSignature || part == Part::click ? juce::MouseCursor::PointingHandCursor
                                                   : juce::MouseCursor::NormalCursor);
-    setTooltip (part == Part::tempo ? "Tempo: drag up or down, or double-click to type it"
+    setTooltip (part == Part::tempo ? (tempoLocked() ? "Tempo: locked, because this song has recordings. Click to change it anyway"
+                                                     : "Tempo: drag up or down, or double-click to type it")
                 : part == Part::timeSignature ? "Time signature: click to change it"
                 : part == Part::click ? "The metronome click: click to turn it on or off"
                                               : "Where the playhead is: bar and beat");
@@ -333,6 +334,12 @@ void PositionDisplay::mouseDown (const juce::MouseEvent& e)
     const auto part = partAt (e.getPosition());
     if (part == Part::tempo)
     {
+        if (tempoLocked())
+        {
+            if (e.getNumberOfClicks() == 1)
+                askToChangeLockedTempo();
+            return;
+        }
         draggingTempo = true;
         dragStartTempo = transport.bpm.load();
     }
@@ -370,13 +377,13 @@ void PositionDisplay::mouseUp (const juce::MouseEvent&)
 
 void PositionDisplay::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    if (partAt (e.getPosition()) == Part::tempo)
+    if (partAt (e.getPosition()) == Part::tempo && ! tempoLocked())
         startTypingTempo();
 }
 
 void PositionDisplay::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (partAt (e.getPosition()) == Part::tempo && wheel.deltaY != 0.0f)
+    if (partAt (e.getPosition()) == Part::tempo && wheel.deltaY != 0.0f && ! tempoLocked())
         setTempo (std::round (transport.bpm.load()) + (wheel.deltaY > 0.0f ? 1.0 : -1.0));
 }
 
@@ -390,6 +397,35 @@ void PositionDisplay::setTempo (double bpm)
     repaint();
     if (onTempoChanged)
         onTempoChanged (bpm);
+}
+
+void PositionDisplay::askToChangeLockedTempo()
+{
+    if (askingAboutTempo)
+        return;
+    askingAboutTempo = true;
+
+    const auto bpm = juce::String (juce::roundToInt (transport.bpm.load()));
+    auto options = juce::MessageBoxOptions()
+        .withIconType (juce::MessageBoxIconType::QuestionIcon)
+        .withTitle ("Change the tempo?")
+        .withMessage (
+        "This song has recordings, made at " + bpm + " BPM.\n\n"
+        "BandSketch can't speed recordings up or slow them down, so with a new tempo "
+        "they'd stop lining up with the beat and the drums.\n\n"
+        "(If you change it, setting it back to " + bpm + " puts everything back in line.)")
+        .withButton ("Change Tempo", 1)
+        .withButton ("Keep " + bpm + " BPM", 0)
+        .withAssociatedComponent (getTopLevelComponent());
+
+    juce::AlertWindow::showAsync (options, [safeThis = juce::Component::SafePointer<PositionDisplay> (this)] (int button)
+    {
+        if (safeThis == nullptr)
+            return;
+        safeThis->askingAboutTempo = false;
+        if (button == 1)
+            safeThis->startTypingTempo();
+    });
 }
 
 void PositionDisplay::startTypingTempo()

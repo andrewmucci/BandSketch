@@ -37,6 +37,9 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
   loudness of songs on streaming services (-14 LUFS), without distortion.
 - **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
+- **Recordings that land on the beat:** Audio Settings can measure your interface's
+  real delay (8 clicks, about 6 seconds), and the tempo is locked once you've recorded,
+  so your takes never slide out of time.
 - **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).

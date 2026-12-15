@@ -18,6 +18,8 @@
 #include "SmartControlsPanel.h"
 #include "DrummerPanel.h"
 #include "TunerPanel.h"
+#include "LatencyMeasurer.h"
+#include "RecordingDelayPanel.h"
 #include "TimelineView.h"
 #include "MidiExport.h"
 #include "MixerComponent.h"
@@ -82,6 +84,15 @@ private:
     void saveAudioSettings();             // only called for YOUR choices (in the settings dialog)
     void reconnectPreferredAudioDevice(); // switch back to your device when it's plugged in again
     bool audioSettingsOpen = false;       // while the dialog is open, device changes are your choice
+
+    // Recording timing: an extra delay fix for each pair of devices (many USB
+    // interfaces add more delay than Windows reports). See RecordingDelayPanel.h.
+    juce::String getRecordingDelayKey() const;  // empty if no device is open
+    double getRecordingDelayFixMs() const;
+    void setRecordingDelayFixMs (double ms);
+    double getReportedDelayMs() const;
+    bool startMeasuringDelay();
+    LatencyMeasurer latencyMeasurer;          // while it's measuring, it plays instead of the song
 
     // Transport
     void togglePlay();

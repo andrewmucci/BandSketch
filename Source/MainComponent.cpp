@@ -46,6 +46,13 @@ MainComponent::MainComponent()
     // The position display: bar.beat, tempo (drag or double-click), time signature (click).
     addAndMakeVisible (positionDisplay);
     positionDisplay.onTempoChanged = [this] (double) { markSongChanged(); };
+    positionDisplay.isTempoLocked = [this]
+    {
+        for (int i = 0; i < audioTracks.size(); ++i)
+            if (audioTracks[i].hasRegions())
+                return true;
+        return false;
+    };
     positionDisplay.onTimeSignatureChanged = [this] (int, int) { markSongChanged(); repaint(); };
     positionDisplay.onEditingFinished = [this] { grabKeyboardFocus(); };
 
@@ -390,6 +397,13 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
     if (! engine.isLocked())
     {
         bufferToFill.clearActiveBufferRegion();
+        return;
+    }
+
+    // Measuring the recording delay (Audio Settings)? Then only its clicks play.
+    if (latencyMeasurer.isActive())
+    {
+        latencyMeasurer.process (*bufferToFill.buffer, bufferToFill.startSample, bufferToFill.numSamples);
         return;
     }
 
@@ -800,7 +814,9 @@ void MainComponent::toggleRecord()
     // Measure how late the recording will be (see AudioRecorder.h), so it lines up with the click.
     if (auto* device = deviceManager.getCurrentAudioDevice())
     {
-        recordLatencySamples = device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
+        // What Windows reports, plus the fix for these devices (measured in Audio Settings).
+        const auto fixSamples = juce::roundToInt (getRecordingDelayFixMs() * device->getCurrentSampleRate() / 1000.0);
+        recordLatencySamples = juce::jmax (0, device->getInputLatencyInSamples() + device->getOutputLatencyInSamples() + fixSamples);
 
         // For MIDI: the click reaches your ears after the output delay, and your keys
         // reach the audio thread about one audio block after you press them.
@@ -2203,6 +2219,42 @@ void MainComponent::showAudioSettings()
                                         false);
     selector->setSize (520, 480);
 
+    RecordingDelayPanel::Hooks hooks;
+    hooks.deviceDescription = [this]
+    {
+        if (deviceManager.getCurrentAudioDevice() == nullptr)
+            return juce::String();
+        const auto setup = deviceManager.getAudioDeviceSetup();
+        return (setup.inputDeviceName.isEmpty() ? juce::String ("(no input)") : setup.inputDeviceName)
+               + juce::String (" -> ") + setup.outputDeviceName;
+    };
+    hooks.reportedMs = [this] { return getReportedDelayMs(); };
+    hooks.getFixMs = [this] { return getRecordingDelayFixMs(); };
+    hooks.setFixMs = [this] (double ms) { setRecordingDelayFixMs (ms); };
+    hooks.startMeasuring = [this] { return startMeasuringDelay(); };
+    hooks.isMeasuring = [this] { return latencyMeasurer.isActive(); };
+    hooks.finishMeasuring = [this] { return latencyMeasurer.analyse(); };
+    hooks.cancelMeasuring = [this] { latencyMeasurer.cancel(); };
+
+    // The device picker on top, recording timing underneath.
+    struct SettingsContent : public juce::Component
+    {
+        SettingsContent (juce::Component* top, RecordingDelayPanel::Hooks h) : picker (top), timing (std::move (h))
+        {
+            addAndMakeVisible (*picker);
+            addAndMakeVisible (timing);
+            setSize (picker->getWidth(), picker->getHeight() + RecordingDelayPanel::preferredHeight);
+        }
+        void resized() override
+        {
+            auto area = getLocalBounds();
+            timing.setBounds (area.removeFromBottom (RecordingDelayPanel::preferredHeight));
+            picker->setBounds (area);
+        }
+        std::unique_ptr<juce::Component> picker;
+        RecordingDelayPanel timing;
+    };
+
     // SafePointer becomes null if MainComponent is gone (e.g. the app is quitting).
     audioSettingsOpen = true;
     selector->onClose = [safeThis = juce::Component::SafePointer<MainComponent> (this)]
@@ -2215,7 +2267,7 @@ void MainComponent::showAudioSettings()
     };
 
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (selector);
+    options.content.setOwned (new SettingsContent (selector, std::move (hooks)));
     options.dialogTitle = "Audio Settings";
     options.dialogBackgroundColour = getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId);
     options.escapeKeyTriggersCloseButton = true;
@@ -2534,7 +2586,8 @@ juce::File MainComponent::getSamplersFolder() const
     return currentSongFile.existsAsFile() ? currentSongFile.getParentDirectory().getChildFile ("Samplers")
                                           : SongFile::getRecordingsFolder().getChildFile ("Samplers");
 }
-
+
+
 //==============================================================================
 // Autosave and crash recovery
 
@@ -2631,4 +2684,51 @@ void MainComponent::offerToRecover()
                                                     "These files couldn't be found, so their regions were left out:\n\n"
                                                         + missingFiles.joinIntoString ("\n"));
     });
+}
+
+//==============================================================================
+// Recording timing
+
+juce::String MainComponent::getRecordingDelayKey() const
+{
+    if (deviceManager.getCurrentAudioDevice() == nullptr)
+        return {};
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    return "recordingDelayFix:" + deviceManager.getCurrentAudioDeviceType() + "|" + setup.inputDeviceName + "|" + setup.outputDeviceName;
+}
+
+double MainComponent::getRecordingDelayFixMs() const
+{
+    const auto key = getRecordingDelayKey();
+    return key.isEmpty() || appSettings == nullptr ? 0.0 : appSettings->getDoubleValue (key, 0.0);
+}
+
+void MainComponent::setRecordingDelayFixMs (double ms)
+{
+    const auto key = getRecordingDelayKey();
+    if (key.isEmpty() || appSettings == nullptr)
+        return;
+    appSettings->setValue (key, ms);
+    appSettings->saveIfNeeded();
+}
+
+double MainComponent::getReportedDelayMs() const
+{
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        return 1000.0 * (device->getInputLatencyInSamples() + device->getOutputLatencyInSamples()) / device->getCurrentSampleRate();
+    return 0.0;
+}
+
+bool MainComponent::startMeasuringDelay()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr)
+        return false;
+
+    // Stop the song first: while measuring, only the clicks play.
+    if (transport.isPlaying)
+        togglePlay();
+
+    latencyMeasurer.start (device->getCurrentSampleRate());
+    return true;
 }
