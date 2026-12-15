@@ -39,6 +39,11 @@ TrackHeaderComponent::TrackHeaderComponent()
 
     addChildComponent (instrumentMenu); // hidden unless setShowsInstrumentMenu (true)
 
+    addChildComponent (inputButton); // hidden unless setShowsInputButton (true)
+    inputButton.setWantsKeyboardFocus (false);
+    inputButton.setColour (juce::TextButton::textColourOffId, Theme::textMuted);
+    inputButton.setTooltip ("Which input this track records from (Input 1 or Input 2 on your interface)");
+
     addChildComponent (nameEditor);
     nameEditor.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     nameEditor.setInputRestrictions (40);
@@ -55,6 +60,11 @@ void TrackHeaderComponent::setTrack (const juce::String& newName, const juce::St
     description = newDescription;
     stripeColour = newStripeColour;
     repaint();
+}
+
+void TrackHeaderComponent::setInputChannel (int channel)
+{
+    inputButton.setButtonText ("In " + juce::String (channel + 1));
 }
 
 void TrackHeaderComponent::setDescription (const juce::String& newDescription)
@@ -157,7 +167,7 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     }
 
     // Name, and (on empty audio tracks) a hint.
-    auto text = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (64).withTrimmedTop (8);
+    auto text = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (inputButton.isVisible() ? 116 : 64).withTrimmedTop (8);
     g.setColour (silenced ? Theme::textFaint : Theme::text);
     g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft, true);
@@ -178,6 +188,8 @@ void TrackHeaderComponent::resized()
     armButton.setBounds (top.removeFromRight (28));
     top.removeFromRight (4);
     automationButton.setBounds (top.removeFromRight (28));
+    top.removeFromRight (4);
+    inputButton.setBounds (top.removeFromRight (48));
 
     // Bottom row: volume, then M and S.
     auto bottom = area.removeFromBottom (22);

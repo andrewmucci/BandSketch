@@ -106,6 +106,11 @@ public:
     // Called when tracks are added, deleted or moved (so the Smart Controls can follow).
     std::function<void()> onTracksRearranged;
 
+    // How many inputs the audio device has right now (set by the owner), for the
+    // In 1 / In 2 menu on audio tracks.
+    std::function<int()> getNumInputChannels;
+    void showInputMenu (int track);
+
     // Right-click an instrument region > Export Region as MIDI (MainComponent asks where to save it).
     std::function<void (int instrumentIndex, const MidiRegion& region)> onExportMidiRegion;
 
@@ -160,6 +165,7 @@ private:
         float pan = 0.0f;
         AutomationPoints volumeAutomation;
         bool showAutomation = false;
+        int inputChannel = 0; // 0 = Input 1, 1 = Input 2
     };
 
     struct InstrumentState

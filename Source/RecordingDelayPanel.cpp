@@ -131,7 +131,7 @@ void RecordingDelayPanel::askToMeasure()
         "BandSketch will play 8 clicks and listen for them, to find out exactly how late your recordings arrive.\n\n"
         "Either:\n"
         "  - hold one side of your headphones right against your mic, with the headphones turned up, or\n"
-        "  - plug a cable from your interface's output into the input you record with.\n\n"
+        "  - plug a cable from your interface's output into the input you record with (the record track's In 1 / In 2).\n\n"
         "Keep the room quiet. It takes about 6 seconds.")
         .withButton ("Start", 1)
         .withButton ("Cancel", 0)

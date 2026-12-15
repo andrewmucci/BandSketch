@@ -40,10 +40,11 @@ void LatencyMeasurer::makeTestSignal (double sampleRate, std::vector<float>& out
         std::copy (clickSound.begin(), clickSound.end(), out.begin() + start);
 }
 
-void LatencyMeasurer::start (double sampleRate)
+void LatencyMeasurer::start (double sampleRate, int inputChannelToHear)
 {
     active = false; // (the audio thread stops touching the buffers)
     rate = sampleRate;
+    inputChannel = juce::jmax (0, inputChannelToHear);
     makeTestSignal (sampleRate, signal, starts, click);
     capture.assign (signal.size(), 0.0f);
     position = 0;
@@ -62,8 +63,9 @@ void LatencyMeasurer::process (juce::AudioBuffer<float>& buffer, int startSample
 
     if (n > 0 && buffer.getNumChannels() > 0)
     {
-        // 1. What the input heard (it's in channel 0 before we write the output).
-        std::copy_n (buffer.getReadPointer (0, startSample), n, capture.begin() + pos);
+        // 1. What the input heard (it's in the buffer before we write the output).
+        const int channel = juce::jmin (inputChannel, buffer.getNumChannels() - 1);
+        std::copy_n (buffer.getReadPointer (channel, startSample), n, capture.begin() + pos);
     }
 
     // 2. The output: the test sound, and nothing else.

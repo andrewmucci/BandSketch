@@ -240,6 +240,8 @@ private:
     AudioRecorder recorder;
     std::atomic<int> recordingTrackIndex { 0 }; // which track the current take goes on (see TrackLayout)
     std::atomic<int> recordLatencySamples { 0 };
+    std::atomic<int> recordInputChannel { 0 };    // the input the current take comes from (0 = Input 1)
+    std::atomic<int> monitoredInputChannel { 0 }; // the input the meter and tuner listen to: the record track's
     std::atomic<float> masterVolume { 1.0f };  // the mixer's Master fader
     std::atomic<float> masterLevel { 0.0f };   // loudest sample of the latest mix (for the Master meter)
     std::atomic<float> micInputLevel { 0.0f };  // loudest sample in the latest block (for the meter)

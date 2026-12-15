@@ -298,6 +298,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
+        if (track.inputChannel != 0) trackXml->setAttribute ("input", track.inputChannel + 1); // "Input 2" saves as 2
         writeAutomation (*trackXml, track.volumeAutomation);
 
         for (const auto& region : track.regions)
@@ -419,6 +420,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.smartControls = knobsFromText (trackXml->getStringAttribute ("smartControls"));
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
+        track.inputChannel = juce::jlimit (0, 1, trackXml->getIntAttribute ("input", 1) - 1);
 
         for (auto* regionXml : trackXml->getChildWithTagNameIterator ("Region"))
         {

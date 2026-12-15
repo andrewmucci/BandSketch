@@ -31,13 +31,13 @@ public:
     static constexpr int numClicks = 8;
 
     // UI thread: build the test sound and start (the audio thread picks it up).
-    void start (double sampleRate);
+    void start (double sampleRate, int inputChannelToHear = 0);
     void cancel()                  { active = false; }
     bool isActive() const          { return active; }
     bool isFinished() const        { return finished; }
     double getProgress() const     { return signal.empty() ? 0.0 : position.load() / (double) signal.size(); }
 
-    // Audio thread: reads the input (channel 0), then replaces the whole block
+    // Audio thread: reads the input (the chosen channel), then replaces the whole block
     // with the test sound on every output channel.
     void process (juce::AudioBuffer<float>& buffer, int startSample, int numSamples);
 
@@ -55,6 +55,7 @@ public:
 
 private:
     double rate = 48000.0;
+    int inputChannel = 0;
     std::vector<float> signal, capture, click;
     std::vector<int> starts;
     std::atomic<int> position { 0 };

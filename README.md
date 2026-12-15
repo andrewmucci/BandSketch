@@ -40,6 +40,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Recordings that land on the beat:** Audio Settings can measure your interface's
   real delay (8 clicks, about 6 seconds), and the tempo is locked once you've recorded,
   so your takes never slide out of time.
+- **Pick the input for each track** (In 1 / In 2): guitar on one input, mic on the
+  other, no re-plugging.
 - **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).

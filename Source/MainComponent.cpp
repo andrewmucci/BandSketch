@@ -46,6 +46,11 @@ MainComponent::MainComponent()
     // The position display: bar.beat, tempo (drag or double-click), time signature (click).
     addAndMakeVisible (positionDisplay);
     positionDisplay.onTempoChanged = [this] (double) { markSongChanged(); };
+    tracksBody.getNumInputChannels = [this]
+    {
+        auto* device = deviceManager.getCurrentAudioDevice();
+        return device != nullptr ? device->getActiveInputChannels().countNumberOfSetBits() : 0;
+    };
     positionDisplay.isTempoLocked = [this]
     {
         for (int i = 0; i < audioTracks.size(); ++i)
@@ -502,13 +507,16 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
         midiRecorder.finishRecording(); // a recording was in progress
     }
 
+    // Which input do we listen to? The record track's (In 1 / In 2 on its header).
+    const int listenChannel = juce::jlimit (0, juce::jmax (0, buffer.getNumChannels() - 1), monitoredInputChannel.load());
+
     // --- Mic level for the meter (always, so you can check your mic before recording) ---
     if (buffer.getNumChannels() > 0)
-        micInputLevel = buffer.getMagnitude (0, startSample, numSamples);
+        micInputLevel = buffer.getMagnitude (listenChannel, startSample, numSamples);
 
     // --- The tuner hears the mic too, while it's showing ---
     if (tunerListening && buffer.getNumChannels() > 0)
-        pitchDetector.pushSamples (buffer.getReadPointer (0, startSample), numSamples);
+        pitchDetector.pushSamples (buffer.getReadPointer (listenChannel, startSample), numSamples);
 
     // --- 1. RECORD the mic ---
     // Right now the buffer holds the microphone's sound (channel 0), so grab it
@@ -518,8 +526,9 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
         const double beatsUntilRecordStart = transport.recordStartPosition - songPositionInBeats;
         const int countInSamples = juce::jlimit (0, numSamples, (int) std::ceil (beatsUntilRecordStart * samplesPerBeat - 1.0e-6));
 
+        const int channel = juce::jlimit (0, buffer.getNumChannels() - 1, recordInputChannel.load());
         if (countInSamples < numSamples)
-            recorder.recordSamples (buffer.getReadPointer (0, startSample + countInSamples), numSamples - countInSamples);
+            recorder.recordSamples (buffer.getReadPointer (channel, startSample + countInSamples), numSamples - countInSamples);
     }
 
     // If we left the mic sound in the buffer you'd hear yourself late in the headphones
@@ -825,6 +834,8 @@ void MainComponent::toggleRecord()
 
     // The take goes on the highlighted (record) track, starting where the playhead is.
     recordingTrackIndex = tracksBody.getRecordTrackIndex();
+    if (! TrackLayout::isInstrumentTrack (recordingTrackIndex))
+        recordInputChannel = audioTracks[recordingTrackIndex].inputChannel.load(); // its In 1 / In 2
 
     // Cycle on? Then it's LOOP recording: start at the cycle's start and keep
     // going round; every pass becomes a take you can pick from afterwards.
@@ -1380,6 +1391,13 @@ void MainComponent::timerCallback()
     tracksBody.updateInstrumentHeaders();
     tracksBody.updateHeaderStates();
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
+
+    // The meter and tuner listen to the record track's input.
+    {
+        const int armed = tracksBody.getRecordTrackIndex();
+        if (! TrackLayout::isInstrumentTrack (armed) && armed >= 0 && armed < audioTracks.size())
+            monitoredInputChannel = audioTracks[armed].inputChannel.load();
+    }
     updateQuantizeControls();
     updateSmartControls();
     drummerPanel.setFillsLoop (tracksBody.willFillLoop());
@@ -2729,6 +2747,6 @@ bool MainComponent::startMeasuringDelay()
     if (transport.isPlaying)
         togglePlay();
 
-    latencyMeasurer.start (device->getCurrentSampleRate());
+    latencyMeasurer.start (device->getCurrentSampleRate(), monitoredInputChannel.load()); // the record track's input
     return true;
 }

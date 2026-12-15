@@ -8,7 +8,7 @@
 #include "TransportControls.h" // IconButton
 
 // Layout (84 px tall):
-//   | stripe | meter |  Name ...................... [~] [o]
+//   | stripe | meter |  Name ................ [In 1] [~] [o]   (In 1: audio tracks only)
 //   |        |       |  (instrument / hint)
 //   |        |       |  ====o================  [M] [S]
 class TrackHeaderComponent : public juce::Component,
@@ -44,6 +44,11 @@ public:
     juce::ComboBox instrumentMenu; // only shown on the Piano track (in place of the description)
     void setShowsInstrumentMenu (bool shouldShow) { instrumentMenu.setVisible (shouldShow); repaint(); }
     std::function<void()> onClick; // set by the owner
+
+    // Audio tracks: which input of your interface this track records from.
+    juce::TextButton inputButton { "In 1" }; // the owner shows the menu
+    void setShowsInputButton (bool shouldShow) { inputButton.setVisible (shouldShow); resized(); repaint(); }
+    void setInputChannel (int channel); // 0 = Input 1, 1 = Input 2
 
 private:
     juce::String name, description;

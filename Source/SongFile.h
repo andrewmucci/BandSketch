@@ -32,6 +32,7 @@ struct SongState
         juce::Colour colour { 0xffe0a030 };
         float pan = 0.0f; // -1 = left, +1 = right
         AutomationPoints volumeAutomation;
+        int inputChannel = 0; // which input it records from: 0 = Input 1, 1 = Input 2
     };
 
     double bpm = 120.0;

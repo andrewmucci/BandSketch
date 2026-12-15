@@ -108,6 +108,8 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             notifySongChanged();
         };
         header.automationButton.onClick = [this, i] { toggleAutomation (i); };
+        header.setShowsInputButton (true);
+        header.inputButton.onClick = [this, i] { showInputMenu (i); };
         header.onRenameRequested = [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); };
         header.onRename = [this, i] (const juce::String& newName)
         {
@@ -650,7 +652,7 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
     const auto& track = audioTracks[trackIndex];
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
              track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load(),
-             track.volumeAutomation.getPoints(), track.showAutomation };
+             track.volumeAutomation.getPoints(), track.showAutomation, track.inputChannel.load() };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -667,9 +669,11 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.pan = state.pan;
     track.volumeAutomation.setPoints (state.volumeAutomation);
     track.showAutomation = state.showAutomation;
+    track.inputChannel = state.inputChannel;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
+    header.setInputChannel (state.inputChannel);
     header.setTrack (state.name, emptyAudioTrackHint, state.colour);
     header.volumeSlider.setValue (state.volume, juce::dontSendNotification);
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
@@ -742,7 +746,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.inputChannel });
     }
 
     return tracks;
@@ -776,7 +780,7 @@ void TracksComponent::setSongTracks (const SongState& song)
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                             loaded.smartControls, loaded.regions, loaded.colour, loaded.pan,
-                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty() });
+                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.inputChannel });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });
@@ -2964,4 +2968,37 @@ void TracksComponent::writeDrummerPart (int index, double extraStart, double ext
 
     std::sort (regions.begin(), regions.end(), [] (const MidiRegion& a, const MidiRegion& b) { return a.startBeat < b.startBeat; });
     track.midi.setRegions (std::move (regions));
+}
+
+//==============================================================================
+// Inputs
+
+void TracksComponent::showInputMenu (int track)
+{
+    if (track < 0 || track >= audioTracks.size())
+        return;
+
+    const int available = getNumInputChannels ? getNumInputChannels() : 2;
+    const int current = audioTracks[track].inputChannel.load();
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Record from");
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        juce::String label = "Input " + juce::String (channel + 1);
+        if (channel >= available)
+            label << " (your device has only " << available << (available == 1 ? " input)" : " inputs)");
+
+        menu.addItem (label, channel < available && ! transport.isRecording, channel == current, [this, track, channel]
+        {
+            if (audioTracks[track].inputChannel.load() == channel)
+                return;
+            saveUndoState();
+            audioTracks[track].inputChannel = channel;
+            audioHeaders[(size_t) track].setInputChannel (channel);
+            notifySongChanged();
+        });
+    }
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&audioHeaders[(size_t) track].inputButton));
 }

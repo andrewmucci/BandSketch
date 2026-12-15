@@ -153,6 +153,7 @@ public:
     TrackAutomation volumeAutomation; // the volume curve (see Automation.h)
     bool showAutomation = false;      // UI: is the curve shown on the timeline (the A button)?
     std::atomic<bool> muted { false }, soloed { false };
+    std::atomic<int> inputChannel { 0 }; // which input it records from: 0 = Input 1, 1 = Input 2
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     TrackEffects effects; // this track's Smart Controls
 
