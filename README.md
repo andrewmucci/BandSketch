@@ -59,6 +59,7 @@ knows the real delay: recordings line up the moment you plug in.
 | Interface | Extra delay |
 |---|---|
 | PreSonus Studio 24c | 56 ms |
+| Sennheiser Profile (USB mic, with headphones in its jack) | 81 ms |
 
 **Yours isn't listed?** BandSketch measures it once for you (about 6 seconds). Then click
 **Share This Result**, and it opens a pre-filled form

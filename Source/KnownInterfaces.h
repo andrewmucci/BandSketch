@@ -25,6 +25,7 @@ namespace KnownInterfaces
     inline constexpr Interface list[] =
     {
         { "Studio 24", 56.0, "PreSonus Studio 24c: Measure (cable from Main Out to the input), 44.1 kHz (Dec 2026)" },
+        { "Sennheiser Profile", 81.0, "Sennheiser Profile USB mic: Measure (headphones held against the mic), 48 kHz, issue #1 (Dec 2026)" },
     };
 
     // The extra delay for this input and output, if they're one known interface
