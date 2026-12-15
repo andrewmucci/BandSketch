@@ -49,6 +49,18 @@ DrummerPanel::DrummerPanel()
     fillButton.setColour (juce::TextButton::buttonColourId, Theme::accent);
     fillButton.onClick = [this] { if (onFill) onFill(); };
 
+    addAndMakeVisible (grooveButton);
+    grooveButton.setWantsKeyboardFocus (false);
+    grooveButton.onClick = [this] { showGrooveMenu(); };
+
+    for (auto [button, bars] : { std::pair { &fourBarsButton, 4 }, std::pair { &eightBarsButton, 8 } })
+    {
+        addAndMakeVisible (*button);
+        button->setWantsKeyboardFocus (false);
+        button->setTooltip ("Add " + juce::String (bars) + " bars of drums where the playhead is. Copy or drag them anywhere");
+        button->onClick = [this, bars = bars] { if (onAddBars) onAddBars (bars); };
+    }
+
     addAndMakeVisible (variationButton);
     variationButton.setWantsKeyboardFocus (false);
     variationButton.setTooltip ("Another take on the same style");
@@ -77,6 +89,7 @@ void DrummerPanel::showTrack (const juce::String& newName, juce::Colour newColou
     busySlider.setValue (settings.busy, juce::dontSendNotification);
     loudSlider.setValue (settings.loud, juce::dontSendNotification);
     fillsMenu.setSelectedId (settings.fillEvery == 0 ? 100 : settings.fillEvery, juce::dontSendNotification);
+    updateGrooveMenu();
     for (auto* slider : { &busySlider, &loudSlider })
         slider->setColour (juce::Slider::thumbColourId, juce::Colours::white);
     updateButtons();
@@ -90,6 +103,38 @@ void DrummerPanel::setFillsLoop (bool newFillsLoop)
         fillsLoop = newFillsLoop;
         updateButtons();
     }
+}
+
+void DrummerPanel::updateGrooveMenu()
+{
+    grooveButton.setButtonText (juce::String (DrumGroove::getGrooveName (settings.style, settings.groove))
+                                + juce::String::fromUTF8 ("  \xe2\x96\xbe")); // "Boom Bap  v"
+    grooveButton.setTooltip (DrumGroove::getGrooveDescription (settings.style, settings.groove));
+}
+
+void DrummerPanel::showGrooveMenu()
+{
+    // The style's famous beats, then "Drummer's choice" (made up from the sliders).
+    juce::PopupMenu menu;
+    menu.addSectionHeader (juce::String (DrumGroove::getStyleName (settings.style)) + " beats");
+    const int n = DrumGroove::getNumGrooves (settings.style);
+    for (int groove = 1; groove <= n; ++groove)
+        menu.addItem (groove + 1, juce::String (DrumGroove::getGrooveName (settings.style, groove)) + "   ("
+                                  + DrumGroove::getGrooveDescription (settings.style, groove) + ")",
+                      true, settings.groove == groove);
+    if (n > 0)
+        menu.addSeparator();
+    menu.addItem (1, "Drummer's choice   (made up from Simple/Busy)", true, settings.groove == 0);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grooveButton),
+                        [safeThis = juce::Component::SafePointer<DrummerPanel> (this)] (int id)
+    {
+        if (safeThis == nullptr || id <= 0 || id - 1 == safeThis->settings.groove)
+            return;
+        safeThis->settings.groove = id - 1;
+        safeThis->updateGrooveMenu();
+        safeThis->changed (true);
+    });
 }
 
 void DrummerPanel::updateButtons()
@@ -185,17 +230,24 @@ void DrummerPanel::resized()
     fillButton.setBounds (left.removeFromTop (34));
     left.removeFromTop (8);
     auto row = left.removeFromTop (30);
-    soundButton.setBounds (row.removeFromRight (80));
-    row.removeFromRight (8);
-    variationButton.setBounds (row);
+    const int third = (row.getWidth() - 16) / 3;
+    fourBarsButton.setBounds (row.removeFromLeft (third));
+    row.removeFromLeft (8);
+    eightBarsButton.setBounds (row.removeFromLeft (third));
+    row.removeFromLeft (8);
+    soundButton.setBounds (row);
 
     // Right of that: style cards on top, sliders and the Fills menu below.
     area.removeFromRight (16);
     cardsArea = area.removeFromTop (cardHeight);
     area.removeFromTop (14);
     auto controls = area.removeFromTop (32);
-    fillsMenu.setBounds (controls.removeFromRight (190));
-    controls.removeFromRight (24);
+    grooveButton.setBounds (controls.removeFromLeft (juce::jlimit (150, 210, controls.getWidth() / 6)));
+    controls.removeFromLeft (8);
+    variationButton.setBounds (controls.removeFromLeft (120));
+    controls.removeFromLeft (8);
+    fillsMenu.setBounds (controls.removeFromRight (juce::jlimit (130, 170, controls.getWidth() / 7)));
+    controls.removeFromRight (12);
     const int sliderWidth = juce::jmax (60, (controls.getWidth() - 4 * sliderLabelWidth - 24) / 2);
     controls.removeFromLeft (sliderLabelWidth);
     busySlider.setBounds (controls.removeFromLeft (sliderWidth));
@@ -226,7 +278,10 @@ void DrummerPanel::mouseUp (const juce::MouseEvent& e)
     if (card < 0 || ! e.mouseWasClicked())
         return;
 
+    if ((int) settings.style != card)
+        settings.groove = DrumGroove::getNumGrooves ((DrumGrooveSettings::Style) card) > 0 ? 1 : 0; // a famous beat to start with
     settings.style = (DrumGrooveSettings::Style) card;
+    updateGrooveMenu();
     repaint (cardsArea);
     changed (true);
 }

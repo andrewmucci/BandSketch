@@ -344,6 +344,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         {
             auto* drummerXml = trackXml->createNewChildElement ("Drummer");
             drummerXml->setAttribute ("style", (int) track.drummer.style);
+            if (track.drummer.groove != 0)
+                drummerXml->setAttribute ("groove", track.drummer.groove);
             drummerXml->setAttribute ("busy", track.drummer.busy);
             drummerXml->setAttribute ("loud", track.drummer.loud);
             drummerXml->setAttribute ("fillEvery", track.drummer.fillEvery);
@@ -526,6 +528,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             const int fills = drummerXml->getIntAttribute ("fillEvery", 4);
             track.drummer.fillEvery = fills == 0 || fills == 8 ? fills : 4;
             track.drummer.variation = juce::jlimit (0, 9999, drummerXml->getIntAttribute ("variation"));
+            track.drummer.groove = juce::jlimit (0, DrumGroove::getNumGrooves (track.drummer.style), drummerXml->getIntAttribute ("groove", 0));
         }
         song.instrumentTracks.push_back (std::move (track));
     }

@@ -173,7 +173,45 @@ void RecordingDelayPanel::showResult (const LatencyMeasurer::Result& result, dou
     message << "Your recordings arrive " << juce::roundToInt (result.roundTripMs) << " ms after the beat you hear.\n"
             << "Windows only reports " << juce::roundToInt (reported) << " ms, so BandSketch now adds "
             << juce::roundToInt (fix) << " ms for these devices.\n\n"
-            << "Your next recordings will land on the beat. (Recordings you already made don't move.)";
-    juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOk (
-        juce::MessageBoxIconType::InfoIcon, "Measured", message, "OK", getTopLevelComponent()), nullptr);
+            << "Your next recordings will land on the beat. (Recordings you already made don't move.)\n\n"
+            << "Share this number, and other people with the same interface get perfect timing "
+            << "without measuring. (It opens a form on GitHub: you see everything before sending.)";
+
+    const auto deviceNames = hooks.deviceDescription ? hooks.deviceDescription() : juce::String();
+    const auto details = hooks.deviceDetails ? hooks.deviceDetails() : juce::String();
+    const auto options = juce::MessageBoxOptions()
+        .withIconType (juce::MessageBoxIconType::InfoIcon)
+        .withTitle ("Measured")
+        .withMessage (message)
+        .withButton ("Share This Result", 1)
+        .withButton ("OK", 0)
+        .withAssociatedComponent (getTopLevelComponent());
+
+    juce::AlertWindow::showAsync (options, [deviceNames, details, fix, total = result.roundTripMs, reported] (int button)
+    {
+        if (button == 1)
+            shareResult (deviceNames, details, fix, total, reported);
+    });
+}
+
+void RecordingDelayPanel::shareResult (const juce::String& devices, const juce::String& details,
+                                       double fixMs, double totalMs, double reportedMs)
+{
+    // A pre-filled GitHub issue form (.github/ISSUE_TEMPLATE/interface-delay.yml).
+    // Only the device names and numbers: nothing about you or your songs.
+    const auto interfaceName = devices.fromFirstOccurrenceOf ("(", false, false).upToFirstOccurrenceOf (")", false, false);
+    const auto title = "Interface delay: " + (interfaceName.isNotEmpty() ? interfaceName : devices)
+                     + " = " + juce::String (juce::roundToInt (fixMs)) + " ms";
+    const auto measurement = "Devices: " + devices
+                           + "\nExtra delay (the fix): " + juce::String (juce::roundToInt (fixMs)) + " ms"
+                           + "\nTotal measured: " + juce::String (juce::roundToInt (totalMs)) + " ms"
+                           + "\nWindows reports: " + juce::String (juce::roundToInt (reportedMs)) + " ms\n" + details;
+
+    juce::URL ("https://github.com/andrewmucci/BandSketch/issues/new")
+        .withParameter ("template", "interface-delay.yml")
+        .withParameter ("title", title)
+        .withParameter ("interface", interfaceName)
+        .withParameter ("extra-delay", juce::String (juce::roundToInt (fixMs)))
+        .withParameter ("measurement", measurement)
+        .launchInDefaultBrowser();
 }

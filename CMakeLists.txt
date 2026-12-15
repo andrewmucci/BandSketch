@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.5.1 LANGUAGES C CXX)
+project(BandSketch VERSION 1.6.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -84,6 +84,7 @@ target_compile_definitions(BandSketch PRIVATE
     JUCE_WEB_BROWSER=0      # we don't need an embedded web browser
     JUCE_USE_CURL=0         # or internet downloads
     JUCE_USE_MP3AUDIOFORMAT=1 # read MP3 files (for Import; the MP3 patents have expired)
+    JUCE_ASIO=1             # ASIO drivers (an interface maker's own driver: exact delay, less of it). JUCE bundles Steinberg's ASIO SDK headers, used under GPLv3.
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:BandSketch,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:BandSketch,JUCE_VERSION>")
 
@@ -180,3 +181,11 @@ target_link_libraries(ExportCheck
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# DrumsCheck: a developer tool (not shipped). Writes every Drummer groove and checks
+# the hits stay on the grid, fills land at the end of each 4 bars, and endings work:
+#   cmake --build build --config Release --target DrumsCheck
+add_executable(DrumsCheck Tools/DrumsCheck.cpp Source/DrumGroove.cpp)
+set_target_properties(DrumsCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_compile_features(DrumsCheck PRIVATE cxx_std_20)
+target_include_directories(DrumsCheck PRIVATE Source)

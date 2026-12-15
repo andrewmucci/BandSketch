@@ -26,9 +26,10 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
   when you're in tune.
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
   Simple Keys or an 808 bass, then fix the notes in the **Piano Roll**.
-- **The Drummer:** pick a style (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle),
-  slide Simple/Busy and Soft/Loud, and it fills your song with drums, with fills before
-  new sections and an ending. The drums are ordinary MIDI notes, so you can edit them.
+- **The Drummer:** pick a style (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle)
+  and a famous beat (Boom Bap, Funky Drummer, the "Amen" break, Billie Jean...), slide Simple/Busy and Soft/Loud, then fill your whole song or
+  add 4 or 8 bars at a time. Clean 4-bar blocks with a fill at the end of each, and an
+  ending. The drums are ordinary MIDI notes, so you can edit them.
 - **Drum kits:** a recorded Acoustic Kit, plus 808, Dance and Trap electronic kits.
   Draw beats in the **Step Sequencer**.
 - **Sampler:** turn any recorded sound into an instrument you can play on the keyboard.
@@ -37,14 +38,32 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
   loudness of songs on streaming services (-14 LUFS), without distortion.
 - **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
-- **Recordings that land on the beat:** Audio Settings can measure your interface's
-  real delay (8 clicks, about 6 seconds), and the tempo is locked once you've recorded,
-  so your takes never slide out of time.
+- **Plug and play:** plug in an audio interface or USB mic and BandSketch switches to
+  it by itself. If your interface's own ASIO driver is installed, it uses that.
+- **Recordings that land on the beat:** known interfaces (see `Source/KnownInterfaces.h`)
+  and ASIO drivers line up automatically. For anything else, BandSketch offers once to
+  measure the real delay (8 clicks, about 6 seconds). The tempo is locked once you've
+  recorded, so your takes never slide out of time.
 - **Pick the input for each track** (In 1 / In 2): guitar on one input, mic on the
   other, no re-plugging.
 - **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).
+
+## Known interfaces
+
+Through the normal Windows driver, most USB audio interfaces add more delay than
+Windows reports, so recordings land late. For the interfaces below, BandSketch already
+knows the real delay: recordings line up the moment you plug in.
+
+| Interface | Extra delay |
+|---|---|
+| PreSonus Studio 24c | 56 ms |
+
+**Yours isn't listed?** BandSketch measures it once for you (about 6 seconds). Then click
+**Share This Result**, and it opens a pre-filled form
+([or fill it in yourself](../../issues/new?template=interface-delay.yml)). Your number gets
+added to the list for the next version, so nobody with that interface has to measure again.
 
 ## Credits
 

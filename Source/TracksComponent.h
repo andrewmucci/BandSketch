@@ -109,6 +109,9 @@ public:
     // How many inputs the audio device has right now (set by the owner), for the
     // In 1 / In 2 menu on audio tracks.
     std::function<int()> getNumInputChannels;
+    // Shows the In 1 / In 2 button only when there's a choice: your device has 2+ inputs
+    // (or a track is set to an input your device doesn't have, so you can fix it).
+    void updateInputButtons();
     void showInputMenu (int track);
 
     // Right-click an instrument region > Export Region as MIDI (MainComponent asks where to save it).
@@ -130,6 +133,7 @@ public:
     bool hasDrummerPart (int index) const;
     void setDrummerSettings (int index, DrumGrooveSettings settings); // rewrites its part (undoable)
     void fillWithDrummer (int index); // the loop (if it's on), else the whole song (undoable)
+    void addDrummerBars (int index, int bars); // a 4- or 8-bar block at the playhead (undoable)
     bool willFillLoop() const;        // (what "Fill" will do, for the button's text)
 
     // Zooming and scrolling (MainComponent does the work). x is in lane pixels (0 = the lanes' left edge).
@@ -230,7 +234,6 @@ private:
     void refreshTrackHeaders(); // show/hide headers to match the number of tracks
     double getSongEndBeat (int ignoringDrummerOfTrack) const;
     void writeDrummerPart (int index, double extraStart, double extraEnd);
-    std::vector<int> findSongSections (int drumTrack, int numBars) const;
 
     std::vector<Snapshot> undoStack, redoStack;
     static constexpr size_t maxUndoSteps = 200;

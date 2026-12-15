@@ -1,0 +1,47 @@
+name: Interface delay result
+description: Share your audio interface's measured delay, so it lines up automatically for everyone.
+title: "Interface delay: "
+labels: ["interface delay"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! BandSketch fills this in for you when you click **Share This Result** after
+        **Audio Settings > Measure**. Your number goes into the built-in list
+        ([KnownInterfaces.h](https://github.com/andrewmucci/BandSketch/blob/main/Source/KnownInterfaces.h)), so anyone with the same
+        interface gets recordings on the beat the moment they plug it in.
+  - type: input
+    id: interface
+    attributes:
+      label: Interface
+      description: Brand and model, e.g. "PreSonus Studio 24c" or "Focusrite Scarlett 2i2 (4th gen)".
+    validations:
+      required: true
+  - type: input
+    id: extra-delay
+    attributes:
+      label: Extra delay (ms)
+      description: The "Extra delay fix" BandSketch measured.
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you measure?
+      options:
+        - A cable from an output to an input (most accurate)
+        - Headphones held against the mic
+        - Speakers and a mic
+    validations:
+      required: true
+  - type: textarea
+    id: measurement
+    attributes:
+      label: Measurement details
+      description: Filled in by BandSketch (device names, driver type, sample rate, buffer size).
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Optional. Did you measure more than once? Did the numbers agree?

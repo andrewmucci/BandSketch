@@ -27,10 +27,15 @@ public:
         std::function<bool()> isMeasuring;
         std::function<LatencyMeasurer::Result()> finishMeasuring; // once isMeasuring() is false
         std::function<void()> cancelMeasuring;
+        std::function<juce::String()> deviceDetails;     // driver type, sample rate, buffer, version: for sharing a result
     };
 
     explicit RecordingDelayPanel (Hooks hooks);
     ~RecordingDelayPanel() override;
+
+    // Opens a pre-filled GitHub form to add an interface to KnownInterfaces.h.
+    static void shareResult (const juce::String& devices, const juce::String& details,
+                             double fixMs, double totalMs, double reportedMs);
 
     static constexpr int preferredHeight = 150;
 

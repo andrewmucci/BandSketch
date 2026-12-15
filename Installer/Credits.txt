@@ -1,4 +1,4 @@
-BandSketch 1.5.1
+BandSketch 1.6
 A musician-first sketchpad for songs, for Windows.
 
 -------------------------------------------------------------------------------
@@ -35,6 +35,9 @@ Built with
 -------------------------------------------------------------------------------
   - JUCE (https://juce.com) - audio and user-interface framework
   - sfizz (https://sfz.tools/sfizz) - SFZ instrument player, BSD-2-Clause licence
+  - ASIO SDK by Steinberg Media Technologies GmbH, used under the GNU GPL v3
+    (https://www.gnu.org/licenses/gpl-3.0.html). ASIO is a trademark and
+    software of Steinberg Media Technologies GmbH.
 
 The built-in Simple Keys synth, 808 Bass and the electronic drum kits
 (808, Dance, Lo-Fi, Trap) are synthesized by BandSketch itself (no samples).

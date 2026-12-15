@@ -49,7 +49,17 @@ MainComponent::MainComponent()
     tracksBody.getNumInputChannels = [this]
     {
         auto* device = deviceManager.getCurrentAudioDevice();
-        return device != nullptr ? device->getActiveInputChannels().countNumberOfSetBits() : 0;
+        if (device == nullptr)
+            return 0;
+        const int channels = device->getActiveInputChannels().countNumberOfSetBits();
+
+        // A USB mic or a laptop's mic array is ONE microphone, even though Windows gives it
+        // 2 channels (the same sound twice). Windows names those "Microphone (...)";
+        // an interface's inputs are "Line (...)", "Analogue 1 + 2 (...)" and so on.
+        if (device->getTypeName().startsWith ("Windows Audio")
+             && deviceManager.getAudioDeviceSetup().inputDeviceName.startsWithIgnoreCase ("Microphone"))
+            return juce::jmin (channels, 1);
+        return channels;
     };
     positionDisplay.isTempoLocked = [this]
     {
@@ -178,6 +188,15 @@ MainComponent::MainComponent()
             closeEditorIfItsRegionIsGone();
         }
     };
+    drummerPanel.onAddBars = [this] (int bars)
+    {
+        if (const int index = getSelectedDrumTrack(); index >= 0)
+        {
+            tracksBody.addDrummerBars (index, bars);
+            refreshDrummerPanel();
+            closeEditorIfItsRegionIsGone();
+        }
+    };
     drummerPanel.onShowSmartControls = [this] { drumsShowSound = true; shownSmartControlsTrack = -2; };
     tracksBody.onDrumsTrackAdded = [this]
     {
@@ -284,6 +303,7 @@ MainComponent::MainComponent()
     // If you picked a device last time, reuse it. Otherwise use the Windows default.
     const auto savedAudioState = appSettings->getXmlValue ("audioDeviceState");
     setAudioChannels (2, 2, savedAudioState.get());
+    rememberAudioDeviceLists(); // (so we can tell when something new is plugged in)
     deviceManager.addChangeListener (this);
 
     // Plug-and-play MIDI: switch on every connected MIDI input, and listen to all of them.
@@ -343,12 +363,16 @@ MainComponent::MainComponent()
     lastAutosaveTime = juce::Time::getMillisecondCounter();
 
     // A recovery copy left over: BandSketch didn't close properly last time.
-    if (getRecoveryFile().existsAsFile())
-        juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this)]
-        {
-            if (safeThis != nullptr)
-                safeThis->offerToRecover();
-        });
+    // Otherwise: has your interface got its own (ASIO) driver we haven't offered yet?
+    juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safeThis == nullptr)
+            return;
+        if (safeThis->getRecoveryFile().existsAsFile())
+            safeThis->offerToRecover();
+        else
+            safeThis->useAsioDriverIfAvailable();
+    });
 }
 
 MainComponent::~MainComponent()
@@ -819,6 +843,10 @@ void MainComponent::toggleRecord()
         togglePlay(); // pressing Record while playing/recording stops everything
         return;
     }
+
+    // A new audio device we've never measured? Offer to measure it first (once).
+    if (offerToMeasureBeforeRecording())
+        return;
 
     // Measure how late the recording will be (see AudioRecorder.h), so it lines up with the click.
     if (auto* device = deviceManager.getCurrentAudioDevice())
@@ -1381,6 +1409,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 void MainComponent::timerCallback()
 {
+    tracksBody.updateInputButtons(); // (devices come and go; cheap when nothing changed)
     autosaveIfDue();
 
     // The audio thread finished a take? Put it on the timeline and save it.
@@ -2126,10 +2155,12 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
     }
     else
     {
-        // A device came or went by itself. We deliberately do NOT save here: if your USB mic
-        // is unplugged, Windows falls back to the laptop's speakers and mic, and saving that
-        // would forget your choice. Instead, go back to your device if it's here again.
-        reconnectPreferredAudioDevice();
+        // A device came or went by itself. Something NEW plugged in? Use it, like GarageBand.
+        // Otherwise we deliberately do NOT save here: if your USB mic is unplugged, Windows
+        // falls back to the laptop's speakers and mic, and saving that would forget your
+        // choice. Instead, go back to your device if it's here again.
+        if (! switchToNewlyPluggedInDevice())
+            reconnectPreferredAudioDevice();
     }
     updateStatusText();
 }
@@ -2159,8 +2190,30 @@ void MainComponent::reconnectPreferredAudioDevice()
         return; // already using them
 
     auto* type = deviceManager.getCurrentDeviceTypeObject();
-    if (type == nullptr || type->getTypeName() != wantedType)
+    if (type == nullptr)
         return;
+
+    if (type->getTypeName() != wantedType)
+    {
+        // You chose another kind of driver (e.g. ASIO), but your interface wasn't
+        // plugged in when BandSketch started. Is it back? Then switch to it.
+        for (auto* other : deviceManager.getAvailableDeviceTypes())
+        {
+            if (other->getTypeName() != wantedType)
+                continue;
+            other->scanForDevices();
+            if (wantedOutput.isNotEmpty() && other->getDeviceNames (false).contains (wantedOutput))
+            {
+                deviceManager.setCurrentAudioDeviceType (wantedType, true);
+                auto wanted = deviceManager.getAudioDeviceSetup();
+                wanted.outputDeviceName = wantedOutput;
+                wanted.inputDeviceName = wantedInput;
+                wanted.useDefaultInputChannels = wanted.useDefaultOutputChannels = true;
+                deviceManager.setAudioDeviceSetup (wanted, true);
+            }
+        }
+        return;
+    }
 
     // Are they plugged in right now?
     const bool outputAvailable = wantedOutput.isEmpty() || type->getDeviceNames (false).contains (wantedOutput);
@@ -2247,6 +2300,16 @@ void MainComponent::showAudioSettings()
                + juce::String (" -> ") + setup.outputDeviceName;
     };
     hooks.reportedMs = [this] { return getReportedDelayMs(); };
+    hooks.deviceDetails = [this]
+    {
+        auto* device = deviceManager.getCurrentAudioDevice();
+        if (device == nullptr)
+            return juce::String();
+        return "Driver type: " + device->getTypeName()
+             + "\nSample rate: " + juce::String (juce::roundToInt (device->getCurrentSampleRate())) + " Hz"
+             + "\nBuffer: " + juce::String (device->getCurrentBufferSizeSamples()) + " samples"
+             + "\nBandSketch " + juce::String (JUCE_APPLICATION_VERSION_STRING);
+    };
     hooks.getFixMs = [this] { return getRecordingDelayFixMs(); };
     hooks.setFixMs = [this] (double ms) { setRecordingDelayFixMs (ms); };
     hooks.startMeasuring = [this] { return startMeasuringDelay(); };
@@ -2718,7 +2781,17 @@ juce::String MainComponent::getRecordingDelayKey() const
 double MainComponent::getRecordingDelayFixMs() const
 {
     const auto key = getRecordingDelayKey();
-    return key.isEmpty() || appSettings == nullptr ? 0.0 : appSettings->getDoubleValue (key, 0.0);
+    if (key.isEmpty() || appSettings == nullptr)
+        return 0.0;
+    if (appSettings->containsKey (key))
+        return appSettings->getDoubleValue (key, 0.0); // measured, or set by hand
+
+    // Not measured: do we know this interface? (KnownInterfaces.h)
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    double known = 0.0;
+    if (KnownInterfaces::findExtraDelay (deviceManager.getCurrentAudioDeviceType(), setup.inputDeviceName, setup.outputDeviceName, known))
+        return known;
+    return 0.0;
 }
 
 void MainComponent::setRecordingDelayFixMs (double ms)
@@ -2748,5 +2821,255 @@ bool MainComponent::startMeasuringDelay()
         togglePlay();
 
     latencyMeasurer.start (device->getCurrentSampleRate(), monitoredInputChannel.load()); // the record track's input
+    return true;
+}
+
+//==============================================================================
+// ASIO
+
+juce::String MainComponent::findAsioDriver (juce::AudioDeviceManager& manager, const juce::String& likeDevice)
+{
+    for (auto* type : manager.getAvailableDeviceTypes())
+    {
+        if (type->getTypeName() != "ASIO")
+            continue;
+
+        type->scanForDevices();
+        const auto drivers = type->getDeviceNames();
+
+        // Not the "works with anything" drivers: they don't know the real delay either.
+        juce::StringArray real;
+        for (const auto& driver : drivers)
+            if (! driver.containsIgnoreCase ("ASIO4ALL") && ! driver.containsIgnoreCase ("FlexASIO")
+                 && ! driver.containsIgnoreCase ("Generic") && ! driver.containsIgnoreCase ("Realtek"))
+                real.add (driver);
+        if (real.isEmpty())
+            return {};
+
+        // The one that sounds like the device you're using ("Studio 24" -> "PreSonus Studio USB ASIO Driver").
+        juce::StringArray words;
+        words.addTokens (likeDevice.removeCharacters ("()"), " ", {});
+        for (const auto& driver : real)
+            for (const auto& word : words)
+                if (word.length() >= 4 && ! word.equalsIgnoreCase ("Speakers") && ! word.equalsIgnoreCase ("Line")
+                     && ! word.equalsIgnoreCase ("Microphone") && driver.containsIgnoreCase (word))
+                    return driver;
+
+        return {}; // none of them is for this device
+    }
+    return {};
+}
+
+void MainComponent::useAsioDriverIfAvailable()
+{
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject(); type != nullptr && type->getTypeName() == "ASIO")
+        return; // already using one
+
+    // Only the driver for the interface you're actually using.
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    auto driver = findAsioDriver (deviceManager, setup.outputDeviceName);
+    if (driver.isEmpty())
+        driver = findAsioDriver (deviceManager, setup.inputDeviceName);
+    if (driver.isEmpty())
+        return;
+
+    // Once per driver: if you switch back to Windows Audio, that's your choice.
+    const auto usedKey = "asioUsed:" + driver;
+    if (appSettings->getBoolValue (usedKey, false))
+        return;
+    appSettings->setValue (usedKey, true);
+    appSettings->saveIfNeeded();
+
+    if (switchToAsio (driver, true))
+        showStatusMessage ("Using your interface's own driver: " + driver + " (ASIO)");
+}
+
+bool MainComponent::switchToAsio (const juce::String& driver, bool quietly)
+{
+    const auto before = deviceManager.createStateXml(); // to go back if it doesn't work
+
+    deviceManager.setCurrentAudioDeviceType ("ASIO", true);
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.outputDeviceName = driver;
+    setup.inputDeviceName = driver;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+    const auto error = deviceManager.setAudioDeviceSetup (setup, true);
+
+    if (error.isNotEmpty() || deviceManager.getCurrentAudioDevice() == nullptr)
+    {
+        deviceManager.initialise (2, 2, before.get(), true); // back to what worked
+        updateStatusText();
+        if (quietly)
+            return false;
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions::makeOptionsOk (
+            juce::MessageBoxIconType::WarningIcon, "Couldn't use that driver",
+            "\"" + driver + "\" didn't start" + (error.isNotEmpty() ? " (" + error + ")" : juce::String()) + ".\n\n"
+            "BandSketch is back on the devices you had before. Is the interface plugged in, "
+            "and is another music app using it?", "OK", this), nullptr);
+        updateStatusText();
+        return false;
+    }
+
+    saveAudioSettings(); // your new choice
+    updateStatusText();
+    return true;
+}
+
+bool MainComponent::offerToMeasureBeforeRecording()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device == nullptr || device->getTypeName() == "ASIO")
+        return false; // ASIO drivers report the delay themselves
+    if (TrackLayout::isInstrumentTrack (tracksBody.getRecordTrackIndex()))
+        return false; // MIDI recording: no microphone involved
+
+    const auto key = getRecordingDelayKey();
+    if (key.isEmpty() || appSettings->containsKey (key) || appSettings->getBoolValue ("asked:" + key, false))
+        return false; // measured (or set by hand), or you said "Just Record" before
+
+    const auto devices = deviceManager.getAudioDeviceSetup();
+    double known = 0.0;
+    if (KnownInterfaces::findExtraDelay (device->getTypeName(), devices.inputDeviceName, devices.outputDeviceName, known))
+        return false; // an interface we know: no need to measure
+    appSettings->setValue ("asked:" + key, true);
+    appSettings->saveIfNeeded();
+
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    auto options = juce::MessageBoxOptions()
+        .withIconType (juce::MessageBoxIconType::QuestionIcon)
+        .withTitle ("First recording with these devices")
+        .withMessage (setup.inputDeviceName + " -> " + setup.outputDeviceName + "\n\n"
+                      "Some audio devices add more delay than Windows reports, so recordings land a little "
+                      "late against the beat. BandSketch can measure it in about 6 seconds (it plays 8 clicks "
+                      "and listens for them), and remember it for these devices.")
+        .withButton ("Measure First", 1)
+        .withButton ("Just Record", 0)
+        .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [safeThis = juce::Component::SafePointer<MainComponent> (this)] (int button)
+    {
+        if (safeThis == nullptr)
+            return;
+        if (button == 1)
+            safeThis->showAudioSettings(); // the Recording timing section is at the bottom
+        else
+            safeThis->toggleRecord();      // (we won't ask again for these devices)
+    });
+    return true;
+}
+
+//==============================================================================
+// Plug and play
+
+void MainComponent::showStatusMessage (const juce::String& message)
+{
+    statusLabel.setText (message, juce::dontSendNotification);
+    juce::Timer::callAfterDelay (5000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safeThis != nullptr)
+            safeThis->updateStatusText();
+    });
+}
+
+namespace
+{
+    juce::AudioIODeviceType* findDeviceType (juce::AudioDeviceManager& manager, const juce::String& name)
+    {
+        for (auto* type : manager.getAvailableDeviceTypes())
+            if (type->getTypeName() == name)
+                return type;
+        return nullptr;
+    }
+
+    // "Speakers (Studio 24)" -> "Studio 24": the device's own name, which its
+    // input and output share.
+    juce::String deviceNameOf (const juce::String& endpoint)
+    {
+        const auto inside = endpoint.fromFirstOccurrenceOf ("(", false, false).upToLastOccurrenceOf (")", false, false);
+        return inside.isNotEmpty() ? inside : endpoint;
+    }
+}
+
+void MainComponent::rememberAudioDeviceLists()
+{
+    if (auto* windowsAudio = findDeviceType (deviceManager, "Windows Audio"))
+    {
+        windowsAudio->scanForDevices();
+        knownAudioInputs = windowsAudio->getDeviceNames (true);
+        knownAudioOutputs = windowsAudio->getDeviceNames (false);
+    }
+}
+
+bool MainComponent::switchToNewlyPluggedInDevice()
+{
+    auto* windowsAudio = findDeviceType (deviceManager, "Windows Audio");
+    if (windowsAudio == nullptr)
+        return false;
+
+    // What's new since last time?
+    const auto oldInputs = knownAudioInputs, oldOutputs = knownAudioOutputs;
+    rememberAudioDeviceLists();
+
+    juce::StringArray newInputs, newOutputs;
+    for (const auto& name : knownAudioInputs)
+        if (! oldInputs.contains (name)
+             && ! name.containsIgnoreCase ("Headset") && ! name.containsIgnoreCase ("Hands-Free")) // (a Bluetooth headset's phone mic: not for music)
+            newInputs.add (name);
+    for (const auto& name : knownAudioOutputs)
+        if (! oldOutputs.contains (name))
+            newOutputs.add (name);
+
+    if ((newInputs.isEmpty() && newOutputs.isEmpty()) || transport.isRecording)
+        return false;
+
+    // 1. Has it got its own (ASIO) driver? Use that, unless you switched away from it before.
+    const auto saved = appSettings->getXmlValue ("audioDeviceState");
+    const bool youChoseAsio = saved != nullptr && saved->getStringAttribute ("deviceType") == "ASIO";
+    for (const auto& name : juce::StringArray { newOutputs.isEmpty() ? juce::String() : newOutputs[0],
+                                                newInputs.isEmpty() ? juce::String() : newInputs[0] })
+    {
+        if (name.isEmpty())
+            continue;
+        const auto driver = findAsioDriver (deviceManager, deviceNameOf (name));
+        if (driver.isEmpty())
+            continue;
+        const auto usedKey = "asioUsed:" + driver;
+        if (! youChoseAsio && appSettings->getBoolValue (usedKey, false))
+            break; // you went back to Windows Audio for it: respect that
+        appSettings->setValue (usedKey, true);
+        if (switchToAsio (driver, true))
+        {
+            showStatusMessage ("Plugged in: using " + driver + " (ASIO)");
+            return true;
+        }
+        break;
+    }
+
+    // 2. Otherwise the normal Windows driver: the new output and/or input, keeping
+    //    the other one if only one side is new (e.g. a USB mic with no headphone jack).
+    //    An interface's input and output go together ("Line (Studio 24)" + "Speakers (Studio 24)").
+    juce::String output = newOutputs.isEmpty() ? juce::String() : newOutputs[0];
+    juce::String input = newInputs.isEmpty() ? juce::String() : newInputs[0];
+    for (const auto& out : newOutputs)
+        for (const auto& in : newInputs)
+            if (deviceNameOf (out) == deviceNameOf (in))
+            {
+                output = out;
+                input = in;
+            }
+
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject(); type == nullptr || type->getTypeName() != "Windows Audio")
+        deviceManager.setCurrentAudioDeviceType ("Windows Audio", true);
+
+    auto setup = deviceManager.getAudioDeviceSetup();
+    if (output.isNotEmpty()) setup.outputDeviceName = output;
+    if (input.isNotEmpty())  setup.inputDeviceName = input;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+    const auto error = deviceManager.setAudioDeviceSetup (setup, true);
+    if (error.isNotEmpty() || deviceManager.getCurrentAudioDevice() == nullptr)
+        return false;
+
+    saveAudioSettings(); // you plugged it in: that's your choice now
+    showStatusMessage ("Plugged in: now using " + deviceNameOf (output.isNotEmpty() ? output : input));
     return true;
 }

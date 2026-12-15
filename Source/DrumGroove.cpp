@@ -1,6 +1,7 @@
 #include "DrumGroove.h"
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstring>
 #include <random>
 
@@ -44,6 +45,82 @@ namespace
         return { { "x.......x.......", 0 } };
     }
 
+    // ---- Named grooves --------------------------------------------------------
+    // Famous beats, one character per 1/16 step: 16 characters for a one-bar
+    // groove, 32 for a two-bar one. The rhythms are written from how drummers
+    // usually teach these grooves (no recordings are used).
+    //   kick:  x hit, X accent
+    //   snare: x hit, X accent, g ghost note, c clap, r rim shot
+    //   hats:  x closed, X closed accent, o open
+    //   toms:  h high, m mid, l low (upper case = accent)
+    // (New grooves go at the END of their style's list: songs save a groove by its number.)
+    struct NamedGroove
+    {
+        Style style;
+        const char* name;
+        const char* description;
+        double swing;  // 16th-note swing: 0.5 = straight (ignored by Shuffle: always triplets)
+        const char* kick;
+        const char* snare;
+        const char* hats;
+        const char* toms;
+    };
+
+    const NamedGroove namedGrooves[] =
+    {
+        // Hip-Hop
+        { Style::hipHop, "Boom Bap", "The classic 90s head-nod beat", 0.58,
+          "x......x..x.....", "....x.......x...", "x.x.x.x.x.x.x.x.", "" },
+        { Style::hipHop, "Funky Break", "Like 'Impeach the President', with the hat lift", 0.54,
+          "x......xx.....x.", "....x.......x...", "x.x.x.x.x.x.x.o.", "" },
+        { Style::hipHop, "Lazy Swing", "Laid back, way behind the beat", 0.64,
+          "x.........x..x..", "....x.......x..g", "x.x.x.x.x.x.x.x.", "" },
+        { Style::hipHop, "Trap", "Half-time clap, rolling hats", 0.5,
+          "x......x.......x", "........c.......", "XxxxXxxxXxxxXxxx", "" },
+
+        // Rock
+        { Style::rock, "Heavy Stomp", "Like 'When the Levee Breaks': big and slow", 0.5,
+          "xx.....x..x.....", "....X.......X...", "x.x.x.x.x.x.x.x.", "" },
+        { Style::rock, "Stomp Clap", "Like 'We Will Rock You': stomp, stomp, clap", 0.5,
+          "x.x.....x.x.....", "....c.......c...", "", "" },
+        { Style::rock, "Straight 8ths", "Like AC/DC: simple and driving", 0.5,
+          "x.......x.x.....", "....X.......X...", "X.x.X.x.X.x.X.x.", "" },
+
+        // Pop
+        { Style::pop, "Billie Jean", "Like 'Billie Jean': steady and tight", 0.5,
+          "x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x.", "" },
+        { Style::pop, "Motown", "60s soul: snare on every beat", 0.5,
+          "x.x.....x.x.....", "x...X...x...X...", "x.x.x.x.x.x.x.x.", "" },
+
+        // Funk
+        { Style::funk, "Funky Drummer", "Like Clyde Stubblefield's famous break", 0.54,
+          "x.x.......x..x..", "....x..g.g..x..g", "xxxxxxoxxxxxxxxx", "" },
+
+        // Ballad
+        { Style::ballad, "Power Ballad", "Big and slow, like an 80s anthem", 0.5,
+          "x.......x.x.....", "....X.......X...", "x.x.x.x.x.x.x.x.", "" },
+
+        // Dance
+        { Style::dance, "Breakbeat", "Like the 'Amen' break (jungle, drum & bass)", 0.5,
+          "x.x.......xx....x.x.......x.....", "....x..x.x..x..x....x..x.x....x.",
+          "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", "" },
+        { Style::dance, "Disco", "Open hats on the off-beats", 0.5,
+          "x...x...x...x...", "....x.......x...", "x.o.x.o.x.o.x.o.", "" },
+
+        // Shuffle
+        { Style::shuffle, "Half-Time Shuffle", "Like 'Rosanna': ghost notes in a triplet feel", 0.5,
+          "x.........x.x...", ".g...g..X....g..", "x.x.x.x.x.x.x.x.", "" },
+    };
+
+    const NamedGroove* findNamedGroove (Style style, int groove)
+    {
+        int n = 0;
+        for (const auto& g : namedGrooves)
+            if (g.style == style && ++n == groove)
+                return &g;
+        return nullptr;
+    }
+
     // Fills, one character per 1/16 step: S snare, H high tom, M mid tom,
     // L low tom, K kick, . nothing. One beat long, or two beats long.
     const std::vector<const char*> oneBeatFills { "SSSS", "S.SS", "S.S.", "SSHL", "HHLL" };
@@ -85,9 +162,13 @@ namespace
             // Base loudness: soft = 58, loud = 115 (ballads a touch softer).
             base = 58 + (int) std::lround (loud * 57.0f) - (s.style == Style::ballad ? 6 : 0);
 
+            named = isFourFourMeter (s) ? findNamedGroove (s.style, s.groove) : nullptr;
+
             // Swing: Shuffle swings the 8ths into a triplet feel; Hip-Hop and Funk swing their 16ths a little.
             swing8 = s.style == Style::shuffle ? 2.0 / 3.0 : 0.5;
             swing16 = s.style == Style::hipHop ? 0.58 : (s.style == Style::funk ? 0.54 : 0.5);
+            if (named != nullptr)
+                swing16 = named->swing;
             if (denominator == 8)
                 swing8 = swing16 = 0.5;
 
@@ -104,7 +185,13 @@ namespace
 
             // The groove: a main bar, and a second one for variety when it's busier.
             std::vector<StepHit> mainBar, altBar;
-            if (isFourFour)
+            if (named != nullptr)
+            {
+                // A named groove, as written (bar 2 of a two-bar groove alternates with bar 1).
+                mainBar = buildNamedBar (0);
+                altBar = buildNamedBar (1);
+            }
+            else if (isFourFour)
             {
                 auto patterns = getKickPatterns (settings.style);
                 std::vector<KickPattern> candidates;
@@ -157,7 +244,8 @@ namespace
                 // before a new section, and before the ending.
                 const int phraseLength = settings.fillEvery > 0 ? settings.fillEvery : 4;
                 const int barInPhrase = (bar - sectionBegin) % phraseLength;
-                auto barHits = (level >= 1 && barInPhrase == 2) ? altBar : mainBar;
+                auto barHits = named != nullptr ? (bar % 2 == 1 ? altBar : mainBar)
+                                                : ((level >= 1 && barInPhrase == 2) ? altBar : mainBar);
 
                 const bool beforeSection = sectionStarts[(size_t) bar + 1];
                 const bool beforeEnding = hasEnding && bar == lastBar - 1;
@@ -214,6 +302,60 @@ namespace
         double quarterNotesPerBar = 4.0, swing8 = 0.5, swing16 = 0.5;
         bool isFourFour = true, sixteenthsOk = true;
         std::vector<int> ghostSteps;
+        const NamedGroove* named = nullptr;
+
+        static bool isFourFourMeter (const DrumGrooveSettings& s)
+        {
+            return s.timeSigNumerator == 4 && s.timeSigDenominator == 4;
+        }
+
+        // One bar of a named groove. Simple: no ghost notes, and 8th-note hats.
+        std::vector<StepHit> buildNamedBar (int barOfGroove)
+        {
+            std::vector<StepHit> bar;
+            auto lane = [&] (const char* steps, auto&& add)
+            {
+                const int length = (int) std::strlen (steps);
+                if (length == 0)
+                    return;
+                const int offset = length >= 32 ? (barOfGroove % 2) * 16 : 0;
+                for (int step = 0; step < 16 && offset + step < length; ++step)
+                    if (steps[offset + step] != '.')
+                        add (step, steps[offset + step]);
+            };
+
+            lane (named->kick, [&] (int step, char c)
+            {
+                bar.push_back ({ step, kick, base + (c == 'X' ? 12 : 6) - (step % 4 == 0 ? 0 : 6) });
+            });
+            lane (named->snare, [&] (int step, char c)
+            {
+                if (c == 'g')
+                {
+                    if (level >= 1)
+                        bar.push_back ({ step, snare, 22 + (int) std::lround (loud * 18.0f) });
+                    return;
+                }
+                const int key = c == 'c' ? clap : (c == 'r' ? rimShot : snare);
+                bar.push_back ({ step, key, base + (c == 'X' ? 12 : 8) });
+            });
+            const bool sixteenthHats = std::strlen (named->hats) > 0
+                                       && std::count (named->hats, named->hats + std::strlen (named->hats), 'x') > 10;
+            lane (named->hats, [&] (int step, char c)
+            {
+                if (level == 0 && sixteenthHats && step % 2 == 1)
+                    return; // simple: 8ths instead of 16ths
+                const int accent = c == 'X' ? 4 : (step % 4 == 0 ? 8 : (step % 2 == 0 ? 20 : 30));
+                bar.push_back ({ step, c == 'o' ? openHat : closedHat, base - (c == 'o' ? 12 : accent) });
+            });
+            lane (named->toms, [&] (int step, char c)
+            {
+                const char lower = (char) std::tolower (c);
+                const int key = lower == 'h' ? highTom : (lower == 'm' ? midTom : lowTom);
+                bar.push_back ({ step, key, base - (std::isupper ((unsigned char) c) ? 8 : 20) });
+            });
+            return bar;
+        }
 
         int randomInt (std::mt19937& dice, int lowest, int highest)
         {
@@ -402,6 +544,8 @@ namespace
             const double spread = h.noteNumber == kick ? 0.003 : 0.006;
             double nudge = std::normal_distribution<double> (0.0, spread) (human);
             nudge = std::clamp (nudge, -2.5 * spread, 2.5 * spread);
+            if (h.step == 0)
+                nudge = std::abs (nudge) * 0.5; // never before the bar line: it'd fall into the previous region
 
             const bool isHat = h.noteNumber == closedHat || h.noteNumber == openHat;
             const int velocityNudge = randomInt (human, isHat ? -6 : -4, isHat ? 6 : 4);
@@ -464,4 +608,27 @@ double DrumGroove::getTypicalTempo (DrumGrooveSettings::Style style)
         case Style::shuffle: return 96.0;
     }
     return 120.0;
+}
+
+int DrumGroove::getNumGrooves (DrumGrooveSettings::Style style)
+{
+    int n = 0;
+    for (const auto& g : namedGrooves)
+        if (g.style == style)
+            ++n;
+    return n;
+}
+
+const char* DrumGroove::getGrooveName (DrumGrooveSettings::Style style, int groove)
+{
+    if (auto* g = findNamedGroove (style, groove))
+        return g->name;
+    return "Drummer's choice";
+}
+
+const char* DrumGroove::getGrooveDescription (DrumGrooveSettings::Style style, int groove)
+{
+    if (auto* g = findNamedGroove (style, groove))
+        return g->description;
+    return "Made up for your song from the Simple/Busy setting";
 }

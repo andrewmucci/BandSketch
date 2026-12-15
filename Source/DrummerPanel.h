@@ -3,8 +3,9 @@
 // Controls) when a Drums track is selected.
 //
 //   [style cards: Rock  Pop  Hip-Hop  Funk  Ballad  Dance  Shuffle]
-//   Simple ---o--- Busy     Soft ---o--- Loud     Fills: every 4 bars
-//   [Fill my song with drums]  [New variation]  [Sound]
+//   [Beat: Boom Bap v] [New variation]  Simple --o-- Busy  Soft --o-- Loud  [Fills v]
+//   [Fill my song with drums]
+//   [4 bars] [8 bars] [Sound]
 //
 // Picking a style (or moving a slider) rewrites the Drummer's part straight
 // away, so you hear the change. The panel only shows and changes settings;
@@ -25,6 +26,7 @@ public:
     // variation), so if there are no drums yet, write them.
     std::function<void (const DrumGrooveSettings& settings, bool fillIfEmpty)> onChange;
     std::function<void()> onFill;               // "Fill my song with drums"
+    std::function<void (int bars)> onAddBars;   // "4 bars" / "8 bars": a block at the playhead
     std::function<void()> onShowSmartControls;  // "Sound": the track's Smart Controls instead
 
     static constexpr int preferredHeight = 168;
@@ -43,7 +45,11 @@ private:
 
     juce::Slider busySlider, loudSlider;
     juce::ComboBox fillsMenu;
-    juce::TextButton fillButton, variationButton { "New variation" }, soundButton { "Sound" };
+    juce::TextButton grooveButton; // the beat's name; click for the list (with what each is like)
+    juce::TextButton fillButton, variationButton { "New variation" }, soundButton { "Sound" },
+                     fourBarsButton { "4 bars" }, eightBarsButton { "8 bars" };
+    void updateGrooveMenu();
+    void showGrooveMenu();
 
     juce::Rectangle<int> cardsArea;
     int hoveredCard = -1;

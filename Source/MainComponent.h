@@ -20,6 +20,7 @@
 #include "TunerPanel.h"
 #include "LatencyMeasurer.h"
 #include "RecordingDelayPanel.h"
+#include "KnownInterfaces.h"
 #include "TimelineView.h"
 #include "MidiExport.h"
 #include "MixerComponent.h"
@@ -92,6 +93,21 @@ private:
     void setRecordingDelayFixMs (double ms);
     double getReportedDelayMs() const;
     bool startMeasuringDelay();
+
+    // ASIO: an interface maker's own driver reports the delay exactly, so recordings
+    // line up with no measuring. Used automatically when found (see useAsioDriverIfAvailable).
+    static juce::String findAsioDriver (juce::AudioDeviceManager&, const juce::String& likeDevice);
+    void useAsioDriverIfAvailable();                      // at startup: quietly, once per driver
+    bool switchToAsio (const juce::String& driver, bool quietly);
+
+    // Plug-and-play: when an audio interface or USB mic is plugged in, use it
+    // (its ASIO driver if it has one). See switchToNewlyPluggedInDevice.
+    juce::StringArray knownAudioInputs, knownAudioOutputs; // the "Windows Audio" devices we've seen
+    void rememberAudioDeviceLists();
+    bool switchToNewlyPluggedInDevice();                   // true: switched
+    void showStatusMessage (const juce::String& message);  // in the status bar for a few seconds
+    // The first recording with devices we know nothing about: offer to measure first.
+    bool offerToMeasureBeforeRecording(); // true: we asked (don't record yet)
     LatencyMeasurer latencyMeasurer;          // while it's measuring, it plays instead of the song
 
     // Transport

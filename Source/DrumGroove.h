@@ -13,6 +13,10 @@
 //   Humanising       small changes in how hard, and exactly when, each hit
 //                    lands, so it doesn't sound like a machine gun
 //
+// Each style also has named grooves (`groove` 1, 2, ...): famous beats, played
+// as written (see the list in DrumGroove.cpp), with the same fills and feel.
+// Groove 0 is "Drummer's choice": the rules above.
+//
 // The same settings always give the same part. Change `variation` for a
 // different take on the same style.
 //
@@ -36,6 +40,7 @@ struct DrumGrooveSettings
     static constexpr int numStyles = 7;
 
     Style style = Style::rock;
+    int groove = 0;             // 0 = Drummer's choice; 1, 2... = a named groove of the style
     float busy = 0.5f;          // 0 = simple, 1 = busy
     float loud = 0.6f;          // 0 = soft, 1 = loud
     int fillEvery = 4;          // a fill in the last bar of every 4 (or 8) bars; 0 = no fills
@@ -47,6 +52,7 @@ struct DrumGrooveSettings
     // Following the song (filled in by the app each time it writes the drums):
     std::vector<int> sectionStartBars; // bars where a new section starts (0 = the first bar):
                                        // a fill in the bar before, a crash on its first beat
+                                       // (BandSketch keeps this empty: phrases on a fixed 4-bar grid)
     int endingBar = 0;                 // the bar just after the song (= its length in bars): a fill
                                        // before it, then one big final hit on its first beat (0 = no ending)
 };
@@ -58,6 +64,11 @@ namespace DrumGroove
 
     const char* getStyleName (DrumGrooveSettings::Style style);
     const char* getStyleDescription (DrumGrooveSettings::Style style);
+
+    // The named grooves of a style: groove 1 .. getNumGrooves (style).
+    int getNumGrooves (DrumGrooveSettings::Style style);
+    const char* getGrooveName (DrumGrooveSettings::Style style, int groove);        // "Boom Bap" (0: "Drummer's choice")
+    const char* getGrooveDescription (DrumGrooveSettings::Style style, int groove); // "The classic 90s head-nod beat"
 
     // A typical tempo for the style (for previews and suggestions).
     double getTypicalTempo (DrumGrooveSettings::Style style);

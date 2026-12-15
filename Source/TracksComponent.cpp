@@ -108,7 +108,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
             notifySongChanged();
         };
         header.automationButton.onClick = [this, i] { toggleAutomation (i); };
-        header.setShowsInputButton (true);
+        header.setShowsInputButton (false); // (see updateInputButtons)
         header.inputButton.onClick = [this, i] { showInputMenu (i); };
         header.onRenameRequested = [this, i] { audioHeaders[(size_t) i].startRenaming (audioTracks[i].name); };
         header.onRename = [this, i] (const juce::String& newName)
@@ -2799,54 +2799,6 @@ void TracksComponent::fillWithDrummer (int index)
     repaint();
 }
 
-// The song's sections, as the Drummer hears them: a new section starts where
-// your other parts come in or drop out (bars where the set of tracks playing
-// changes). A one-bar gap in a part doesn't count, and sections are at least
-// 4 bars long, so loose edges of regions don't turn every bar into a "section".
-std::vector<int> TracksComponent::findSongSections (int drumTrack, int numBars) const
-{
-    std::vector<int> sections;
-    if (numBars < 2)
-        return sections;
-
-    const double beatsPerBar = transport.getQuarterNotesPerBar();
-    std::vector<juce::uint32> playing ((size_t) numBars, 0); // one bit per track
-
-    auto mark = [&] (int bit, double start, double end)
-    {
-        for (int bar = juce::jmax (0, (int) (start / beatsPerBar)); bar < numBars && bar * beatsPerBar < end; ++bar)
-        {
-            const double overlap = juce::jmin (end, (bar + 1) * beatsPerBar) - juce::jmax (start, bar * beatsPerBar);
-            if (overlap >= beatsPerBar * 0.5)
-                playing[(size_t) bar] |= (juce::uint32) 1 << bit;
-        }
-    };
-
-    for (int track = 0; track < audioTracks.size(); ++track)
-        for (const auto& region : audioTracks[track].getRegions())
-            if (region.clip != nullptr)
-                mark (track, region.startBeat, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
-
-    for (int index = 0; index < instrumentTracks.size(); ++index)
-        if (index != drumTrack)
-            for (const auto& region : instrumentTracks[index].midi.getRegions())
-                mark (16 + index, region.startBeat, region.getEndBeat());
-
-    // Close one-bar gaps: a part that rests for a bar is still playing.
-    for (int bar = 1; bar + 1 < numBars; ++bar)
-        playing[(size_t) bar] |= playing[(size_t) bar - 1] & playing[(size_t) bar + 1];
-
-    int lastSection = 0;
-    for (int bar = 4; bar < numBars; ++bar)
-        if (playing[(size_t) bar] != playing[(size_t) bar - 1] && bar - lastSection >= 4)
-        {
-            sections.push_back (bar);
-            lastSection = bar;
-        }
-
-    return sections;
-}
-
 double TracksComponent::getSongEndBeat (int ignoringDrummerOfTrack) const
 {
     double end = 0.0;
@@ -2863,10 +2815,28 @@ double TracksComponent::getSongEndBeat (int ignoringDrummerOfTrack) const
     return end;
 }
 
+// "4 bars" / "8 bars": a block of drums where the playhead is, snapped to the
+// 4-bar grid (so it starts on bar 1, 5, 9...). Copy or drag it wherever you like.
+void TracksComponent::addDrummerBars (int index, int bars)
+{
+    if (index < 0 || index >= instrumentTracks.size() || transport.isRecording || bars <= 0)
+        return;
+
+    saveUndoState();
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    const double playhead = transport.isPlaying ? transport.currentPosition.load() : transport.startPosition.load();
+    const int startBar = (int) std::floor (playhead / beatsPerBar + 1.0e-6) / 4 * 4;
+    writeDrummerPart (index, startBar * beatsPerBar, (startBar + bars) * beatsPerBar);
+    notifySongChanged();
+    repaint();
+}
+
 // Writes the Drummer's part again, with the track's current settings: over the
 // bars its regions cover now, plus extraStart-extraEnd. Bars where one of YOUR
 // regions is are skipped. It's written as one region per phrase (4 or 8 bars),
-// so it's easy to move, copy or delete a section.
+// so it's easy to move, copy or delete a section. Phrases are on a fixed grid
+// from bar 1 (bars 1-4, 5-8, ...), so fills and crashes land where your ear
+// expects them.
 void TracksComponent::writeDrummerPart (int index, double extraStart, double extraEnd)
 {
     auto& track = instrumentTracks[index];
@@ -2911,18 +2881,16 @@ void TracksComponent::writeDrummerPart (int index, double extraStart, double ext
     settings.timeSigNumerator = transport.timeSigNumerator;
     settings.timeSigDenominator = transport.timeSigDenominator;
 
-    // Follow the song: its sections (from your other tracks), and its end.
+    // An ending (a fill, then one big hit) when the drums run exactly to the end of
+    // your song, as "Fill my song" writes them. Blocks you add yourself (4 or 8
+    // bars) past the end just keep the groove going.
     const double songEnd = getSongEndBeat (index);
     const int songBars = (int) std::ceil (songEnd / beatsPerBar - 1.0e-6);
-    settings.sectionStartBars = findSongSections (index, juce::jmin (songBars, numBars));
-    settings.endingBar = songEnd > 0.0 ? songBars : 0; // (an empty song has no ending)
+    settings.sectionStartBars.clear();
+    settings.endingBar = (songEnd > 0.0 && numBars == songBars + 1) ? songBars : 0;
     const auto hits = DrumGroove::generate (settings, numBars);
 
     const int phrase = settings.fillEvery > 0 ? settings.fillEvery : 4;
-    auto startsSection = [&settings] (int bar)
-    {
-        return std::find (settings.sectionStartBars.begin(), settings.sectionStartBars.end(), bar) != settings.sectionStartBars.end();
-    };
     const juce::String regionName = juce::String (DrumGroove::getStyleName (settings.style)) + " Drummer";
 
     auto regions = yours;
@@ -2934,16 +2902,10 @@ void TracksComponent::writeDrummerPart (int index, double extraStart, double ext
             continue;
         }
 
-        // One region per phrase, counted from the start of the section like the fills
-        // (and a new region at each section, and one for the final hit).
-        int sectionStart = 0;
-        for (int start : settings.sectionStartBars)
-            if (start <= bar)
-                sectionStart = juce::jmax (sectionStart, start);
-
+        // One region per phrase, on the grid from bar 1 like the fills (and one for the final hit).
         int endBar = bar + 1;
-        while (endBar < numBars && drumsInBar[(size_t) endBar] && (endBar - sectionStart) % phrase != 0
-               && ! startsSection (endBar) && endBar != settings.endingBar)
+        while (endBar < numBars && drumsInBar[(size_t) endBar] && endBar % phrase != 0
+               && endBar != settings.endingBar)
             ++endBar;
 
         // (Bars after the final hit stay empty.)
@@ -2972,6 +2934,18 @@ void TracksComponent::writeDrummerPart (int index, double extraStart, double ext
 
 //==============================================================================
 // Inputs
+
+void TracksComponent::updateInputButtons()
+{
+    const bool hasAChoice = ! getNumInputChannels || getNumInputChannels() >= 2;
+    for (int i = 0; i < audioTracks.size(); ++i)
+    {
+        auto& header = audioHeaders[(size_t) i];
+        const bool show = hasAChoice || audioTracks[i].inputChannel.load() != 0;
+        if (header.inputButton.isVisible() != show)
+            header.setShowsInputButton (show);
+    }
+}
 
 void TracksComponent::showInputMenu (int track)
 {
