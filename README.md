@@ -46,6 +46,12 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
   recorded, so your takes never slide out of time.
 - **Pick the input for each track** (In 1 / In 2): guitar on one input, mic on the
   other, no re-plugging.
+- **Arrange your tracks:** drag a track by its name to move it up or down (its
+  recordings go with it; the Mixer follows). Click the arrow next to a name to fold
+  the track to half height, so the whole song fits on screen.
+- **Works on any speakers:** recordings keep their timing and pitch even when your
+  speakers run at a different sample rate (e.g. 48 kHz laptop speakers), and the sound
+  reconnects by itself when your computer wakes from sleep.
 - **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).
