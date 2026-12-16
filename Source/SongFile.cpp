@@ -284,6 +284,13 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
     root.setAttribute ("cycleEnabled", song.cycleEnabled);
+    if (! song.trackOrder.empty()) // the track order, top to bottom (e.g. "-1 0 -2 1")
+    {
+        juce::StringArray order;
+        for (const int track : song.trackOrder)
+            order.add (juce::String (track));
+        root.setAttribute ("trackOrder", order.joinIntoString (" "));
+    }
     if (song.masterVolume != 1.0f) root.setAttribute ("masterVolume", song.masterVolume);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
@@ -400,6 +407,9 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.timeSigNumerator = root->getIntAttribute ("timeSigNumerator", 4);
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
     song.cycleEnabled = root->getBoolAttribute ("cycleEnabled");
+    for (const auto& track : juce::StringArray::fromTokens (root->getStringAttribute ("trackOrder"), " ", ""))
+        if (track.isNotEmpty())
+            song.trackOrder.push_back (track.getIntValue());
     song.masterVolume = juce::jlimit (0.0f, 2.0f, (float) root->getDoubleAttribute ("masterVolume", 1.0));
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");

@@ -29,6 +29,9 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
+    void mouseDrag (const juce::MouseEvent& event) override;
+    void mouseUp (const juce::MouseEvent& event) override;
+    std::function<void (const juce::MouseEvent&)> onDragged, onDragEnded; // dragging the header moves the track
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
     // Renaming: double-click the name (or the owner calls startRenaming), type, press Enter.

@@ -28,6 +28,8 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         addChildComponent (header); // hidden until the track exists
         header.setShowsInstrumentMenu (true);
         header.onClick = [this, i] { setRecordTrack (TrackLayout::instrumentTrack (i)); };
+        header.onDragged = [this, i] (const juce::MouseEvent& e) { dragTrackHeader (TrackLayout::instrumentTrack (i), e); };
+        header.onDragEnded = [this] (const juce::MouseEvent& e) { endTrackHeaderDrag (e); };
         header.volumeSlider.setDoubleClickReturnValue (true, 0.8);
         header.volumeSlider.onValueChange = [this, i]
         {
@@ -91,6 +93,8 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         auto& header = audioHeaders[(size_t) i];
         addChildComponent (header); // hidden until the track exists
         header.onClick = [this, i] { setRecordTrack (i); };
+        header.onDragged = [this, i] (const juce::MouseEvent& e) { dragTrackHeader (i, e); };
+        header.onDragEnded = [this] (const juce::MouseEvent& e) { endTrackHeaderDrag (e); };
         header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
         header.volumeSlider.onValueChange = [this, i]
         {
@@ -588,7 +592,11 @@ bool TracksComponent::isSilenced (int track) const
 
 int TracksComponent::getTrackOnRow (int row) const
 {
-    // Instrument tracks come first, then audio tracks (see getRowOf).
+    // The track order you've chosen (see rowOrder). (Before it's been set up: the
+    // instrument tracks first, then the audio tracks.)
+    if (row >= 0 && row < (int) rowOrder.size())
+        if (const int track = getTrackWithId (rowOrder[(size_t) row]); track != noTrack)
+            return track;
     return row < instrumentTracks.size() ? TrackLayout::instrumentTrack (row) : row - instrumentTracks.size();
 }
 
@@ -718,6 +726,8 @@ void TracksComponent::setRecordTrack (int trackIndex)
 
 void TracksComponent::refreshTrackHeaders()
 {
+    syncRowOrder(); // (tracks may have come or gone)
+
     for (int i = 0; i < AudioTrackList::maxTracks; ++i)
         audioHeaders[(size_t) i].setVisible (i < audioTracks.size());
     for (int i = 0; i < InstrumentTrackList::maxTracks; ++i)
@@ -787,6 +797,15 @@ void TracksComponent::setSongTracks (const SongState& song)
 
     setAllTracks (tracks);
 
+    // The track order (older songs don't have one: instrument tracks first, then audio).
+    rowOrder.clear();
+    for (const int track : song.trackOrder)
+    {
+        if (TrackLayout::isInstrumentTrack (track) ? TrackLayout::instrumentIndex (track) < instrumentTracks.size()
+                                                   : track < audioTracks.size())
+            rowOrder.push_back (getIdOf (track));
+    }
+
     // A different song: the old undo history doesn't apply to it any more.
     undoStack.clear();
     redoStack.clear();
@@ -816,9 +835,9 @@ std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x
     if (x < TrackLayout::laneLeft)
         return std::nullopt;
 
-    // Which track? An audio lane, or anywhere below the last one = a new track.
+    // Which track? An audio lane, or anywhere below the last track = a new track.
     int track = getAudioTrackAt (y);
-    if (track < 0 && y >= getLaneArea (getRowOf (audioTracks.size() - 1)).getBottom())
+    if (track < 0 && y >= getLaneArea (getNumRows() - 1).getBottom())
         track = audioTracks.size();
     if (track < 0 || track >= AudioTrackList::maxTracks)
         return std::nullopt; // the Piano lane (MIDI only), or no room for another track
@@ -907,6 +926,7 @@ TracksComponent::Snapshot TracksComponent::takeSnapshot() const
     for (int index = 0; index < instrumentTracks.size(); ++index)
         snapshot.instruments.push_back (getInstrumentState (index));
 
+    snapshot.rowOrder = rowOrder;
     return snapshot;
 }
 
@@ -937,6 +957,7 @@ void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
     keepCurrentSettings (instruments, current.instruments);
     setAllInstrumentTracks (instruments);
 
+    rowOrder = snapshot.rowOrder; // (refreshTrackHeaders tidies it up)
     selectedRegionId = 0;
     refreshTrackHeaders();
     repaint();
@@ -1020,15 +1041,146 @@ juce::Rectangle<int> TracksComponent::getLaneArea (int row) const
 
 int TracksComponent::getRowOf (int track) const
 {
-    return TrackLayout::isInstrumentTrack (track) ? TrackLayout::instrumentIndex (track)
-                                                  : instrumentTracks.size() + track;
+    const int id = getIdOf (track);
+    for (size_t row = 0; row < rowOrder.size(); ++row)
+        if (rowOrder[row] == id)
+            return (int) row;
+
+    // Not in the order yet (a brand-new track, a moment before syncRowOrder): at the bottom.
+    return (int) rowOrder.size();
+}
+
+//==============================================================================
+// Track order: which track is on which row. You can drag a track up or down by
+// its header; its recordings, instrument and settings all go with it.
+
+int TracksComponent::getIdOf (int track) const
+{
+    return TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].id
+                                                  : audioTracks[track].id;
+}
+
+int TracksComponent::getTrackWithId (int id) const
+{
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (instrumentTracks[index].id == id)
+            return TrackLayout::instrumentTrack (index);
+    for (int track = 0; track < audioTracks.size(); ++track)
+        if (audioTracks[track].id == id)
+            return track;
+    return noTrack;
+}
+
+void TracksComponent::syncRowOrder()
+{
+    // Keep the tracks that still exist, in their order; new tracks go at the bottom.
+    std::vector<int> order;
+    const auto add = [&order] (int id)
+    {
+        if (std::find (order.begin(), order.end(), id) == order.end())
+            order.push_back (id);
+    };
+
+    for (const int id : rowOrder)
+        if (getTrackWithId (id) != noTrack)
+            add (id);
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        add (instrumentTracks[index].id);
+    for (int track = 0; track < audioTracks.size(); ++track)
+        add (audioTracks[track].id);
+
+    rowOrder = std::move (order);
+}
+
+std::vector<int> TracksComponent::getTrackOrder() const
+{
+    std::vector<int> order;
+    for (const int id : rowOrder)
+        if (const int track = getTrackWithId (id); track != noTrack)
+            order.push_back (track);
+    return order;
+}
+
+void TracksComponent::dragTrackHeader (int track, const juce::MouseEvent& event)
+{
+    if (transport.isRecording)
+        return;
+
+    // Only once the mouse has really moved (so a plain click just selects the track).
+    if (! movingTrack.has_value())
+    {
+        if (event.getDistanceFromDragStart() < 6)
+            return;
+        movingTrack = track;
+        beginDragAutoRepeat (50); // (keeps scrolling while you hold it near the top or bottom)
+    }
+
+    // Which gap between the rows is the mouse nearest? 0 = above the first track,
+    // getNumRows() = below the last one.
+    const auto position = event.getEventRelativeTo (this).position;
+    const float rowPitch = (float) (TrackLayout::trackHeight + TrackLayout::trackGap);
+    moveToGap = juce::jlimit (0, getNumRows(), juce::roundToInt (position.y / rowPitch));
+
+    // Near the top or bottom of the view? Scroll, so you can move a track a long way.
+    if (auto* viewport = findParentComponentOfClass<juce::Viewport>())
+    {
+        const auto inViewport = viewport->getLocalPoint (this, position).toInt();
+        viewport->autoScroll (inViewport.x, inViewport.y, 40, 12);
+    }
+
+    event.eventComponent->setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    repaint();
+}
+
+void TracksComponent::endTrackHeaderDrag (const juce::MouseEvent& event)
+{
+    event.eventComponent->setMouseCursor (juce::MouseCursor::NormalCursor);
+    if (! movingTrack.has_value())
+        return;
+
+    const int from = getRowOf (*movingTrack);
+    int to = moveToGap;
+    movingTrack.reset();
+    moveToGap = -1;
+
+    if (from < (int) rowOrder.size() && to != from && to != from + 1) // (dropping it where it was does nothing)
+    {
+        saveUndoState(); // Ctrl+Z puts it back
+
+        const int id = rowOrder[(size_t) from];
+        rowOrder.erase (rowOrder.begin() + from);
+        if (to > from)
+            --to; // (everything below moved up one when we took it out)
+        rowOrder.insert (rowOrder.begin() + to, id);
+        updateLayout(); // the headers move to their new rows
+
+        if (onTracksRearranged)
+            onTracksRearranged();
+    }
+
+    repaint();
+}
+
+void TracksComponent::paintOverChildren (juce::Graphics& g)
+{
+    if (! movingTrack.has_value() || moveToGap < 0)
+        return;
+
+    // The track you're moving is dimmed, and a line shows where it will go.
+    const auto moving = getLaneArea (getRowOf (*movingTrack)).withLeft (0).toFloat();
+    g.setColour (Theme::background.withAlpha (0.5f));
+    g.fillRoundedRectangle (moving, 6.0f);
+
+    const float y = juce::jmax (2.0f, (float) TrackLayout::getRowTop (moveToGap) - TrackLayout::trackGap * 0.5f);
+    g.setColour (Theme::accent);
+    g.fillRoundedRectangle (0.0f, y - 1.5f, (float) getWidth(), 3.0f, 1.5f);
 }
 
 int TracksComponent::getInstrumentTrackAt (int y) const
 {
     for (int index = 0; index < instrumentTracks.size(); ++index)
     {
-        const auto lane = getLaneArea (index);
+        const auto lane = getLaneArea (getRowOf (TrackLayout::instrumentTrack (index)));
         if (y >= lane.getY() && y < lane.getBottom())
             return index;
     }
@@ -1060,7 +1212,7 @@ juce::Rectangle<float> TracksComponent::getRegionBounds (int track, const AudioR
 
 juce::Rectangle<float> TracksComponent::getMidiRegionBounds (int index, const MidiRegion& region) const
 {
-    const auto lane = getLaneArea (index); // instrument track N is row N
+    const auto lane = getLaneArea (getRowOf (TrackLayout::instrumentTrack (index)));
     const float left = beatToX (region.startBeat);
     const float right = beatToX (region.getEndBeat());
 
@@ -1173,7 +1325,7 @@ void TracksComponent::paint (juce::Graphics& g)
             g.drawText (recordTrackIndex == TrackLayout::instrumentTrack (index) ? "Press R to record your keyboard here"
                         : index == liveInstrumentIndex ? "Your keyboard plays this track  -  click here to record it"
                                                        : "Click here to play this track with your keyboard",
-                        getLaneArea (index).reduced (12, 0), juce::Justification::centredLeft);
+                        getLaneArea (getRowOf (TrackLayout::instrumentTrack (index))).reduced (12, 0), juce::Justification::centredLeft);
         }
 
         for (const auto& region : regions)

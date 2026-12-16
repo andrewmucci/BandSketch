@@ -39,6 +39,7 @@ struct SongState
     int timeSigNumerator = 4;
     int timeSigDenominator = 4;
     std::vector<Track> tracks;
+    std::vector<int> trackOrder; // top to bottom: audio track i = i, instrument track k = -(k + 1) (empty = instruments first)
 
     // Instrument (MIDI) tracks: Piano, drums, 808...
     struct InstrumentTrack

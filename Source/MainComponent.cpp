@@ -1273,6 +1273,7 @@ SongState MainComponent::makeSongState() const
     song.timeSigDenominator = transport.timeSigDenominator;
     song.tracks = tracksBody.getSongTracks();
     song.instrumentTracks = tracksBody.getSongInstrumentTracks();
+    song.trackOrder = tracksBody.getTrackOrder();
     song.cycleEnabled = transport.cycleEnabled;
     song.masterVolume = masterVolume.load();
     song.cycleStart = transport.cycleStart;

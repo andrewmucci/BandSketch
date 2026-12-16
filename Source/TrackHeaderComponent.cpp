@@ -246,3 +246,15 @@ void TrackHeaderComponent::mouseDown (const juce::MouseEvent& event)
     if (event.mods.isPopupMenu() && onRightClick) // right-click
         onRightClick();
 }
+
+void TrackHeaderComponent::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! event.mods.isPopupMenu() && onDragged)
+        onDragged (event);
+}
+
+void TrackHeaderComponent::mouseUp (const juce::MouseEvent& event)
+{
+    if (onDragEnded)
+        onDragEnded (event);
+}

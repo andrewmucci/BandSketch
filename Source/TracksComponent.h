@@ -29,6 +29,7 @@ public:
                      InstrumentTrackList& instrumentTracksToUse, MidiRecorder& midiRecorderToUse);
 
     void paint (juce::Graphics& g) override;
+    void paintOverChildren (juce::Graphics& g) override; // the line showing where a moved track will go
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
@@ -84,6 +85,7 @@ public:
     // (Also the Piano's regions, mute and solo.)
     std::vector<SongState::Track> getSongTracks() const;
     std::vector<SongState::InstrumentTrack> getSongInstrumentTracks() const;
+    std::vector<int> getTrackOrder() const; // top to bottom (audio track i = i, instrument track k = -(k + 1))
     void setSongTracks (const SongState& song);
 
     // Instruments: each instrument track's header has a menu of the instruments that
@@ -192,6 +194,7 @@ private:
     {
         std::vector<TrackState> tracks;
         std::vector<InstrumentState> instruments;
+        std::vector<int> rowOrder; // which track is on which row (see rowOrder below)
     };
 
     InstrumentState getInstrumentState (int index) const;
@@ -255,7 +258,7 @@ private:
     };
 
     juce::Rectangle<int> getLaneArea (int row) const;
-    int getRowOf (int track) const; // which row a track is on (instrument tracks first)
+    int getRowOf (int track) const; // which row a track is on (see rowOrder)
     int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
     int getTrackOnRow (int row) const;
     bool isSilenced (int track) const; // muted, or another track is soloed
@@ -308,6 +311,17 @@ private:
     std::array<SfzInstrument::State, InstrumentTrackList::maxTracks> shownInstrumentStates {};
     int recordTrackIndex = 0;
     int nextTrackId = 1;
+
+    // The track order, top to bottom: each track's id (ids never change, even when
+    // other tracks are added or deleted). Drag a track's header to move it.
+    std::vector<int> rowOrder;
+    int getIdOf (int track) const;
+    int getTrackWithId (int id) const; // noTrack if there isn't one
+    void syncRowOrder();               // drop deleted tracks, add new ones at the bottom
+    std::optional<int> movingTrack;    // the track being dragged up or down (if any)
+    int moveToGap = -1;                // where it would go: 0 = the top, getNumRows() = the bottom
+    void dragTrackHeader (int track, const juce::MouseEvent& event);
+    void endTrackHeaderDrag (const juce::MouseEvent& event);
 
     // The copied region (only one kind at a time). Copies share the audio/notes, so copying is instant.
     std::optional<AudioRegion> copiedAudioRegion;
