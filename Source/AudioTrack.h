@@ -123,8 +123,11 @@ public:
     // Plays the regions into the buffer. Anything from muteFromBeat onwards stays
     // silent (used while recording: you hear earlier takes during the count-in,
     // but not the part you're recording over).
+    // samplesPerBeat and outputSampleRate are the OUTPUT's (the audio device's or
+    // the export's). A clip recorded at another rate (e.g. 44.1 kHz on 48 kHz
+    // speakers) is converted as it plays, so it keeps its speed and pitch.
     void addPlayback (juce::AudioBuffer<float>& output, int startSample, int numSamples,
-                      double blockStartBeat, double samplesPerBeat,
+                      double blockStartBeat, double samplesPerBeat, double outputSampleRate,
                       double muteFromBeat = std::numeric_limits<double>::max()) const;
 
     // --- UI thread ---
@@ -169,6 +172,11 @@ private:
     mutable juce::SpinLock lock;
     std::atomic<int> numRegions { 0 };
     std::vector<AudioRegion> regions;
+
+    // addPlayback for a region recorded at a different rate from the output.
+    static void addConvertedPlayback (const AudioRegion& region, juce::AudioBuffer<float>& output,
+                                      int startSample, int numSamples, double blockStartBeat,
+                                      double samplesPerBeat, double outputSampleRate, float gain);
 };
 
 // All the audio tracks in the song.

@@ -771,7 +771,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         trackBuffer.clear (0, numSamples);
 
         if (playing)
-            audioTracks[track].addPlayback (trackBuffer, 0, numSamples, songPosition, samplesPerBeat,
+            audioTracks[track].addPlayback (trackBuffer, 0, numSamples, songPosition, samplesPerBeat, currentSampleRate,
                                             track == silentFromTrack ? silentFromBeat : std::numeric_limits<double>::max());
 
         auto& audioTrack = audioTracks[track];
@@ -1703,7 +1703,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     double endBeat = 0.0;
     for (int track = 0; track < audioTracks.size(); ++track)
         for (const auto& region : audioTracks[track].getRegions())
-            endBeat = juce::jmax (endBeat, region.getEndBeat (samplesPerBeat));
+            endBeat = juce::jmax (endBeat, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)));
     for (int index = 0; index < instrumentTracks.size(); ++index)
         for (const auto& region : instrumentTracks[index].midi.getRegions())
             endBeat = juce::jmax (endBeat, region.getEndBeat());

@@ -86,8 +86,57 @@ std::shared_ptr<const AudioClip> AudioClip::loadFromWavFile (const juce::File& w
 //==============================================================================
 // AudioTrack
 
+void AudioTrack::addConvertedPlayback (const AudioRegion& region, juce::AudioBuffer<float>& output,
+                                       int startSample, int numSamples, double blockStartBeat,
+                                       double samplesPerBeat, double outputSampleRate, float gain)
+{
+    // Each output sample reads the clip at a fractional position, `step` clip
+    // samples apart (e.g. 44100 / 48000 = 0.919), so the clip keeps its speed.
+    const double step = region.clip->sampleRate / outputSampleRate;
+    const double clipSamplesPerBeat = samplesPerBeat * step;
+
+    // Where in the region (in clip samples) the first sample of this block is.
+    const double firstPosition = (blockStartBeat - region.startBeat) * clipSamplesPerBeat;
+
+    // The part of this block the region covers. (The tiny 1e-6 stops rounding
+    // errors from skipping the region's very first sample.)
+    const int begin = (int) juce::jlimit (0.0, (double) numSamples, std::ceil (-firstPosition / step - 1.0e-6));
+    const int end = (int) juce::jlimit (0.0, (double) numSamples, std::ceil (((double) region.length - firstPosition) / step - 1.0e-6));
+    if (end <= begin)
+        return;
+
+    const auto& audio = region.clip->audio;
+    const int clipLength = audio.getNumSamples();
+
+    for (int channel = 0; channel < output.getNumChannels(); ++channel)
+    {
+        const float* source = audio.getReadPointer (juce::jmin (channel, audio.getNumChannels() - 1));
+        float* destination = output.getWritePointer (channel, startSample);
+        const auto at = [source, clipLength] (juce::int64 index)
+        {
+            return source[juce::jlimit ((juce::int64) 0, (juce::int64) clipLength - 1, index)];
+        };
+
+        for (int i = begin; i < end; ++i)
+        {
+            const double position = firstPosition + i * step; // within the region
+            const double inClip = (double) region.clipOffset + position;
+            const auto index = (juce::int64) std::floor (inClip);
+            const float t = (float) (inClip - (double) index);
+
+            // Smooth (Catmull-Rom) curve through the 4 nearest clip samples.
+            const float y0 = at (index - 1), y1 = at (index), y2 = at (index + 1), y3 = at (index + 2);
+            const float value = y1 + 0.5f * t * (y2 - y0 + t * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3
+                                                                + t * (3.0f * (y1 - y2) + y3 - y0)));
+
+            destination[i] += value * gain * region.getFadeGain ((juce::int64) position);
+        }
+    }
+}
+
 void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample, int numSamples,
-                              double blockStartBeat, double samplesPerBeat, double muteFromBeat) const
+                              double blockStartBeat, double samplesPerBeat, double outputSampleRate,
+                              double muteFromBeat) const
 {
     const juce::SpinLock::ScopedTryLockType tryLock (lock);
     if (! tryLock.isLocked())
@@ -101,6 +150,15 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
 
     for (const auto& region : regions)
     {
+        // Recorded at a different rate from the output (e.g. a 44.1 kHz take played
+        // on 48 kHz laptop speakers)? Then convert it as it plays (see below).
+        if (std::abs (region.clip->sampleRate - outputSampleRate) > 0.5)
+        {
+            addConvertedPlayback (region, output, startSample, numSamples, blockStartBeat,
+                                  samplesPerBeat, outputSampleRate, gain);
+            continue;
+        }
+
         // Which sample of the region lines up with the first sample of this block?
         // (Negative = the region hasn't started yet.)
         const auto firstIndex = (juce::int64) std::llround ((blockStartBeat - region.startBeat) * samplesPerBeat);

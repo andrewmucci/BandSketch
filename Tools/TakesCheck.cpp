@@ -63,7 +63,7 @@ int main()
         track.setRegions (AudioTrack::placeOnTop ({ old }, AudioTrack::keepOverlapsAsTakes ({ old }, rec, bpm), bpm));
         check (track.getRegions().size() == 3, "the old region is split around the new one (3 regions)");
         juce::AudioBuffer<float> out (2, 512); out.clear();
-        track.addPlayback (out, 0, 512, 2.0, spb);
+        track.addPlayback (out, 0, 512, 2.0, spb, testRate);
         check (std::abs (out.getSample (0, 10) - expected (5000000, 10)) < 1.0e-6f, "playback at beat 2 plays the new take");
     }
 
@@ -115,6 +115,57 @@ int main()
         check (sampleAt (kept, 0) == expected (0, (juce::int64) (2 * spb)), "take 1 = the original");
         kept.chooseTake (1);
         check (sampleAt (kept, 0) == expected (5000000, 0), "take 2 = the second recording");
+    }
+
+    std::cout << "A 44.1 kHz take played on 48 kHz speakers keeps its timing and pitch:\n";
+    {
+        // The take: a click on every beat (120 BPM = 22050 samples at 44.1 kHz),
+        // plus a quiet 441 Hz tone. It starts at beat 1, from 1 beat into the clip.
+        constexpr double takeRate = 44100.0, takeSpb = takeRate * 60.0 / bpm;
+        juce::AudioBuffer<float> audio (1, (int) (9 * takeSpb));
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            audio.setSample (0, i, (i % (int) takeSpb == 0 ? 1.0f : 0.0f)
+                                    + 0.01f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 441.0 * i / takeRate));
+        auto clip = std::make_shared<const AudioClip> (std::move (audio), takeRate);
+
+        AudioRegion region; region.clip = clip; region.startBeat = 1.0;
+        region.clipOffset = (juce::int64) takeSpb; region.length = (juce::int64) (7 * takeSpb);
+        AudioTrack track;
+        track.setRegions ({ region });
+
+        // Play beats 0-10 at 48 kHz in odd-sized blocks (like a real audio device).
+        juce::AudioBuffer<float> out (2, (int) (10 * spb)); out.clear();
+        for (int pos = 0; pos < out.getNumSamples(); pos += 441)
+        {
+            const int n = juce::jmin (441, out.getNumSamples() - pos);
+            track.addPlayback (out, pos, n, pos / spb, spb, testRate);
+        }
+
+        // Each click should land on its beat (beats 1-7 at 48 kHz = 24000 samples apart).
+        bool onTheBeat = true;
+        for (int beat = 1; beat <= 7; ++beat)
+        {
+            const int expectedAt = (int) (beat * spb);
+            int loudest = expectedAt - 50;
+            for (int i = expectedAt - 50; i <= expectedAt + 50; ++i)
+                if (out.getSample (0, i) > out.getSample (0, loudest)) loudest = i;
+            if (std::abs (loudest - expectedAt) > 1 || out.getSample (0, loudest) < 0.8f)
+            {
+                onTheBeat = false;
+                std::cout << "        beat " << beat << ": click at " << loudest << ", expected " << expectedAt << "\n";
+            }
+        }
+        check (onTheBeat, "every click is on its beat");
+
+        // Pitch: count the tone's upward zero crossings over beats 2-3 (1 second at 120 BPM),
+        // skipping the clicks: 441 Hz should stay 441 Hz.
+        int crossings = 0;
+        for (int i = (int) (2 * spb) + 100; i < (int) (4 * spb) - 100; ++i)
+            if (std::abs (i - (int) (3 * spb)) > 100 && out.getSample (0, i - 1) < 0.0f && out.getSample (0, i) >= 0.0f)
+                ++crossings;
+        check (crossings >= 430 && crossings <= 442, "the tone stays at 441 Hz (same pitch)");
+        check (out.getSample (0, (int) (0.5 * spb)) == 0.0f && out.getSample (0, (int) (9 * spb)) == 0.0f,
+               "silent before beat 1 and after the region ends (beat 8)");
     }
 
     std::cout << (failures == 0 ? "All checks passed.\n" : "Some checks FAILED.\n");
