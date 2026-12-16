@@ -106,6 +106,8 @@ private:
     void rememberAudioDeviceLists();
     bool switchToNewlyPluggedInDevice();                   // true: switched
     void showStatusMessage (const juce::String& message);  // in the status bar for a few seconds
+    void restartAudioAfterSleep();  // the computer woke up: reconnect the sound, like reopening the app
+    juce::int64 lastTimerTickMs = 0; // (to notice that the computer slept)
     // The first recording with devices we know nothing about: offer to measure first.
     bool offerToMeasureBeforeRecording(); // true: we asked (don't record yet)
     LatencyMeasurer latencyMeasurer;          // while it's measuring, it plays instead of the song

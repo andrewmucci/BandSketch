@@ -1409,6 +1409,15 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 void MainComponent::timerCallback()
 {
+    // Did the computer sleep? This timer runs 30 times a second, so a gap of 20
+    // seconds or more means it was asleep (lid closed). Waking up, Windows
+    // reconnects the sound devices, which can leave the input and output out of
+    // step: playback then stutters and the song sounds out of time.
+    const auto now = juce::Time::currentTimeMillis();
+    if (lastTimerTickMs != 0 && now - lastTimerTickMs > 20000)
+        restartAudioAfterSleep();
+    lastTimerTickMs = now;
+
     tracksBody.updateInputButtons(); // (devices come and go; cheap when nothing changed)
     autosaveIfDue();
 
@@ -2968,6 +2977,44 @@ void MainComponent::showStatusMessage (const juce::String& message)
     {
         if (safeThis != nullptr)
             safeThis->updateStatusText();
+    });
+}
+
+void MainComponent::restartAudioAfterSleep()
+{
+    // Stop first (a take in progress is kept, as if you'd pressed Stop).
+    if (transport.isPlaying)
+        togglePlay();
+
+    // Give Windows a moment to finish reconnecting its devices (a Bluetooth or
+    // HDMI speaker can take a few seconds), then close the sound and open it
+    // again with the same devices: just like closing and reopening BandSketch.
+    juce::Timer::callAfterDelay (3000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safeThis == nullptr || safeThis->audioSettingsOpen || safeThis->latencyMeasurer.isActive())
+            return;
+
+        auto& manager = safeThis->deviceManager;
+        const auto setup = manager.getAudioDeviceSetup();
+        manager.closeAudioDevice();
+        manager.setAudioDeviceSetup (setup, true);
+
+        if (manager.getCurrentAudioDevice() == nullptr)
+        {
+            // Not back yet? Try once more a bit later.
+            juce::Timer::callAfterDelay (5000, [safeThis, setup]
+            {
+                if (safeThis != nullptr && safeThis->deviceManager.getCurrentAudioDevice() == nullptr)
+                    safeThis->deviceManager.setAudioDeviceSetup (setup, true);
+            });
+        }
+
+        // (A moment later: reopening the device refreshes the status bar first.)
+        juce::Timer::callAfterDelay (500, [safeThis]
+        {
+            if (safeThis != nullptr)
+                safeThis->showStatusMessage ("Welcome back: sound reconnected after sleep");
+        });
     });
 }
 
