@@ -10,6 +10,7 @@ namespace TrackLayout
     constexpr int laneLeft    = headerWidth + 8;  // where the lanes (and the ruler) start
     constexpr int rulerHeight = 28;
     constexpr int trackHeight = 84;
+    constexpr int foldedHeight = 42;              // a folded track (half height)
     constexpr int trackGap    = 6;                // space between track rows
 
     constexpr int getRowTop (int row) { return row * (trackHeight + trackGap); }

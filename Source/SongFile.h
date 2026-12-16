@@ -33,6 +33,7 @@ struct SongState
         float pan = 0.0f; // -1 = left, +1 = right
         AutomationPoints volumeAutomation;
         int inputChannel = 0; // which input it records from: 0 = Input 1, 1 = Input 2
+        bool folded = false;  // shown at half height
     };
 
     double bpm = 120.0;
@@ -54,6 +55,7 @@ struct SongState
         float pan = 0.0f;
         AutomationPoints volumeAutomation;
         DrumGrooveSettings drummer; // the Drummer's settings (Drums tracks)
+        bool folded = false;        // shown at half height
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;

@@ -172,6 +172,7 @@ private:
         AutomationPoints volumeAutomation;
         bool showAutomation = false;
         int inputChannel = 0; // 0 = Input 1, 1 = Input 2
+        bool folded = false;
     };
 
     struct InstrumentState
@@ -188,6 +189,7 @@ private:
         AutomationPoints volumeAutomation;
         bool showAutomation = false;
         DrumGrooveSettings drummer;
+        bool folded = false;
     };
 
     struct Snapshot
@@ -260,6 +262,10 @@ private:
     juce::Rectangle<int> getLaneArea (int row) const;
     int getRowOf (int track) const; // which row a track is on (see rowOrder)
     int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
+    int getRowTop (int row) const;    // rows can be different heights (folded tracks are half height)
+    int getRowHeight (int row) const;
+    bool isFolded (int track) const;
+    void setFolded (int track, bool shouldBeFolded);
     int getTrackOnRow (int row) const;
     bool isSilenced (int track) const; // muted, or another track is soloed
     int getInstrumentTrackAt (int y) const; // its index, or -1 if not over an instrument lane

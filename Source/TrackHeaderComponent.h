@@ -32,6 +32,11 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
     std::function<void (const juce::MouseEvent&)> onDragged, onDragEnded; // dragging the header moves the track
+
+    // Folding: the arrow next to the name folds the track to half height
+    // (name, Mute, Solo and record only).
+    void setFolded (bool shouldBeFolded);
+    std::function<void()> onFoldClicked;
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
     // Renaming: double-click the name (or the owner calls startRenaming), type, press Enter.
@@ -65,6 +70,10 @@ private:
     static constexpr int contentLeft = 28; // where the name and controls start (after stripe + meter)
     bool showsMeter = true;
     float meterLevel = 0.0f;
+    bool folded = false;
+    bool pressedFoldArrow = false; // (then dragging doesn't move the track)
+    static constexpr int foldArrowWidth = 18; // the arrow sits between the meter and the name
+    juce::Rectangle<int> foldArrowArea() const { return { contentLeft - 4, 8, foldArrowWidth + 4, 24 }; }
 
     juce::TextEditor nameEditor; // only visible while renaming
     void finishRenaming (bool keepNewName);

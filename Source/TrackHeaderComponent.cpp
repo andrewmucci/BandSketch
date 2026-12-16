@@ -167,11 +167,24 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     }
 
     // Name, and (on empty audio tracks) a hint.
-    auto text = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (inputButton.isVisible() ? 116 : 64).withTrimmedTop (8);
+    // The fold arrow: pointing down when open, right when folded.
+    {
+        const auto arrow = foldArrowArea().toFloat().withSizeKeepingCentre (9.0f, 9.0f).translated (-2.0f, 0.0f);
+        juce::Path triangle;
+        if (folded)
+            triangle.addTriangle (arrow.getX() + 1.5f, arrow.getY(), arrow.getX() + 1.5f, arrow.getBottom(), arrow.getRight(), arrow.getCentreY());
+        else
+            triangle.addTriangle (arrow.getX(), arrow.getY() + 1.5f, arrow.getRight(), arrow.getY() + 1.5f, arrow.getCentreX(), arrow.getBottom());
+        g.setColour (Theme::textMuted);
+        g.fillPath (triangle);
+    }
+
+    const int rightButtons = folded ? 120 : (inputButton.isVisible() ? 116 : 64);
+    auto text = getLocalBounds().withTrimmedLeft (contentLeft + foldArrowWidth).withTrimmedRight (rightButtons).withTrimmedTop (8);
     g.setColour (silenced ? Theme::textFaint : Theme::text);
     g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft, true);
-    if (! instrumentMenu.isVisible() && showsHint)
+    if (! instrumentMenu.isVisible() && showsHint && ! folded)
     {
         g.setColour (Theme::textFaint);
         g.setFont (juce::FontOptions (Theme::textSmall));
@@ -182,6 +195,21 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
 void TrackHeaderComponent::resized()
 {
     auto area = getLocalBounds().withTrimmedLeft (contentLeft).withTrimmedRight (10).reduced (0, 8);
+
+    if (folded)
+    {
+        // One row: the name (painted), then Mute, Solo and record on the right.
+        // The rest is tucked away until you open the track again.
+        auto row = area.removeFromTop (24);
+        armButton.setBounds (row.removeFromRight (28));
+        row.removeFromRight (6);
+        soloButton.setBounds (row.removeFromRight (30).reduced (0, 1));
+        row.removeFromRight (4);
+        muteButton.setBounds (row.removeFromRight (30).reduced (0, 1));
+        for (auto* hidden : std::initializer_list<juce::Component*> { &automationButton, &inputButton, &volumeSlider, &instrumentMenu })
+            hidden->setBounds ({});
+        return;
+    }
 
     // Top row: the name (painted), automation and arm on the right.
     auto top = area.removeFromTop (24);
@@ -205,13 +233,13 @@ void TrackHeaderComponent::resized()
 
 void TrackHeaderComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
-    if (event.y < 34 && onRenameRequested) // on the name
+    if (event.y < 34 && ! foldArrowArea().contains (event.getPosition()) && onRenameRequested) // on the name
         onRenameRequested();
 }
 
 void TrackHeaderComponent::startRenaming (const juce::String& currentName)
 {
-    nameEditor.setBounds (getLocalBounds().reduced (16, 6).removeFromTop (26).withTrimmedRight (40));
+    nameEditor.setBounds (getLocalBounds().reduced (16, 6).removeFromTop (26).withTrimmedRight (40).withTrimmedLeft (contentLeft + foldArrowWidth - 22));
     nameEditor.setText (currentName, false);
     nameEditor.setVisible (true);
     nameEditor.grabKeyboardFocus();
@@ -238,8 +266,26 @@ void TrackHeaderComponent::finishRenaming (bool keepNewName)
         onRename (newName);
 }
 
+void TrackHeaderComponent::setFolded (bool shouldBeFolded)
+{
+    if (folded == shouldBeFolded)
+        return;
+    folded = shouldBeFolded;
+    resized();
+    repaint();
+}
+
 void TrackHeaderComponent::mouseDown (const juce::MouseEvent& event)
 {
+    // The fold arrow: fold or open the track (and nothing else).
+    pressedFoldArrow = ! event.mods.isPopupMenu() && foldArrowArea().contains (event.getPosition());
+    if (pressedFoldArrow)
+    {
+        if (onFoldClicked)
+            onFoldClicked();
+        return;
+    }
+
     if (onClick)
         onClick();
 
@@ -249,7 +295,7 @@ void TrackHeaderComponent::mouseDown (const juce::MouseEvent& event)
 
 void TrackHeaderComponent::mouseDrag (const juce::MouseEvent& event)
 {
-    if (! event.mods.isPopupMenu() && onDragged)
+    if (! event.mods.isPopupMenu() && ! pressedFoldArrow && onDragged)
         onDragged (event);
 }
 

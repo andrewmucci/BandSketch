@@ -81,6 +81,7 @@ struct InstrumentTrack
     std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right
     TrackAutomation volumeAutomation; // the volume curve (see Automation.h)
     bool showAutomation = false;      // UI: is the curve shown on the timeline (the A button)?
+    bool folded = false;              // UI: shown at half height (the arrow next to its name)
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     int lastEngine = simpleKeysSound;         // what played last block (audio thread only)
 

@@ -30,6 +30,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         header.onClick = [this, i] { setRecordTrack (TrackLayout::instrumentTrack (i)); };
         header.onDragged = [this, i] (const juce::MouseEvent& e) { dragTrackHeader (TrackLayout::instrumentTrack (i), e); };
         header.onDragEnded = [this] (const juce::MouseEvent& e) { endTrackHeaderDrag (e); };
+        header.onFoldClicked = [this, i] { setFolded (TrackLayout::instrumentTrack (i), ! instrumentTracks[i].folded); };
         header.volumeSlider.setDoubleClickReturnValue (true, 0.8);
         header.volumeSlider.onValueChange = [this, i]
         {
@@ -95,6 +96,7 @@ TracksComponent::TracksComponent (Transport& transportToUse, const TimelineView&
         header.onClick = [this, i] { setRecordTrack (i); };
         header.onDragged = [this, i] (const juce::MouseEvent& e) { dragTrackHeader (i, e); };
         header.onDragEnded = [this] (const juce::MouseEvent& e) { endTrackHeaderDrag (e); };
+        header.onFoldClicked = [this, i] { setFolded (i, ! audioTracks[i].folded); };
         header.volumeSlider.setDoubleClickReturnValue (true, 1.0);
         header.volumeSlider.onValueChange = [this, i]
         {
@@ -339,7 +341,7 @@ TracksComponent::InstrumentState TracksComponent::getInstrumentState (int index)
     const auto& track = instrumentTracks[index];
     return { track.id, track.name, track.volume.load(), track.midi.muted.load(), track.midi.soloed.load(),
              track.effects.getAllKnobs(), track.instrumentChoice, track.midi.getRegions(), track.colour, track.pan.load(),
-             track.volumeAutomation.getPoints(), track.showAutomation, track.drummer };
+             track.volumeAutomation.getPoints(), track.showAutomation, track.drummer, track.folded };
 }
 
 void TracksComponent::setInstrumentState (int index, const InstrumentState& state)
@@ -357,6 +359,7 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     track.volumeAutomation.setPoints (state.volumeAutomation);
     track.showAutomation = state.showAutomation;
     track.drummer = state.drummer;
+    track.folded = state.folded;
 
     auto& header = instrumentHeaders[(size_t) index];
     header.setTrack (state.name, {}, state.colour);
@@ -364,6 +367,7 @@ void TracksComponent::setInstrumentState (int index, const InstrumentState& stat
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
     header.automationButton.setToggleState (state.showAutomation, juce::dontSendNotification);
+    header.setFolded (state.folded);
     shownInstrumentStates[(size_t) index] = SfzInstrument::State::none; // (refresh the "loading..." text)
 
     chooseInstrument (index, state.instrument, false);
@@ -609,12 +613,16 @@ void TracksComponent::updateHeaderStates()
         auto& header = instrumentHeaders[(size_t) i];
         const int track = TrackLayout::instrumentTrack (i);
         header.setRecording (recording && track == recordTrackIndex);
+        if (recording && track == recordTrackIndex && instrumentTracks[i].folded)
+            setFolded (track, false); // recording on a folded track? Open it, so you can see the take
         header.setSilenced (isSilenced (track));
     }
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         auto& header = audioHeaders[(size_t) i];
         header.setRecording (recording && i == recordTrackIndex);
+        if (recording && i == recordTrackIndex && audioTracks[i].folded)
+            setFolded (i, false); // recording on a folded track? Open it, so you can see the take
         header.setSilenced (isSilenced (i));
         header.setShowsHint (! audioTracks[i].hasRegions()); // (not getRegions: that would hold up the audio)
     }
@@ -660,7 +668,7 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
     const auto& track = audioTracks[trackIndex];
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
              track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load(),
-             track.volumeAutomation.getPoints(), track.showAutomation, track.inputChannel.load() };
+             track.volumeAutomation.getPoints(), track.showAutomation, track.inputChannel.load(), track.folded };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -678,6 +686,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.volumeAutomation.setPoints (state.volumeAutomation);
     track.showAutomation = state.showAutomation;
     track.inputChannel = state.inputChannel;
+    track.folded = state.folded;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
@@ -687,6 +696,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     header.muteButton.setToggleState (state.muted, juce::dontSendNotification);
     header.soloButton.setToggleState (state.soloed, juce::dontSendNotification);
     header.automationButton.setToggleState (state.showAutomation, juce::dontSendNotification);
+    header.setFolded (state.folded);
 }
 
 void TracksComponent::setAllTracks (const std::vector<TrackState>& tracks)
@@ -756,7 +766,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.inputChannel });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.inputChannel, state.folded });
     }
 
     return tracks;
@@ -769,7 +779,7 @@ std::vector<SongState::InstrumentTrack> TracksComponent::getSongInstrumentTracks
     for (int i = 0; i < instrumentTracks.size(); ++i)
     {
         const auto state = getInstrumentState (i);
-        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.drummer });
+        tracks.push_back ({ state.name, state.volume, state.instrument, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.drummer, state.folded });
     }
 
     return tracks;
@@ -783,14 +793,14 @@ void TracksComponent::setSongTracks (const SongState& song)
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                                  loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan,
-                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.drummer });
+                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.drummer, loaded.folded });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                             loaded.smartControls, loaded.regions, loaded.colour, loaded.pan,
-                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.inputChannel });
+                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.inputChannel, loaded.folded });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });
@@ -1004,7 +1014,7 @@ void TracksComponent::redo()
 int TracksComponent::getRequiredHeight() const
 {
     // All the rows, plus room for the "+ Track" buttons underneath.
-    return TrackLayout::getRowTop (getNumRows()) + 40;
+    return getRowTop (getNumRows()) + 40;
 }
 
 void TracksComponent::updateLayout()
@@ -1015,9 +1025,9 @@ void TracksComponent::updateLayout()
 
 void TracksComponent::resized()
 {
-    const auto headerFor = [] (int row)
+    const auto headerFor = [this] (int row)
     {
-        return juce::Rectangle<int> (0, TrackLayout::getRowTop (row), TrackLayout::headerWidth, TrackLayout::trackHeight);
+        return juce::Rectangle<int> (0, getRowTop (row), TrackLayout::headerWidth, getRowHeight (row));
     };
 
     for (int i = 0; i < instrumentTracks.size(); ++i)
@@ -1026,7 +1036,7 @@ void TracksComponent::resized()
     for (int i = 0; i < audioTracks.size(); ++i)
         audioHeaders[(size_t) i].setBounds (headerFor (getRowOf (i)));
 
-    const int buttonsTop = TrackLayout::getRowTop (getNumRows());
+    const int buttonsTop = getRowTop (getNumRows());
     newTrackButton.setBounds (0, buttonsTop, TrackLayout::headerWidth, 32);
 }
 
@@ -1035,8 +1045,54 @@ void TracksComponent::resized()
 
 juce::Rectangle<int> TracksComponent::getLaneArea (int row) const
 {
-    return { TrackLayout::laneLeft, TrackLayout::getRowTop (row),
-             getWidth() - TrackLayout::laneLeft, TrackLayout::trackHeight };
+    return { TrackLayout::laneLeft, getRowTop (row),
+             getWidth() - TrackLayout::laneLeft, getRowHeight (row) };
+}
+
+//==============================================================================
+// Folding: a folded track is half height (click the arrow next to its name).
+
+bool TracksComponent::isFolded (int track) const
+{
+    return TrackLayout::isInstrumentTrack (track) ? instrumentTracks[TrackLayout::instrumentIndex (track)].folded
+                                                  : audioTracks[track].folded;
+}
+
+int TracksComponent::getRowHeight (int row) const
+{
+    return isFolded (getTrackOnRow (row)) ? TrackLayout::foldedHeight : TrackLayout::trackHeight;
+}
+
+int TracksComponent::getRowTop (int row) const
+{
+    // Each row's height, plus the gap, for every row above it.
+    int top = 0;
+    for (int above = 0; above < row && above < getNumRows(); ++above)
+        top += getRowHeight (above) + TrackLayout::trackGap;
+    return top;
+}
+
+void TracksComponent::setFolded (int track, bool shouldBeFolded)
+{
+    if (isFolded (track) == shouldBeFolded)
+        return;
+
+    // (Not an undo step: like mute or the volume, it's how you're viewing the song.)
+    if (TrackLayout::isInstrumentTrack (track))
+    {
+        const int index = TrackLayout::instrumentIndex (track);
+        instrumentTracks[index].folded = shouldBeFolded;
+        instrumentHeaders[(size_t) index].setFolded (shouldBeFolded);
+    }
+    else
+    {
+        audioTracks[track].folded = shouldBeFolded;
+        audioHeaders[(size_t) track].setFolded (shouldBeFolded);
+    }
+
+    updateLayout();
+    repaint();
+    notifySongChanged(); // (saved with the song)
 }
 
 int TracksComponent::getRowOf (int track) const
@@ -1118,8 +1174,11 @@ void TracksComponent::dragTrackHeader (int track, const juce::MouseEvent& event)
     // Which gap between the rows is the mouse nearest? 0 = above the first track,
     // getNumRows() = below the last one.
     const auto position = event.getEventRelativeTo (this).position;
-    const float rowPitch = (float) (TrackLayout::trackHeight + TrackLayout::trackGap);
-    moveToGap = juce::jlimit (0, getNumRows(), juce::roundToInt (position.y / rowPitch));
+    // (Rows can be different heights: folded tracks are half height.)
+    moveToGap = 0;
+    for (int gap = 1; gap <= getNumRows(); ++gap)
+        if (std::abs (position.y - (float) getRowTop (gap)) < std::abs (position.y - (float) getRowTop (moveToGap)))
+            moveToGap = gap;
 
     // Near the top or bottom of the view? Scroll, so you can move a track a long way.
     if (auto* viewport = findParentComponentOfClass<juce::Viewport>())
@@ -1171,7 +1230,7 @@ void TracksComponent::paintOverChildren (juce::Graphics& g)
     g.setColour (Theme::background.withAlpha (0.5f));
     g.fillRoundedRectangle (moving, 6.0f);
 
-    const float y = juce::jmax (2.0f, (float) TrackLayout::getRowTop (moveToGap) - TrackLayout::trackGap * 0.5f);
+    const float y = juce::jmax (2.0f, (float) getRowTop (moveToGap) - TrackLayout::trackGap * 0.5f);
     g.setColour (Theme::accent);
     g.fillRoundedRectangle (0.0f, y - 1.5f, (float) getWidth(), 3.0f, 1.5f);
 }
@@ -1413,7 +1472,7 @@ void TracksComponent::paint (juce::Graphics& g)
     if (playheadX >= (float) TrackLayout::laneLeft && playheadX <= (float) getWidth())
     {
         g.setColour (juce::Colours::white);
-        g.fillRect (playheadX - 0.75f, 0.0f, 1.5f, (float) (TrackLayout::getRowTop (numRows) - TrackLayout::trackGap));
+        g.fillRect (playheadX - 0.75f, 0.0f, 1.5f, (float) (getRowTop (numRows) - TrackLayout::trackGap));
     }
 }
 
