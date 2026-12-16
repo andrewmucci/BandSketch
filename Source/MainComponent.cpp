@@ -2110,21 +2110,26 @@ void MainComponent::showMixer (bool shouldShow)
 
 void MainComponent::updateMixerStrips()
 {
-    // Instrument tracks first, then audio tracks: the same order as the timeline.
+    // Left to right in the same order as the tracks on the timeline (top to bottom),
+    // so moving a track there moves its strip here too.
     std::vector<MixerComponent::StripInfo> strips;
 
-    for (int index = 0; index < instrumentTracks.size(); ++index)
+    for (const int trackNumber : tracksBody.getTrackOrder())
     {
-        auto& track = instrumentTracks[index];
-        strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.midi.muted, &track.midi.soloed,
-                            [this, index] { return shownInstrumentLevels[(size_t) index]; }, 1.0, 0.8 });
-    }
-
-    for (int index = 0; index < audioTracks.size(); ++index)
-    {
-        auto& track = audioTracks[index];
-        strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.muted, &track.soloed,
-                            [this, index] { return shownTrackLevels[(size_t) index]; }, 1.0, 1.0 });
+        if (TrackLayout::isInstrumentTrack (trackNumber))
+        {
+            const int index = TrackLayout::instrumentIndex (trackNumber);
+            auto& track = instrumentTracks[index];
+            strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.midi.muted, &track.midi.soloed,
+                                [this, index] { return shownInstrumentLevels[(size_t) index]; }, 1.0, 0.8 });
+        }
+        else
+        {
+            const int index = trackNumber;
+            auto& track = audioTracks[index];
+            strips.push_back ({ track.name, track.colour, &track.volume, &track.pan, &track.muted, &track.soloed,
+                                [this, index] { return shownTrackLevels[(size_t) index]; }, 1.0, 1.0 });
+        }
     }
 
     MixerComponent::StripInfo master { "Master", juce::Colours::white, &masterVolume, nullptr, nullptr, nullptr,
