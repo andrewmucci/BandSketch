@@ -168,6 +168,52 @@ int main()
                "silent before beat 1 and after the region ends (beat 8)");
     }
 
+    std::cout << "Pitch correction: the track plays the corrected copy, on time:\n";
+    {
+        // A steady 452 Hz tone (sung a bit sharp of A4 = 440 Hz) from beat 1 to 5.
+        juce::AudioBuffer<float> audio (1, (int) (6 * spb));
+        audio.clear();
+        for (int i = (int) spb; i < (int) (5 * spb); ++i)
+            audio.setSample (0, i, 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 452.0 * i / testRate));
+        auto clip = std::make_shared<const AudioClip> (std::move (audio), testRate);
+
+        AudioRegion region; region.clip = clip; region.length = clip->getLength();
+        AudioTrack track;
+        track.setRegions ({ region });
+
+        const auto playAndCount = [&] (int& firstSoundAt)
+        {
+            juce::AudioBuffer<float> out (2, (int) (6 * spb)); out.clear();
+            for (int pos = 0; pos < out.getNumSamples(); pos += 441)
+                track.addPlayback (out, pos, juce::jmin (441, out.getNumSamples() - pos), pos / spb, spb, testRate);
+            firstSoundAt = -1;
+            for (int i = 0; i < out.getNumSamples() && firstSoundAt < 0; ++i)
+                if (std::abs (out.getSample (0, i)) > 0.01f) firstSoundAt = i;
+            int crossings = 0; // over beats 2-4 (one second at 120 BPM)
+            for (int i = (int) (2 * spb); i < (int) (4 * spb); ++i)
+                if (out.getSample (0, i - 1) < 0.0f && out.getSample (0, i) >= 0.0f)
+                    ++crossings;
+            return crossings;
+        };
+
+        int startOff = 0, startOn = 0, startAgain = 0;
+        const int off = playAndCount (startOff);
+        track.pitchCorrection = 1.0f;
+        check (track.findClipNeedingCorrection() == clip, "turning it on: the recording needs correcting");
+        track.correctEverythingNow();
+        check (track.findClipNeedingCorrection() == nullptr, "after correcting: nothing left to do");
+        const int on = playAndCount (startOn);
+        track.pitchCorrection = 0.0f;
+        track.forgetUnusedCorrections();
+        const int again = playAndCount (startAgain);
+
+        std::cout << "        off: " << off << " Hz, on: " << on << " Hz, off again: " << again << " Hz\n";
+        check (std::abs (off - 452) <= 1, "off: plays the recording as it was (452 Hz)");
+        check (std::abs (on - 440) <= 1, "on: plays it corrected to A (440 Hz)");
+        check (std::abs (again - 452) <= 1, "off again: back to the recording");
+        check (startOn == startOff && startAgain == startOff, "the sound starts at the same sample every time");
+    }
+
     std::cout << (failures == 0 ? "All checks passed.\n" : "Some checks FAILED.\n");
     return failures == 0 ? 0 : 1;
 }

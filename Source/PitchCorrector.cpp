@@ -194,12 +194,30 @@ namespace PitchCorrector
 
     std::vector<float> correct (const float* x, int n, double rate, const Settings& settings, std::vector<PitchPoint>* pitchOut)
     {
-        std::vector<float> output (x, x + juce::jmax (0, n));
-        if (settings.amount <= 0.0f || n <= 0 || rate <= 0.0)
+        return std::move (correctChannels (&x, 1, n, rate, settings, pitchOut).front());
+    }
+
+    std::vector<std::vector<float>> correctChannels (const float* const* channels, int numChannels, int n, double rate,
+                                                     const Settings& settings, std::vector<PitchPoint>* pitchOut)
+    {
+        std::vector<std::vector<float>> outputs;
+        for (int c = 0; c < numChannels; ++c)
+            outputs.emplace_back (channels[c], channels[c] + juce::jmax (0, n));
+        if (pitchOut != nullptr)
+            *pitchOut = {};
+        if (settings.amount <= 0.0f || n <= 0 || rate <= 0.0 || numChannels <= 0)
+            return outputs;
+
+        // The pitch is followed on all the channels mixed together.
+        std::vector<float> mixed;
+        const float* x = channels[0];
+        if (numChannels > 1)
         {
-            if (pitchOut != nullptr)
-                *pitchOut = {};
-            return output;
+            mixed.assign ((size_t) n, 0.0f);
+            for (int c = 0; c < numChannels; ++c)
+                for (int i = 0; i < n; ++i)
+                    mixed[(size_t) i] += channels[c][i] / (float) numChannels;
+            x = mixed.data();
         }
 
         auto points = followPitch (x, n, rate);
@@ -294,9 +312,10 @@ namespace PitchCorrector
             position += juce::jmax (8.0, period);
         }
         if (marks.size() < 3)
-            return output;
+            return outputs;
 
-        std::vector<double> sum ((size_t) n, 0.0), weight ((size_t) n, 0.0);
+        std::vector<std::vector<double>> sums ((size_t) numChannels, std::vector<double> ((size_t) n, 0.0));
+        std::vector<double> weight ((size_t) n, 0.0);
         const double pi = 3.14159265358979323846;
 
         // Copies the piece around mark k (fading in from the mark before, out to
@@ -314,8 +333,9 @@ namespace PitchCorrector
                 const double w = i < 0 ? 0.5 - 0.5 * std::cos (pi * (i + before) / before)
                                        : 0.5 + 0.5 * std::cos (pi * i / after);
                 const int from = mark + i;
-                const double sample = (from >= 0 && from < n) ? (double) x[from] : 0.0;
-                sum[(size_t) to] += w * sample;
+                if (from >= 0 && from < n)
+                    for (int c = 0; c < numChannels; ++c)
+                        sums[(size_t) c][(size_t) to] += w * channels[c][from];
                 weight[(size_t) to] += w;
             }
         };
@@ -343,9 +363,10 @@ namespace PitchCorrector
             position += (marks[k + 1] - marks[k]) / ratio;
         }
 
-        for (int i = 0; i < n; ++i)
-            output[(size_t) i] = weight[(size_t) i] > 1.0e-4 ? (float) (sum[(size_t) i] / weight[(size_t) i]) : 0.0f;
+        for (int c = 0; c < numChannels; ++c)
+            for (int i = 0; i < n; ++i)
+                outputs[(size_t) c][(size_t) i] = weight[(size_t) i] > 1.0e-4 ? (float) (sums[(size_t) c][(size_t) i] / weight[(size_t) i]) : 0.0f;
 
-        return output;
+        return outputs;
     }
 }

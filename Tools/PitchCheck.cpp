@@ -252,6 +252,23 @@ namespace
             check (std::abs (onset (out, rate) - onset (in, rate)) < 0.002, "first note starts on time");
         }
 
+        std::cout << "Stereo: both sides move together\n";
+        {
+            const auto left = voice (452.0, rate);
+            std::vector<float> right (left.size());
+            for (size_t i = 0; i < left.size(); ++i)
+                right[i] = 0.5f * left[i]; // the same voice, quieter on the right
+            const float* channels[] = { left.data(), right.data() };
+            PitchCorrector::Settings settings;
+            settings.amount = 1.0f;
+            const auto out = PitchCorrector::correctChannels (channels, 2, (int) left.size(), rate, settings);
+            double biggestDifference = 0.0;
+            for (size_t i = 0; i < left.size(); ++i)
+                biggestDifference = juce::jmax (biggestDifference, (double) std::abs (out[1][i] - 0.5f * out[0][i]));
+            check (biggestDifference < 1.0e-5, "right side = left side, half as loud (biggest difference " + juce::String (biggestDifference, 8) + ")");
+            check (std::abs (cents (measure (out[0], rate, 0.9, 1.0, 440.0), 440.0)) < 3.0, "and it's in tune");
+        }
+
         std::cout << (failures == 0 ? "All checks passed.\n" : juce::String (failures) + " check(s) FAILED.\n");
         return failures == 0 ? 0 : 1;
     }

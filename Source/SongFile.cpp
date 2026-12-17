@@ -303,6 +303,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         if (track.pan != 0.0f) trackXml->setAttribute ("pan", track.pan);
         trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
+        if (track.pitchCorrection > 0.0f) trackXml->setAttribute ("pitchCorrection", juce::String (track.pitchCorrection, 2));
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
         if (track.folded) trackXml->setAttribute ("folded", true);
@@ -435,6 +436,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.folded = trackXml->getBoolAttribute ("folded");
+        track.pitchCorrection = juce::jlimit (0.0f, 1.0f, (float) trackXml->getDoubleAttribute ("pitchCorrection", 0.0));
         track.inputChannel = juce::jlimit (0, 1, trackXml->getIntAttribute ("input", 1) - 1);
 
         for (auto* regionXml : trackXml->getChildWithTagNameIterator ("Region"))

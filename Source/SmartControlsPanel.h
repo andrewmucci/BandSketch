@@ -4,14 +4,17 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "TrackEffects.h"
+#include <atomic>
 
 class SmartControlsPanel : public juce::Component
 {
 public:
     SmartControlsPanel();
 
-    // Which track's knobs to show. (nullptr = none.)
-    void showTrack (const juce::String& trackName, juce::Colour trackColour, TrackEffects* effects);
+    // Which track's knobs to show. (nullptr = none.) Audio tracks also get a
+    // Pitch Correction knob (pass the track's pitchCorrection); instruments don't.
+    void showTrack (const juce::String& trackName, juce::Colour trackColour, TrackEffects* effects,
+                    std::atomic<float>* pitchCorrection = nullptr);
     TrackEffects* getShownEffects() const { return shownEffects; }
 
     std::function<void()> onKnobChanged; // so MainComponent can mark the song as changed
@@ -25,6 +28,8 @@ public:
 
 private:
     std::array<juce::Slider, TrackEffects::numKnobs> knobs;
+    juce::Slider pitchKnob; // Pitch Correction (audio tracks only)
+    std::atomic<float>* shownPitchCorrection = nullptr;
     juce::TextButton resetButton { "Reset" };
     juce::TextButton drummerButton { "Drummer" };
     juce::ComboBox presetMenu;

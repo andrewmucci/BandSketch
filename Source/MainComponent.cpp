@@ -378,6 +378,8 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    if (pitchThread.joinable())
+        pitchThread.join(); // (a recording being pitch-corrected: at most a second or two)
     removeRecoveryCopy (false); // a normal close: nothing to recover next time
     deviceManager.removeMidiInputDeviceCallback ({}, this);
     deviceManager.removeChangeListener (this);
@@ -1439,6 +1441,7 @@ void MainComponent::timerCallback()
     }
     updateQuantizeControls();
     updateSmartControls();
+    updatePitchCorrection();
     drummerPanel.setFillsLoop (tracksBody.willFillLoop());
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
@@ -1745,6 +1748,11 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     };
     clearEverything();
 
+    // Pitch correction still being worked out (the knob was just turned)? Finish it
+    // first, so the export has it.
+    for (int track = 0; track < audioTracks.size(); ++track)
+        audioTracks[track].correctEverythingNow();
+
     // Render the song block by block: the same mixing the audio thread does,
     // just as fast as the computer can go (no click, no microphone).
     constexpr int blockSize = 1024;
@@ -1895,6 +1903,44 @@ void MainComponent::importFiles (juce::Array<juce::File> files, int trackIndex, 
 }
 
 //==============================================================================
+// Pitch correction
+
+void MainComponent::updatePitchCorrection()
+{
+    // One recording at a time is corrected on a background thread (about a second
+    // for 2 minutes of singing). Until it's ready, the track plays as it was.
+    if (pitchJob != nullptr)
+    {
+        if (! pitchJob->done.load())
+            return;
+        pitchThread.join();
+        for (int track = 0; track < audioTracks.size(); ++track)
+            if (audioTracks[track].id == pitchJob->trackId)
+                audioTracks[track].setCorrectedClip (pitchJob->clip, pitchJob->result, pitchJob->amount);
+        pitchJob.reset();
+    }
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+    {
+        auto& audioTrack = audioTracks[track];
+        audioTrack.forgetUnusedCorrections();
+        if (auto clip = audioTrack.findClipNeedingCorrection())
+        {
+            pitchJob = std::make_unique<PitchJob>();
+            pitchJob->trackId = audioTrack.id;
+            pitchJob->amount = audioTrack.pitchCorrection.load();
+            pitchJob->clip = std::move (clip);
+            pitchThread = std::thread ([job = pitchJob.get()]
+            {
+                job->result = AudioTrack::makeCorrectedClip (*job->clip, job->amount);
+                job->done = true;
+            });
+            return;
+        }
+    }
+}
+
+//==============================================================================
 // Smart Controls
 
 void MainComponent::updateSmartControls()
@@ -1920,7 +1966,8 @@ void MainComponent::updateSmartControls()
     if (const int index = TrackLayout::instrumentIndex (track); TrackLayout::isInstrumentTrack (track) && index < instrumentTracks.size())
         smartControls.showTrack (instrumentTracks[index].name, instrumentTracks[index].colour, &instrumentTracks[index].effects);
     else if (track >= 0 && track < audioTracks.size())
-        smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects);
+        smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects,
+                                 &audioTracks[track].pitchCorrection);
     else
         smartControls.showTrack ({}, Theme::textMuted, nullptr);
 }

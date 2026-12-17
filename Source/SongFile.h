@@ -34,6 +34,7 @@ struct SongState
         AutomationPoints volumeAutomation;
         int inputChannel = 0; // which input it records from: 0 = Input 1, 1 = Input 2
         bool folded = false;  // shown at half height
+        float pitchCorrection = 0.0f; // the Pitch Correction knob: 0 = off ... 1 = snap to the note
     };
 
     double bpm = 120.0;

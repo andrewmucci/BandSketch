@@ -30,6 +30,7 @@
 #include "PianoRollComponent.h"
 #include "StepSequencerComponent.h"
 #include "SongFile.h"
+#include <thread>
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
                       private juce::MidiInputCallback,  // lets us receive MIDI messages
@@ -207,6 +208,19 @@ private:
     void previewNoteOn (MidiTrack* track, int noteNumber, int velocity);
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
+
+    // Pitch correction: recordings are corrected one at a time on this thread
+    // (see updatePitchCorrection), never on the audio thread.
+    struct PitchJob
+    {
+        int trackId = 0;
+        float amount = 0.0f;
+        std::shared_ptr<const AudioClip> clip, result;
+        std::atomic<bool> done { false };
+    };
+    std::unique_ptr<PitchJob> pitchJob;
+    std::thread pitchThread;
+    void updatePitchCorrection();
 
     // The Drummer: takes Smart Controls' place when a Drums track is selected
     // (its "Sound" button shows the Smart Controls instead).

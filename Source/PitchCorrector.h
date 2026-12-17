@@ -42,6 +42,13 @@ namespace PitchCorrector
     std::vector<float> correct (const float* samples, int numSamples, double sampleRate,
                                 const Settings& settings, std::vector<PitchPoint>* pitchOut = nullptr);
 
+    // The same for a stereo (or any) recording: the pitch is followed on all the
+    // channels mixed together, and every channel is moved the same way, so left
+    // and right stay together. Returns one corrected channel per input channel.
+    std::vector<std::vector<float>> correctChannels (const float* const* channels, int numChannels, int numSamples,
+                                                     double sampleRate, const Settings& settings,
+                                                     std::vector<PitchPoint>* pitchOut = nullptr);
+
     // Step 1 alone: the pitch every 5 ms.
     std::vector<PitchPoint> followPitch (const float* samples, int numSamples, double sampleRate);
 

@@ -161,6 +161,28 @@ public:
     std::atomic<float> outputLevel { 0.0f }; // the loudest sample in the latest block (for the meter)
     TrackEffects effects; // this track's Smart Controls
 
+    // --- Pitch correction (the Pitch Correction knob; see PitchCorrector.h) ---
+    // 0 = off. Recordings are corrected in the background, not while playing:
+    // MainComponent asks which recording is next, corrects it on another thread
+    // and hands the copy back. Playback then plays the corrected copy instead.
+    std::atomic<float> pitchCorrection { 0.0f };
+
+    // A recording that still needs correcting at the current amount (nullptr = all ready).
+    std::shared_ptr<const AudioClip> findClipNeedingCorrection() const;
+
+    // Makes a corrected copy. Slow (about a second per 2 minutes of recording):
+    // never on the audio thread.
+    static std::shared_ptr<const AudioClip> makeCorrectedClip (const AudioClip& clip, float amount);
+
+    // Hands back a finished copy (it plays from now on).
+    void setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected, float amount);
+
+    // Lets go of copies of recordings no longer on the track (or all of them, when it's off).
+    void forgetUnusedCorrections();
+
+    // For exporting: corrects anything still waiting, right now, on this thread.
+    void correctEverythingNow();
+
     juce::String name; // e.g. "Audio 2" (used by the UI thread only)
     juce::Colour colour { 0xffe0a030 }; // the header stripe and regions (UI thread only)
     int id = 0;        // tells tracks apart, even after one is deleted and the rest move up (UI thread only)
@@ -174,8 +196,19 @@ private:
     std::atomic<int> numRegions { 0 };
     std::vector<AudioRegion> regions;
 
+    // The pitch-corrected copies, one per recording (also guarded by `lock`).
+    struct Correction
+    {
+        std::shared_ptr<const AudioClip> original, corrected;
+        float amount = 0.0f;
+    };
+    std::vector<Correction> corrections;
+
+    // What a region actually plays: its recording, or the corrected copy. (With `lock` held.)
+    const AudioClip& getClipToPlay (const AudioRegion& region) const;
+
     // addPlayback for a region recorded at a different rate from the output.
-    static void addConvertedPlayback (const AudioRegion& region, juce::AudioBuffer<float>& output,
+    static void addConvertedPlayback (const AudioRegion& region, const AudioClip& clip, juce::AudioBuffer<float>& output,
                                       int startSample, int numSamples, double blockStartBeat,
                                       double samplesPerBeat, double outputSampleRate, float gain);
 };

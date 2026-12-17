@@ -63,9 +63,36 @@ SmartControlsPanel::SmartControlsPanel()
         };
     }
 
+    // Pitch Correction: pulls sung notes towards the nearest note. Shows how much
+    // (0-100%) while you turn it.
+    addChildComponent (pitchKnob);
+    pitchKnob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    pitchKnob.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    pitchKnob.setRange (0.0, 1.0, 0.01);
+    pitchKnob.setDoubleClickReturnValue (true, 0.0); // double-click = off
+    pitchKnob.setWantsKeyboardFocus (false);
+    pitchKnob.textFromValueFunction = [] (double value) { return value <= 0.0 ? juce::String ("Off") : juce::String (juce::roundToInt (value * 100.0)) + "%"; };
+    pitchKnob.setPopupDisplayEnabled (true, true, this);
+    pitchKnob.setTooltip ("Pitch Correction: pulls the notes you sing to the nearest note.\n"
+                          "A little sounds natural; all the way gives the robotic \"auto-tune\" sound.");
+    pitchKnob.onValueChange = [this]
+    {
+        if (shownPitchCorrection != nullptr)
+        {
+            shownPitchCorrection->store ((float) pitchKnob.getValue());
+            if (onKnobChanged)
+                onKnobChanged();
+        }
+    };
+
     addAndMakeVisible (resetButton);
     resetButton.setWantsKeyboardFocus (false);
-    resetButton.onClick = [this] { setAllKnobs (TrackEffects::getDefaults()); };
+    resetButton.onClick = [this]
+    {
+        setAllKnobs (TrackEffects::getDefaults());
+        if (pitchKnob.isVisible())
+            pitchKnob.setValue (0.0);
+    };
 
     addChildComponent (drummerButton);
     drummerButton.setWantsKeyboardFocus (false);
@@ -113,11 +140,23 @@ void SmartControlsPanel::setDrummerButtonVisible (bool shouldShow)
     }
 }
 
-void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects)
+void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects,
+                                    std::atomic<float>* pitchCorrection)
 {
     trackName = newTrackName;
     trackColour = newTrackColour;
     shownEffects = effects;
+    shownPitchCorrection = pitchCorrection;
+
+    const bool showPitch = pitchCorrection != nullptr && effects != nullptr;
+    pitchKnob.setColour (juce::Slider::rotarySliderFillColourId, trackColour);
+    if (showPitch)
+        pitchKnob.setValue (pitchCorrection->load(), juce::dontSendNotification);
+    if (pitchKnob.isVisible() != showPitch)
+    {
+        pitchKnob.setVisible (showPitch);
+        resized();
+    }
 
     for (int i = 0; i < TrackEffects::numKnobs; ++i)
     {
@@ -162,6 +201,11 @@ void SmartControlsPanel::paint (juce::Graphics& g)
         g.drawText (TrackEffects::getKnobName (i), knobArea.withY (knobArea.getBottom()).withHeight (20),
                     juce::Justification::centred);
     }
+    if (pitchKnob.isVisible())
+    {
+        const auto knobArea = pitchKnob.getBounds().expanded (12, 0); // (the name may be wider than the knob)
+        g.drawText ("Pitch Correction", knobArea.withY (knobArea.getBottom()).withHeight (20), juce::Justification::centred);
+    }
 }
 
 void SmartControlsPanel::resized()
@@ -180,7 +224,13 @@ void SmartControlsPanel::resized()
         resetButton.setBounds (buttons.withSizeKeepingCentre (80, 28));
 
     area.removeFromBottom (20); // room for the knob names
-    const int knobWidth = juce::jmin (110, area.getWidth() / TrackEffects::numKnobs);
+    const int numShown = TrackEffects::numKnobs + (pitchKnob.isVisible() ? 1 : 0);
+    const int knobWidth = juce::jmin (110, area.getWidth() / numShown);
     for (auto& knob : knobs)
         knob.setBounds (area.removeFromLeft (knobWidth).reduced (12, 0));
+    if (pitchKnob.isVisible())
+    {
+        area.removeFromLeft (8); // a little gap: it's a different kind of knob
+        pitchKnob.setBounds (area.removeFromLeft (knobWidth).reduced (12, 0));
+    }
 }

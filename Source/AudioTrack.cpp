@@ -1,4 +1,5 @@
 #include "AudioTrack.h"
+#include "PitchCorrector.h"
 
 //==============================================================================
 // AudioClip
@@ -86,13 +87,13 @@ std::shared_ptr<const AudioClip> AudioClip::loadFromWavFile (const juce::File& w
 //==============================================================================
 // AudioTrack
 
-void AudioTrack::addConvertedPlayback (const AudioRegion& region, juce::AudioBuffer<float>& output,
+void AudioTrack::addConvertedPlayback (const AudioRegion& region, const AudioClip& clip, juce::AudioBuffer<float>& output,
                                        int startSample, int numSamples, double blockStartBeat,
                                        double samplesPerBeat, double outputSampleRate, float gain)
 {
     // Each output sample reads the clip at a fractional position, `step` clip
     // samples apart (e.g. 44100 / 48000 = 0.919), so the clip keeps its speed.
-    const double step = region.clip->sampleRate / outputSampleRate;
+    const double step = clip.sampleRate / outputSampleRate;
     const double clipSamplesPerBeat = samplesPerBeat * step;
 
     // Where in the region (in clip samples) the first sample of this block is.
@@ -105,7 +106,7 @@ void AudioTrack::addConvertedPlayback (const AudioRegion& region, juce::AudioBuf
     if (end <= begin)
         return;
 
-    const auto& audio = region.clip->audio;
+    const auto& audio = clip.audio;
     const int clipLength = audio.getNumSamples();
 
     for (int channel = 0; channel < output.getNumChannels(); ++channel)
@@ -154,7 +155,7 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
         // on 48 kHz laptop speakers)? Then convert it as it plays (see below).
         if (std::abs (region.clip->sampleRate - outputSampleRate) > 0.5)
         {
-            addConvertedPlayback (region, output, startSample, numSamples, blockStartBeat,
+            addConvertedPlayback (region, getClipToPlay (region), output, startSample, numSamples, blockStartBeat,
                                   samplesPerBeat, outputSampleRate, gain);
             continue;
         }
@@ -170,7 +171,7 @@ void AudioTrack::addPlayback (juce::AudioBuffer<float>& output, int startSample,
             continue;
 
         // A mono clip goes to both speakers; a stereo clip's left and right stay apart.
-        const auto& audio = region.clip->audio;
+        const auto& audio = getClipToPlay (region).audio;
         const auto copy = [&] (int from, int to) // samples from..to of this block, with fades
         {
             if (to <= from)
@@ -344,4 +345,105 @@ void AudioTrack::setRegions (std::vector<AudioRegion> newRegions)
     }
     numRegions = (int) regions.size();
     // ...and the OLD regions are freed here, after unlocking, on the UI thread.
+}
+
+//==============================================================================
+// Pitch correction
+
+const AudioClip& AudioTrack::getClipToPlay (const AudioRegion& region) const
+{
+    // (While the knob is being turned, the copy made at the previous amount keeps
+    // playing until the new one is ready: closer than the uncorrected recording.)
+    if (pitchCorrection.load() > 0.0f)
+        for (const auto& correction : corrections)
+            if (correction.original == region.clip)
+                return *correction.corrected;
+    return *region.clip;
+}
+
+std::shared_ptr<const AudioClip> AudioTrack::findClipNeedingCorrection() const
+{
+    const float amount = pitchCorrection.load();
+    if (amount <= 0.0f)
+        return nullptr;
+
+    const juce::SpinLock::ScopedLockType scopedLock (lock);
+    for (const auto& region : regions)
+    {
+        const bool ready = std::any_of (corrections.begin(), corrections.end(), [&] (const Correction& correction)
+                                        { return correction.original == region.clip && correction.amount == amount; });
+        if (! ready)
+            return region.clip;
+    }
+    return nullptr;
+}
+
+std::shared_ptr<const AudioClip> AudioTrack::makeCorrectedClip (const AudioClip& clip, float amount)
+{
+    PitchCorrector::Settings settings;
+    settings.amount = amount;
+
+    const int numChannels = clip.audio.getNumChannels(), length = clip.audio.getNumSamples();
+    std::vector<const float*> channels;
+    for (int c = 0; c < numChannels; ++c)
+        channels.push_back (clip.audio.getReadPointer (c));
+
+    const auto corrected = PitchCorrector::correctChannels (channels.data(), numChannels, length, clip.sampleRate, settings);
+    juce::AudioBuffer<float> audio (numChannels, length);
+    for (int c = 0; c < numChannels; ++c)
+        audio.copyFrom (c, 0, corrected[(size_t) c].data(), length);
+    return std::make_shared<const AudioClip> (std::move (audio), clip.sampleRate);
+}
+
+void AudioTrack::setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected, float amount)
+{
+    if (original == nullptr || corrected == nullptr)
+        return;
+
+    {
+        const juce::SpinLock::ScopedLockType scopedLock (lock);
+        for (auto& correction : corrections)
+        {
+            if (correction.original == original)
+            {
+                std::swap (correction.corrected, corrected); // (the old copy is freed after unlocking)
+                correction.amount = amount;
+                return;
+            }
+        }
+        corrections.push_back ({ std::move (original), std::move (corrected), amount });
+    }
+}
+
+void AudioTrack::forgetUnusedCorrections()
+{
+    std::vector<Correction> unused; // freed after unlocking
+    {
+        const juce::SpinLock::ScopedLockType scopedLock (lock);
+        if (corrections.empty())
+            return;
+        const bool off = pitchCorrection.load() <= 0.0f;
+        for (size_t i = corrections.size(); i-- > 0;)
+        {
+            const bool used = ! off && std::any_of (regions.begin(), regions.end(), [&] (const AudioRegion& region)
+                                                    { return region.clip == corrections[i].original; });
+            if (! used)
+            {
+                unused.push_back (std::move (corrections[i]));
+                corrections.erase (corrections.begin() + (long) i);
+            }
+        }
+    }
+}
+
+void AudioTrack::correctEverythingNow()
+{
+    for (int attempts = 0; attempts <= AudioTrackList::maxTracks * 64; ++attempts) // (a limit, just in case)
+    {
+        const float amount = pitchCorrection.load();
+        auto clip = findClipNeedingCorrection();
+        if (clip == nullptr)
+            return;
+        setCorrectedClip (clip, makeCorrectedClip (*clip, amount), amount);
+    }
 }
