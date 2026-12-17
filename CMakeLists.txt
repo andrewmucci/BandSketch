@@ -153,6 +153,21 @@ target_link_libraries(TunerCheck
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# PitchCheck: a developer tool (not shipped). Checks pitch correction on tones of
+# known pitch, or corrects a WAV to listen to. Build and run it with:
+#   cmake --build build --config Release --target PitchCheck
+juce_add_console_app(PitchCheck PRODUCT_NAME "PitchCheck")
+set_target_properties(PitchCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(PitchCheck PRIVATE Tools/PitchCheck.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_compile_features(PitchCheck PRIVATE cxx_std_20)
+target_compile_definitions(PitchCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(PitchCheck
+    PRIVATE
+        juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # LatencyCheck: a developer tool (not shipped). Runs the recording-delay
 # measurement through a pretend device with a known delay. Build and run it with:
 #   cmake --build build --config Release --target LatencyCheck
