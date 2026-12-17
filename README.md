@@ -35,6 +35,9 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Sampler:** turn any recorded sound into an instrument you can play on the keyboard.
 - **Smart Controls, Mixer and volume automation** to shape the sound, with presets
   for vocals, piano, acoustic guitar and drums.
+- **Pitch Correction:** one knob on any recorded track pulls the notes you sing to the
+  nearest note. A little sounds natural and keeps your vibrato; all the way gives the
+  robotic "auto-tune" sound. Your recording itself is never changed.
 - **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
   loudness of songs on streaming services (-14 LUFS), without distortion.
 - **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
