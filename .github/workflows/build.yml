@@ -128,6 +128,7 @@ jobs:
           $next = ($lines | Select-String '^## ' | Select-Object -Skip 1 -First 1).LineNumber
           $notes = $lines[$start..($next - 2)] -join "`n"
           $notes += "`n`n**Download:** the Setup.exe below. Needs Windows 10 or 11 (64-bit)."
+          $notes += "`n`nBuilt automatically from this repository by GitHub Actions. [Code signing policy](https://andrewmucci.github.io/BandSketch/code-signing/)"
           $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
           [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
           $title = "BandSketch " + ($lines[$start - 1] -replace '^## ', '')

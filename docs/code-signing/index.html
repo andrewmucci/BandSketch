@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code signing policy and privacy: BandSketch</title>
+<meta name="description" content="How BandSketch&#x27;s Windows installers are built and signed, who can approve a release, and BandSketch&#x27;s privacy statement: it sends no data anywhere.">
+<link rel="canonical" href="https://andrewmucci.github.io/BandSketch/code-signing/">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<meta name="theme-color" content="#141518">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="BandSketch">
+<meta property="og:title" content="Code signing policy and privacy: BandSketch">
+<meta property="og:description" content="How BandSketch&#x27;s Windows installers are built and signed, who can approve a release, and BandSketch&#x27;s privacy statement: it sends no data anywhere.">
+<meta property="og:url" content="https://andrewmucci.github.io/BandSketch/code-signing/">
+<meta property="og:image" content="https://andrewmucci.github.io/BandSketch/screenshot.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Code signing policy and privacy: BandSketch">
+<meta name="twitter:description" content="How BandSketch&#x27;s Windows installers are built and signed, who can approve a release, and BandSketch&#x27;s privacy statement: it sends no data anywhere.">
+<meta name="twitter:image" content="https://andrewmucci.github.io/BandSketch/screenshot.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "BandSketch",
+      "item": "https://andrewmucci.github.io/BandSketch/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Code signing policy",
+      "item": "https://andrewmucci.github.io/BandSketch/code-signing/"
+    }
+  ]
+}
+</script>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="../"><img src="../favicon.png" alt="" width="24" height="24"> <span>BandSketch</span></a>
+    <nav>
+      <a class="wide" href="../#features">Features</a>
+      <a href="../#guides">Guides</a>
+      <a href="../faq/">FAQ</a>
+      <a class="wide" href="../songs/">Songs</a>
+      <a class="wide" href="https://github.com/andrewmucci/BandSketch">GitHub</a>
+      <a class="nav-btn" href="https://github.com/andrewmucci/BandSketch/releases/latest">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main class="article">
+  <p class="crumbs"><a href="../">BandSketch</a> › Code signing policy</p>
+  <h1>Code signing policy</h1>
+  <p class="lead">How BandSketch's Windows installers are built and signed, who decides what gets released, and what BandSketch does (and doesn't do) with your data.</p>
+
+  <div class="tip"><p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>,
+    certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p></div>
+  <p>Signing starts with the first release made after BandSketch's application to the SignPath
+    Foundation is approved. Earlier releases (up to and including 1.9) are not signed, which is why
+    Windows may show "Windows protected your PC" for them.</p>
+
+  <h2>What is signed</h2>
+  <ul>
+    <li><strong>BandSketch.exe</strong> (the app) and <strong>BandSketch-x.y.z-Setup.exe</strong> (the installer),
+      published on the <a href="https://github.com/andrewmucci/BandSketch/releases">GitHub Releases page</a>.</li>
+    <li>Every signed file is built automatically by GitHub Actions from the public source code in
+      <a href="https://github.com/andrewmucci/BandSketch">the BandSketch repository</a>, using the build script
+      <a href="https://github.com/andrewmucci/BandSketch/blob/main/.github/workflows/build.yml">build.yml</a>. Nothing is built or signed on a personal computer.</li>
+    <li>Every release is checked and approved by hand before it's signed.</li>
+  </ul>
+  <p>To check a file: right-click it, choose <strong>Properties</strong>, then the <strong>Digital Signatures</strong> tab.
+    The signer is SignPath Foundation.</p>
+
+  <h2>Team roles</h2>
+  <ul>
+    <li><strong>Committers and reviewers:</strong> <a href="https://github.com/andrewmucci">andrewmucci</a> (maintainer).
+      Changes from anyone else, such as pull requests, are reviewed by the maintainer before they're merged.</li>
+    <li><strong>Approvers:</strong> <a href="https://github.com/andrewmucci">andrewmucci</a> (maintainer).</li>
+  </ul>
+  <p>Everyone with these roles uses two-factor sign-in on GitHub and SignPath.</p>
+
+  <h2 id="privacy">Privacy</h2>
+  <p><strong>This program will not transfer any information to other networked systems unless specifically
+    requested by the user or the person installing or operating it.</strong></p>
+  <ul>
+    <li>No account, no ads, no analytics, no usage tracking, no automatic update checks.</li>
+    <li>Your songs, recordings and settings stay on your computer.</li>
+    <li>The only feature that goes online is <strong>Share This Result</strong> in Audio Settings: when you click it,
+      it opens a GitHub form in your web browser, filled in with your audio interface's measured delay. Nothing is sent
+      unless you submit that form yourself.</li>
+  </ul>
+
+  <h2>Included components</h2>
+  <p>BandSketch is open source under the <a href="https://github.com/andrewmucci/BandSketch/blob/main/LICENSE.md">GNU AGPLv3</a>. It's built with
+    <a href="https://juce.com">JUCE</a> and <a href="https://sfz.tools/sfizz">sfizz</a>, and its installer includes a
+    recorded piano and drum kit under Creative Commons licences. Details are in the
+    <a href="https://github.com/andrewmucci/BandSketch/blob/main/Installer/Credits.txt">credits</a>.</p>
+
+  <h2>Uninstalling</h2>
+  <p>Open Windows <strong>Settings › Apps</strong>, find BandSketch and choose <strong>Uninstall</strong>. Your songs and the
+    sounds in <code>Documents\BandSketch</code> are kept; delete that folder too if you want them gone.</p>
+
+  <h2>Reporting a problem</h2>
+  <p>If you think a signed BandSketch file is harmful or was not built from this project, please
+    <a href="https://github.com/andrewmucci/BandSketch/issues">open an issue</a> or contact the <a href="https://signpath.org">SignPath Foundation</a>.</p>
+
+<div class="box">
+  <h2>Try BandSketch</h2>
+  <p>Free and open source for Windows 10 and 11. No subscription, no ads, no account.</p>
+  <a class="btn" href="https://github.com/andrewmucci/BandSketch/releases/latest">Download BandSketch for Windows</a>
+</div>
+</main>
+
+<footer class="wrap foot">
+  <div class="foot-links">
+    <a href="../">Home</a>
+    <a href="../garageband-for-windows/">GarageBand for Windows</a>
+    <a href="../record-vocals-on-windows/">Record vocals on Windows</a>
+    <a href="../free-auto-tune-for-windows/">Free auto-tune for Windows</a>
+    <a href="../audio-interface-latency/">Audio interface delay</a>
+    <a href="../faq/">FAQ</a>
+    <a href="../songs/">Made with BandSketch</a>
+    <a href="../code-signing/" aria-current="page">Code signing policy</a>
+    <a href="https://github.com/andrewmucci/BandSketch/discussions">Community</a>
+    <a href="https://github.com/andrewmucci/BandSketch/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/andrewmucci/BandSketch">Source code</a>
+  </div>
+  <p>BandSketch is an independent project, not affiliated with Apple. GarageBand is a trademark of Apple Inc.</p>
+</footer>
+
+</body>
+</html>
