@@ -5,13 +5,26 @@
 #   3. Runs Inno Setup on BandSketch.iss.
 #
 # Run it from anywhere:  & C:\dev\BandSketch\Installer\build-installer.ps1
+#
+# On this PC, no options are needed. The automatic build on GitHub
+# (.github/workflows/build.yml) passes them, because things live elsewhere there:
+#   -SoundsDir  a folder holding "LivingRoom Upright" and "Acoustic Kit"
+#               (default: the ones in Documents\BandSketch)
+#   -BuildDir   the CMake build folder (default: build, next to this folder)
+
+param(
+    [string] $SoundsDir = '',
+    [string] $BuildDir = ''
+)
 
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $root = Split-Path $here -Parent
+if (-not $BuildDir) { $BuildDir = "$root\build" }
 
 # --- Find the tools ---
-$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+# (Adds the saved PATH too, so a tool installed since this window opened is found.)
+$env:Path = $env:Path + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
 # (Any version: looks for "Inno Setup 6", "Inno Setup 7", ... and picks the newest.)
 $iscc = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") |
         ForEach-Object { Get-ChildItem $_ -Directory -Filter "Inno Setup*" -ErrorAction SilentlyContinue } |
@@ -25,7 +38,7 @@ if (Get-Process BandSketch -ErrorAction SilentlyContinue) { throw "Close BandSke
 
 # --- 1. Release build ---
 Write-Host "Building BandSketch (Release)..." -ForegroundColor Cyan
-cmake --build "$root\build" --config Release -- /m /v:minimal
+cmake --build "$BuildDir" --config Release --target BandSketch -- /m /v:minimal
 if ($LASTEXITCODE -ne 0) { throw "The Release build failed." }
 
 # --- 2. The installer's icon: the app's PNG, saved as a Windows .ico ---
@@ -60,13 +73,18 @@ foreach ($bytes in $images) { $writer.Write($bytes) }
 [System.IO.File]::WriteAllBytes("$here\BandSketch.ico", $ico.ToArray())
 
 # --- 3. The installer ---
-$piano = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Instruments\LivingRoom Upright'
+if ($SoundsDir) {
+    $piano = Join-Path $SoundsDir 'LivingRoom Upright'
+    $drumKit = Join-Path $SoundsDir 'Acoustic Kit'
+} else {
+    $piano = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Instruments\LivingRoom Upright'
+    $drumKit = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Drum Kits\Acoustic Kit'
+}
 if (-not (Test-Path $piano)) { throw "The piano isn't at $piano" }
-$drumKit = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BandSketch\Drum Kits\Acoustic Kit'
 if (-not (Test-Path "$drumKit\Acoustic Kit.sfz")) { throw "The Acoustic Kit isn't at $drumKit" }
 
 Write-Host "Making the installer..." -ForegroundColor Cyan
-& $iscc "/DPianoDir=$piano" "/DDrumKitDir=$drumKit" "/DReleaseDir=$root\build\BandSketch_artefacts\Release" "$here\BandSketch.iss"
+& $iscc "/DPianoDir=$piano" "/DDrumKitDir=$drumKit" "/DReleaseDir=$BuildDir\BandSketch_artefacts\Release" "$here\BandSketch.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
 
 $setup = Get-ChildItem "$here\Output\*.exe" | Sort-Object LastWriteTime | Select-Object -Last 1

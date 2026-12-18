@@ -1,0 +1,136 @@
+# build.yml - GitHub builds BandSketch and its installer from the public code.
+#
+# Runs when:
+#   - you push a version tag (git tag v1.10; git push origin v1.10): builds, then puts the
+#     installer in a DRAFT release for you to check and publish
+#   - you click "Run workflow" on the Actions tab: builds; the installer is under the run's
+#     "Artifacts" (nothing is released)
+#
+# The piano and Acoustic Kit samples aren't in the repo: they come from the "sounds-1"
+# pre-release (see docs/BUILD-SIGNING-PLAN.md).
+
+name: Build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # (to make the draft release)
+
+env:
+  JUCE_VERSION: '9.0.7'
+  SFIZZ_COMMIT: c39a6141e9744fe138220b5a93f7532195593e56
+  SOUNDS_TAG: sounds-1
+  SOUNDS_ZIP: BandSketch-sounds-1.zip
+  SOUNDS_SHA256: 44a2acd3eaf09a822a9e77a59c49e141cd8e662d0a29b191de3bf4ae7bbf76db
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Get BandSketch
+        uses: actions/checkout@v4
+        with:
+          path: BandSketch
+
+      - name: Get JUCE ${{ env.JUCE_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_VERSION }}
+          path: JUCE
+
+      - name: Get sfizz
+        uses: actions/checkout@v4
+        with:
+          repository: sfztools/sfizz
+          ref: ${{ env.SFIZZ_COMMIT }}
+          path: sfizz
+          submodules: recursive
+
+      - name: Keep sfizz's helper libraries between builds
+        uses: actions/cache@v4
+        with:
+          path: cpm-cache
+          key: cpm-${{ env.SFIZZ_COMMIT }}
+
+      - name: Set up the build (CMake)
+        run: |
+          cmake -S BandSketch -B BandSketch\build -A x64 `
+            "-DJUCE_DIR=$env:GITHUB_WORKSPACE\JUCE" `
+            "-DSFIZZ_DIR=$env:GITHUB_WORKSPACE\sfizz" `
+            "-DCPM_SOURCE_CACHE=$env:GITHUB_WORKSPACE\cpm-cache"
+          if ($LASTEXITCODE -ne 0) { throw "CMake setup failed." }
+
+      - name: Build BandSketch and the check tools (Release)
+        run: |
+          cmake --build BandSketch\build --config Release --parallel `
+            --target BandSketch DrumsCheck TakesCheck TunerCheck PitchCheck ExportCheck LatencyCheck
+          if ($LASTEXITCODE -ne 0) { throw "The build failed." }
+
+      - name: Run the checks
+        run: |
+          $failed = @()
+          foreach ($tool in 'DrumsCheck', 'TakesCheck', 'TunerCheck', 'PitchCheck', 'ExportCheck', 'LatencyCheck') {
+            $exe = Get-ChildItem "BandSketch\build" -Recurse -Filter "$tool.exe" | Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
+            if (-not $exe) { $failed += "$tool (not built)"; continue }
+            Write-Host "--- $tool" -ForegroundColor Cyan
+            Push-Location $env:RUNNER_TEMP
+            & $exe.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $tool }
+            Pop-Location
+          }
+          if ($failed) { throw "Checks failed: $($failed -join ', ')" }
+
+      - name: Get the sounds (piano and Acoustic Kit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:SOUNDS_TAG --repo $env:GITHUB_REPOSITORY --pattern $env:SOUNDS_ZIP --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't download $env:SOUNDS_ZIP from the $env:SOUNDS_TAG release." }
+          $zip = Join-Path $env:RUNNER_TEMP $env:SOUNDS_ZIP
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:SOUNDS_SHA256) { throw "$env:SOUNDS_ZIP isn't the expected file (sha256 $hash)." }
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'sounds')
+
+      - name: Install Inno Setup (if it isn't there)
+        run: |
+          $found = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | ForEach-Object { Get-ChildItem $_ -Directory -Filter "Inno Setup*" -ErrorAction SilentlyContinue }
+          if (-not $found) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw "Couldn't install Inno Setup." } }
+
+      - name: Make the installer
+        run: |
+          & BandSketch\Installer\build-installer.ps1 -SoundsDir (Join-Path $env:RUNNER_TEMP 'sounds') -BuildDir "$env:GITHUB_WORKSPACE\BandSketch\build"
+
+      - name: Keep the installer with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: BandSketch-Setup
+          path: BandSketch/Installer/Output/*.exe
+          retention-days: 30
+
+      - name: Make a draft release (version tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          # Release notes: the newest section of CHANGELOG.md (from the first "## " heading to the next).
+          $lines = Get-Content BandSketch\CHANGELOG.md
+          $start = ($lines | Select-String '^## ' | Select-Object -First 1).LineNumber
+          $next = ($lines | Select-String '^## ' | Select-Object -Skip 1 -First 1).LineNumber
+          $notes = $lines[$start..($next - 2)] -join "`n"
+          $notes += "`n`n**Download:** the Setup.exe below. Needs Windows 10 or 11 (64-bit)."
+          $notesFile = Join-Path $env:RUNNER_TEMP 'notes.md'
+          [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
+          $title = "BandSketch " + ($lines[$start - 1] -replace '^## ', '')
+          $setup = Get-ChildItem BandSketch\Installer\Output\*.exe | Select-Object -First 1
+          gh release create $tag $setup.FullName --repo $env:GITHUB_REPOSITORY --draft --title $title --notes-file $notesFile
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't make the draft release." }
