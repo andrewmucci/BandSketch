@@ -1,0 +1,108 @@
+# What's new in BandSketch
+
+Every version of BandSketch, newest first. Download the latest from the
+[Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
+
+## 1.9 (18 December 2026): Song key
+
+- **Song key:** a KEY box in the top bar sets the key of your song.
+- **Suggest a key:** BandSketch listens to your song and suggests the key it's in.
+- **Pitch Correction follows the key:** it only pulls notes to ones that belong in
+  your song's key.
+
+## 1.8 (17 December 2026): Pitch Correction
+
+- **Pitch Correction:** one knob in the Smart Controls of any audio track pulls the
+  notes you sing to the nearest note. A little sounds natural and keeps your vibrato;
+  all the way gives the robotic "auto-tune" sound. Your recording itself is never
+  changed, and the setting is saved with the song.
+
+## 1.7 (16 December 2026): Arrange your tracks
+
+- **Move tracks:** drag a track by its name to move it up or down. Its recordings go
+  with it, and it can be undone.
+- **Fold tracks:** click the arrow next to a track's name to fold it to half height,
+  so the whole song fits on screen.
+- **The Mixer follows the track order.**
+
+## 1.6.1 (16 December 2026)
+
+- Recordings keep their timing and pitch when your speakers run at a different
+  sample rate (for example 48 kHz laptop speakers).
+- The sound reconnects by itself after the computer wakes from sleep.
+- Sennheiser Profile USB mic added to the known interfaces.
+
+## 1.6 (15 December 2026): Plug and play
+
+- **Plug and play:** plug in an audio interface or USB mic and BandSketch switches to
+  it by itself. If your interface's own ASIO driver is installed, it uses that.
+- **Known interfaces:** recordings line up on the beat the moment you plug in.
+- **Pick the input for each track** (In 1 / In 2): guitar on one, mic on the other.
+- **Famous drum beats** for the Drummer (Boom Bap, Funky Drummer, the "Amen" break,
+  Billie Jean and more), and adding 4 or 8 bars of drums at a time.
+
+## 1.5.1 (14 December 2026)
+
+- **Tempo lock:** once you've recorded, the tempo is locked so your takes never slide
+  out of time.
+- **Recording delay measurement:** for interfaces BandSketch doesn't know yet, it
+  offers once to measure the real delay (about 6 seconds).
+
+## 1.5 (14 December 2026): Tuner and MP3 export
+
+- **Built-in tuner:** click Tuner (or press T), pluck a string, and it turns green when
+  you're in tune.
+- **Export as MP3**, with **"Make it louder"** to bring your song up to streaming
+  loudness without distortion.
+- **Acoustic guitar presets.**
+- **Autosave:** a recovery copy every 2 minutes, offered back after a crash.
+
+## 1.4.1 (14 December 2026)
+
+- **Takes:** recording over a part keeps the old one; pick the best take from the
+  right-click menu.
+- Fix: choosing an audio device in Audio Settings no longer switches back to the old one.
+- The scroll wheel no longer changes sliders by accident; arrow keys move notes in the
+  Piano Roll.
+- BandSketch is now open source under the GNU AGPLv3.
+
+## 1.4 (13 December 2026): The Drummer
+
+- **The Drummer:** pick a style, slide Simple/Busy and Soft/Loud, and it plays along
+  with your song, with fills, crashes and an ending.
+- **New drum kits:** a recorded Acoustic Kit, plus Dance, Lo-Fi and Trap electronic kits.
+- Menus that fit each track type; samplers are saved with the song.
+
+## 1.3 (13 December 2026): New look
+
+- A fresh design: new transport bar with icons, track headers, a New Track chooser.
+- Interface size (Ctrl + / Ctrl -) and text size settings.
+- The window remembers where you left it.
+
+## 1.2 (13 December 2026): Mixer
+
+- **Mixer** with pan and a master fader.
+- **Volume automation** (press A, add points, smooth playback).
+- **MIDI export** of the song or a single region.
+- Fade in and fade out handles on audio regions.
+- Timeline zoom and scrolling.
+- The window fits the screen.
+
+## 1.1 (13 December 2026): Step Sequencer and Sampler
+
+- **Step Sequencer** for drawing drum patterns.
+- **Loop recording with takes** for audio and MIDI.
+- **Sampler:** make an instrument from any recorded sound.
+- Track colours.
+
+## 1.0 (12 December 2026): First release
+
+- Record audio on as many tracks as you like, with undo and redo.
+- Record and edit MIDI from a keyboard, with quantize, sustain pedal and a Piano Roll.
+- Instruments: a recorded piano, Simple Keys, a built-in 808 bass and 808 drum machine,
+  plus your own SFZ instruments.
+- Smart Controls with presets, mute, solo and track meters.
+- Cycle (loop) a section, copy, paste and loop regions.
+- Drag and drop audio files (WAV, MP3, FLAC, AIFF, Ogg) into your song.
+- Export your song as a WAV file.
+- A Windows installer that needs no admin password.

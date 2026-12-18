@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://andrewmucci.github.io/BandSketch/sitemap.xml
