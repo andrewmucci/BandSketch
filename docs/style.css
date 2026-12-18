@@ -27,14 +27,25 @@ a:hover { text-decoration: none; }
 
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 
-/* Top bar */
-.top { border-bottom: 1px solid var(--border); background: var(--surface); }
+/* Top bar: stays at the top while you scroll */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid var(--border);
+  background: rgba(28, 29, 33, 0.92);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
 .top-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; }
-.brand { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; text-decoration: none; font-size: 18px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; text-decoration: none; font-size: 18px; white-space: nowrap; }
 .brand img { border-radius: 6px; }
-nav { display: flex; gap: 20px; }
-nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
-nav a:hover { color: var(--text); }
+nav { display: flex; align-items: center; gap: 20px; }
+nav a { color: var(--muted); text-decoration: none; font-size: 15px; white-space: nowrap; }
+nav a:hover, nav a[aria-current="page"] { color: var(--text); }
+nav a.nav-btn { background: var(--play); color: #08130c; font-weight: 700; padding: 6px 14px; border-radius: 8px; }
+nav a.nav-btn:hover { background: #3fd677; color: #08130c; }
+[id] { scroll-margin-top: 72px; }
 
 /* Hero */
 .hero { text-align: center; padding: 56px 0 24px; }
@@ -91,12 +102,67 @@ code { background: var(--raised); padding: 1px 6px; border-radius: 4px; font-siz
 
 .final { text-align: center; padding: 56px 20px; }
 
-.foot { border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; padding-top: 20px; padding-bottom: 32px; }
+/* Guide cards on the home page */
+.guides { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.guides a {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  text-decoration: none;
+  color: var(--text);
+}
+.guides a:hover { border-color: var(--accent); }
+.guides strong { display: block; font-size: 17px; margin-bottom: 4px; }
+.guides span { color: var(--muted); font-size: 15px; }
+
+/* Guide and FAQ pages */
+.article { max-width: 760px; margin: 0 auto; padding: 40px 20px 24px; }
+.article h1 { font-size: clamp(28px, 4.5vw, 40px); margin: 0 0 12px; text-align: left; }
+.article .lead { margin: 0 0 28px; text-align: left; }
+.article h2 { margin-top: 40px; font-size: clamp(22px, 3vw, 27px); }
+.article h3 { margin-top: 24px; }
+.article p, .article li { color: #d3d6dd; }
+.article li { margin-bottom: 8px; }
+.article strong { color: var(--text); }
+.article .shot { margin: 8px 0 28px; }
+.crumbs { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+.crumbs a { color: var(--muted); }
+.tip { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 18px; margin: 20px 0; }
+.tip p { margin: 0; }
+.box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  margin: 40px 0 8px;
+  text-align: center;
+}
+.box h2 { margin: 0 0 8px; }
+.box p { margin: 0 0 18px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; font-size: 16px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 14px; }
+.table-wrap { overflow-x: auto; }
+details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
+details summary { cursor: pointer; font-weight: 600; font-size: 17px; }
+details[open] summary { margin-bottom: 8px; }
+details p { margin: 8px 0 0; }
+
+.foot { border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; padding-top: 24px; padding-bottom: 32px; margin-top: 24px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
+.foot-links a { color: var(--muted); }
+.foot-links a:hover { color: var(--text); }
 
 @media (max-width: 720px) {
   .two { grid-template-columns: 1fr; gap: 8px; }
   nav { gap: 14px; }
-  nav a[href="#features"] { display: none; }
+  nav .wide { display: none; }
+  .brand { font-size: 16px; }
   .hero { padding-top: 36px; }
   .btn { display: block; }
+}
+@media (max-width: 360px) {
+  .brand span { display: none; }
 }
