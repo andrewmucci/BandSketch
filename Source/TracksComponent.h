@@ -174,6 +174,7 @@ private:
         int inputChannel = 0; // 0 = Input 1, 1 = Input 2
         bool folded = false;
         float pitchCorrection = 0.0f; // the Pitch Correction knob (0 = off)
+        bool pitchLimitToKey = true;  // ...and its "Limit to key" switch
     };
 
     struct InstrumentState

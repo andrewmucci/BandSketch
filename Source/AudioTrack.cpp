@@ -364,6 +364,7 @@ const AudioClip& AudioTrack::getClipToPlay (const AudioRegion& region) const
 std::shared_ptr<const AudioClip> AudioTrack::findClipNeedingCorrection() const
 {
     const float amount = pitchCorrection.load();
+    const int key = pitchKey.load();
     if (amount <= 0.0f)
         return nullptr;
 
@@ -371,17 +372,22 @@ std::shared_ptr<const AudioClip> AudioTrack::findClipNeedingCorrection() const
     for (const auto& region : regions)
     {
         const bool ready = std::any_of (corrections.begin(), corrections.end(), [&] (const Correction& correction)
-                                        { return correction.original == region.clip && correction.amount == amount; });
+                                        { return correction.original == region.clip && correction.amount == amount && correction.key == key; });
         if (! ready)
             return region.clip;
     }
     return nullptr;
 }
 
-std::shared_ptr<const AudioClip> AudioTrack::makeCorrectedClip (const AudioClip& clip, float amount)
+std::shared_ptr<const AudioClip> AudioTrack::makeCorrectedClip (const AudioClip& clip, float amount, int key)
 {
     PitchCorrector::Settings settings;
     settings.amount = amount;
+    if (key >= 0 && key < 24)
+    {
+        settings.keyRoot = key % 12;
+        settings.minorKey = key >= 12;
+    }
 
     const int numChannels = clip.audio.getNumChannels(), length = clip.audio.getNumSamples();
     std::vector<const float*> channels;
@@ -395,7 +401,8 @@ std::shared_ptr<const AudioClip> AudioTrack::makeCorrectedClip (const AudioClip&
     return std::make_shared<const AudioClip> (std::move (audio), clip.sampleRate);
 }
 
-void AudioTrack::setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected, float amount)
+void AudioTrack::setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected,
+                                   float amount, int key)
 {
     if (original == nullptr || corrected == nullptr)
         return;
@@ -408,10 +415,11 @@ void AudioTrack::setCorrectedClip (std::shared_ptr<const AudioClip> original, st
             {
                 std::swap (correction.corrected, corrected); // (the old copy is freed after unlocking)
                 correction.amount = amount;
+                correction.key = key;
                 return;
             }
         }
-        corrections.push_back ({ std::move (original), std::move (corrected), amount });
+        corrections.push_back ({ std::move (original), std::move (corrected), amount, key });
     }
 }
 
@@ -441,9 +449,10 @@ void AudioTrack::correctEverythingNow()
     for (int attempts = 0; attempts <= AudioTrackList::maxTracks * 64; ++attempts) // (a limit, just in case)
     {
         const float amount = pitchCorrection.load();
+        const int key = pitchKey.load();
         auto clip = findClipNeedingCorrection();
         if (clip == nullptr)
             return;
-        setCorrectedClip (clip, makeCorrectedClip (*clip, amount), amount);
+        setCorrectedClip (clip, makeCorrectedClip (*clip, amount, key), amount, key);
     }
 }

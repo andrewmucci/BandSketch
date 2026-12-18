@@ -69,6 +69,8 @@ MainComponent::MainComponent()
         return false;
     };
     positionDisplay.onTimeSignatureChanged = [this] (int, int) { markSongChanged(); repaint(); };
+    positionDisplay.onKeyChanged = [this] { markSongChanged(); }; // (pitch correction follows it: see updatePitchCorrection)
+    positionDisplay.onSuggestKey = [this] { suggestSongKey(); };
     positionDisplay.onEditingFinished = [this] { grabKeyboardFocus(); };
 
     // Count-in: an on/off pill, right next to the click (in the position display).
@@ -380,6 +382,8 @@ MainComponent::~MainComponent()
     stopTimer();
     if (pitchThread.joinable())
         pitchThread.join(); // (a recording being pitch-corrected: at most a second or two)
+    if (keyThread.joinable())
+        keyThread.join();   // (listening for the song's key: a few seconds at most)
     removeRecoveryCopy (false); // a normal close: nothing to recover next time
     deviceManager.removeMidiInputDeviceCallback ({}, this);
     deviceManager.removeChangeListener (this);
@@ -1137,6 +1141,7 @@ void MainComponent::applySong (const SongState& song)
     transport.bpm = song.bpm;
     transport.timeSigNumerator = song.timeSigNumerator;
     transport.timeSigDenominator = song.timeSigDenominator;
+    transport.songKey = song.key;
 
     tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
     transport.cycleEnabled = song.cycleEnabled;
@@ -1273,6 +1278,7 @@ SongState MainComponent::makeSongState() const
     song.bpm = transport.bpm;
     song.timeSigNumerator = transport.timeSigNumerator;
     song.timeSigDenominator = transport.timeSigDenominator;
+    song.key = transport.songKey;
     song.tracks = tracksBody.getSongTracks();
     song.instrumentTracks = tracksBody.getSongInstrumentTracks();
     song.trackOrder = tracksBody.getTrackOrder();
@@ -1442,6 +1448,7 @@ void MainComponent::timerCallback()
     updateQuantizeControls();
     updateSmartControls();
     updatePitchCorrection();
+    updateKeySuggestion();
     drummerPanel.setFillsLoop (tracksBody.willFillLoop());
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
@@ -1916,9 +1923,16 @@ void MainComponent::updatePitchCorrection()
         pitchThread.join();
         for (int track = 0; track < audioTracks.size(); ++track)
             if (audioTracks[track].id == pitchJob->trackId)
-                audioTracks[track].setCorrectedClip (pitchJob->clip, pitchJob->result, pitchJob->amount);
+                audioTracks[track].setCorrectedClip (pitchJob->clip, pitchJob->result, pitchJob->amount, pitchJob->key);
         pitchJob.reset();
     }
+
+    // Which key each track corrects to: the song's, if it has one and the
+    // track's "Limit to key" is on; otherwise any note. (Changing either
+    // makes the recordings get corrected again, below.)
+    const int songKey = transport.songKey.load();
+    for (int track = 0; track < audioTracks.size(); ++track)
+        audioTracks[track].pitchKey = SongKey::isSet (songKey) && audioTracks[track].pitchLimitToKey.load() ? songKey : SongKey::notSet;
 
     for (int track = 0; track < audioTracks.size(); ++track)
     {
@@ -1929,10 +1943,11 @@ void MainComponent::updatePitchCorrection()
             pitchJob = std::make_unique<PitchJob>();
             pitchJob->trackId = audioTrack.id;
             pitchJob->amount = audioTrack.pitchCorrection.load();
+            pitchJob->key = audioTrack.pitchKey.load();
             pitchJob->clip = std::move (clip);
             pitchThread = std::thread ([job = pitchJob.get()]
             {
-                job->result = AudioTrack::makeCorrectedClip (*job->clip, job->amount);
+                job->result = AudioTrack::makeCorrectedClip (*job->clip, job->amount, job->key);
                 job->done = true;
             });
             return;
@@ -1940,11 +1955,122 @@ void MainComponent::updatePitchCorrection()
     }
 }
 
+void MainComponent::suggestSongKey()
+{
+    if (keyJob != nullptr)
+        return; // already listening
+
+    auto job = std::make_unique<KeyJob>();
+
+    // What every audio track plays (just the part each region plays)...
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            job->recordings.push_back ({ region.clip, region.clipOffset, region.length });
+
+    // ...and the notes of the instrument tracks (not drums: they have no key).
+    const double secondsPerBeat = 60.0 / transport.bpm.load();
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        if (tracksBody.isDrumTrack (index))
+            continue;
+        for (const auto& region : instrumentTracks[index].midi.getRegions())
+            if (region.notes != nullptr)
+                for (const auto& note : *region.notes)
+                    if (! note.isPedal() && note.startBeat >= region.contentOffset && note.startBeat < region.contentOffset + region.length)
+                        job->finder.addNote (note.noteNumber, note.lengthInBeats * secondsPerBeat);
+    }
+
+    if (job->recordings.empty() && job->finder.getTotalSeconds() < 2.0)
+    {
+        offerKey ({}); // nothing to listen to
+        return;
+    }
+
+    showStatusMessage ("Listening to your song for its key...");
+    keyJob = std::move (job);
+    keyThread = std::thread ([job = keyJob.get()]
+    {
+        for (const auto& piece : job->recordings)
+        {
+            const auto& audio = piece.clip->audio;
+            const auto start = juce::jlimit ((juce::int64) 0, (juce::int64) audio.getNumSamples(), piece.start);
+            const auto length = juce::jlimit ((juce::int64) 0, (juce::int64) audio.getNumSamples() - start, piece.length);
+            job->finder.addRecording (audio.getReadPointer (0, (int) start), (int) length, piece.clip->sampleRate);
+        }
+        job->result = job->finder.guess();
+        job->done = true;
+    });
+}
+
+void MainComponent::updateKeySuggestion()
+{
+    if (keyJob == nullptr || ! keyJob->done.load())
+        return;
+    keyThread.join();
+    const auto guess = keyJob->result;
+    keyJob.reset();
+    offerKey (guess);
+}
+
+void MainComponent::offerKey (const KeyFinder::Guess& guess)
+{
+    if (! SongKey::isSet (guess.key))
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::InfoIcon)
+                                          .withTitle ("Song key")
+                                          .withMessage ("BandSketch couldn't hear a clear key yet. Record some singing or playing "
+                                                        "first (drums on their own don't have a key).\n\n"
+                                                        "If you know the key, pick it from KEY at the top.")
+                                          .withButton ("OK", 0)
+                                          .withAssociatedComponent (this),
+                                      nullptr);
+        return;
+    }
+
+    // Not sure (a weak match), or two keys fit about equally well? Then offer both.
+    const bool unsure = guess.match < 0.45;
+    const bool offerBoth = (unsure || guess.closeCall) && SongKey::isSet (guess.runnerUp);
+    const auto best = SongKey::name (guess.key), next = SongKey::name (guess.runnerUp);
+
+    juce::String message;
+    if (unsure && offerBoth)
+        message << "BandSketch isn't sure about this one. Its best guesses are " << best << " and " << next << ".\n\n"
+                << "If you know the song's chords, picking the key yourself from the KEY menu is best.";
+    else if (offerBoth)
+        message << "Your song sounds like " << best << ", or possibly " << next << ".";
+    else
+        message << "Your song sounds like " << best << ".";
+    message << "\n\nPitch Correction will keep sung notes in the key you choose.";
+
+    enum { cancelButton = 0, bestButton = 1, nextButton = 2 };
+    auto options = juce::MessageBoxOptions()
+                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                       .withTitle ("Song key")
+                       .withMessage (message)
+                       .withButton ("Use " + best, bestButton);
+    if (offerBoth)
+        options = options.withButton ("Use " + next, nextButton);
+    options = options.withButton ("Cancel", cancelButton).withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [safeThis = juce::Component::SafePointer<MainComponent> (this), guess] (int result)
+    {
+        if (safeThis == nullptr)
+            return;
+        if (result == bestButton)
+            safeThis->positionDisplay.setKey (guess.key);
+        else if (result == nextButton)
+            safeThis->positionDisplay.setKey (guess.runnerUp);
+    });
+}
+
 //==============================================================================
 // Smart Controls
 
 void MainComponent::updateSmartControls()
 {
+    smartControls.setSongKey (transport.songKey.load()); // (cheap when it hasn't changed)
+
     // The panel follows the selected (record) track. A Drums track shows the
     // Drummer instead (unless you asked for its Sound).
     const int track = tracksBody.getRecordTrackIndex();
@@ -1967,7 +2093,7 @@ void MainComponent::updateSmartControls()
         smartControls.showTrack (instrumentTracks[index].name, instrumentTracks[index].colour, &instrumentTracks[index].effects);
     else if (track >= 0 && track < audioTracks.size())
         smartControls.showTrack (audioTracks[track].name, audioTracks[track].colour, &audioTracks[track].effects,
-                                 &audioTracks[track].pitchCorrection);
+                                 &audioTracks[track].pitchCorrection, &audioTracks[track].pitchLimitToKey);
     else
         smartControls.showTrack ({}, Theme::textMuted, nullptr);
 }

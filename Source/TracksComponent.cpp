@@ -669,7 +669,7 @@ TracksComponent::TrackState TracksComponent::getTrackState (int trackIndex) cons
     return { track.id, track.name, track.volume.load(), track.muted.load(), track.soloed.load(),
              track.effects.getAllKnobs(), track.getRegions(), track.colour, track.pan.load(),
              track.volumeAutomation.getPoints(), track.showAutomation, track.inputChannel.load(), track.folded,
-             track.pitchCorrection.load() };
+             track.pitchCorrection.load(), track.pitchLimitToKey.load() };
 }
 
 void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
@@ -689,6 +689,7 @@ void TracksComponent::setTrackState (int trackIndex, const TrackState& state)
     track.inputChannel = state.inputChannel;
     track.folded = state.folded;
     track.pitchCorrection = state.pitchCorrection;
+    track.pitchLimitToKey = state.pitchLimitToKey;
 
     // dontSendNotification: we're SHOWING the settings, not changing them.
     auto& header = audioHeaders[(size_t) trackIndex];
@@ -768,7 +769,7 @@ std::vector<SongState::Track> TracksComponent::getSongTracks() const
     for (int i = 0; i < audioTracks.size(); ++i)
     {
         const auto state = getTrackState (i);
-        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.inputChannel, state.folded, state.pitchCorrection });
+        tracks.push_back ({ state.name, state.volume, state.regions, state.knobs, state.muted, state.soloed, state.colour, state.pan, state.volumeAutomation, state.inputChannel, state.folded, state.pitchCorrection, state.pitchLimitToKey });
     }
 
     return tracks;
@@ -803,7 +804,7 @@ void TracksComponent::setSongTracks (const SongState& song)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                             loaded.smartControls, loaded.regions, loaded.colour, loaded.pan,
                             loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.inputChannel, loaded.folded,
-                            loaded.pitchCorrection });
+                            loaded.pitchCorrection, loaded.pitchLimitToKey });
 
     if (tracks.empty()) // (a song always has at least one audio track)
         tracks.push_back ({ nextTrackId++, "Audio 1" });

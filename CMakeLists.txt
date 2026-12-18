@@ -71,6 +71,7 @@ target_sources(BandSketch PRIVATE
     Source/DrummerPanel.cpp
     Source/PitchDetector.cpp
     Source/PitchCorrector.cpp
+    Source/KeyFinder.cpp
     Source/TunerPanel.cpp
     Source/LatencyMeasurer.cpp
     Source/RecordingDelayPanel.cpp
@@ -159,7 +160,7 @@ target_link_libraries(TunerCheck
 #   cmake --build build --config Release --target PitchCheck
 juce_add_console_app(PitchCheck PRODUCT_NAME "PitchCheck")
 set_target_properties(PitchCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-target_sources(PitchCheck PRIVATE Tools/PitchCheck.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_sources(PitchCheck PRIVATE Tools/PitchCheck.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp Source/KeyFinder.cpp)
 target_compile_features(PitchCheck PRIVATE cxx_std_20)
 target_compile_definitions(PitchCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(PitchCheck

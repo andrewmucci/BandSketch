@@ -3,8 +3,8 @@
 //   IconButton      - a round-cornered button that draws an icon (play, record, cycle...)
 //   PositionDisplay - the "LCD" in the middle: bar.beat, tempo, time signature and the
 //                     click (metronome) with its beat lights. Drag or double-click the tempo
-//                     to change it, click the time signature to pick another, click CLICK
-//                     to turn the metronome on or off.
+//                     to change it, click the time signature or key to pick another, click
+//                     CLICK to turn the metronome on or off.
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Transport.h"
@@ -45,6 +45,8 @@ public:
     std::function<void (int, int)> onTimeSignatureChanged; // numerator, denominator (already set too)
     std::function<void()> onEditingFinished;               // hand the keyboard back to the main window
     std::function<void()> onClickToggled;                  // the metronome was switched (already set too)
+    std::function<void()> onKeyChanged;                    // the song's key was picked (already set too)
+    std::function<void()> onSuggestKey;                    // "Suggest a key from my song" was chosen
 
     // Does the song have recordings? Then the tempo is locked: recordings can't
     // speed up or slow down, so a new tempo would pull them off the beat. Dragging
@@ -52,6 +54,9 @@ public:
     std::function<bool()> isTempoLocked;
 
     void refresh(); // ~30 times a second: repaints only if what's shown changed
+
+    // Sets the song's key (as if picked from the menu: calls onKeyChanged).
+    void setKey (int key);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -63,21 +68,22 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
-    static constexpr int preferredWidth = 340;
+    static constexpr int preferredWidth = 420;
 
 private:
-    enum class Part { none, position, tempo, timeSignature, click };
+    enum class Part { none, position, tempo, timeSignature, key, click };
     Part partAt (juce::Point<int>) const;
     void setTempo (double bpm);
     void startTypingTempo();
     void finishTypingTempo (bool keep);
     void showTimeSignatureMenu();
+    void showKeyMenu();
     bool tempoLocked() const { return isTempoLocked && isTempoLocked(); }
     void askToChangeLockedTempo();
     bool askingAboutTempo = false;
 
     Transport& transport;
-    juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea, clickArea;
+    juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea, keyArea, clickArea;
     Part hovered = Part::none;
     bool draggingTempo = false;
     double dragStartTempo = 120.0;

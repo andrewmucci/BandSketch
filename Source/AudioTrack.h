@@ -166,16 +166,20 @@ public:
     // MainComponent asks which recording is next, corrects it on another thread
     // and hands the copy back. Playback then plays the corrected copy instead.
     std::atomic<float> pitchCorrection { 0.0f };
+    std::atomic<bool> pitchLimitToKey { true }; // the "Limit to key" switch: only notes in the song's key
+    std::atomic<int> pitchKey { -1 };           // the key it actually uses (-1 = any note); MainComponent
+                                                // sets it from the song's key and the switch
 
-    // A recording that still needs correcting at the current amount (nullptr = all ready).
+    // A recording that still needs correcting at the current amount and key (nullptr = all ready).
     std::shared_ptr<const AudioClip> findClipNeedingCorrection() const;
 
     // Makes a corrected copy. Slow (about a second per 2 minutes of recording):
     // never on the audio thread.
-    static std::shared_ptr<const AudioClip> makeCorrectedClip (const AudioClip& clip, float amount);
+    static std::shared_ptr<const AudioClip> makeCorrectedClip (const AudioClip& clip, float amount, int key);
 
     // Hands back a finished copy (it plays from now on).
-    void setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected, float amount);
+    void setCorrectedClip (std::shared_ptr<const AudioClip> original, std::shared_ptr<const AudioClip> corrected,
+                           float amount, int key);
 
     // Lets go of copies of recordings no longer on the track (or all of them, when it's off).
     void forgetUnusedCorrections();
@@ -201,6 +205,7 @@ private:
     {
         std::shared_ptr<const AudioClip> original, corrected;
         float amount = 0.0f;
+        int key = -1;
     };
     std::vector<Correction> corrections;
 

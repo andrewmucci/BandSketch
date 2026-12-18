@@ -10,6 +10,7 @@
 
 #include "../Source/PitchCorrector.h"
 #include "../Source/PitchDetector.h"
+#include "../Source/KeyFinder.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
 #include <iostream>
@@ -269,6 +270,70 @@ namespace
             check (std::abs (cents (measure (out[0], rate, 0.9, 1.0, 440.0), 440.0)) < 3.0, "and it's in tune");
         }
 
+        std::cout << "Song key: names\n";
+        {
+            bool roundTrip = true;
+            for (int key = 0; key < 24; ++key)
+                roundTrip = roundTrip && SongKey::fromName (SongKey::name (key)) == key;
+            check (roundTrip, "every key's name reads back as the same key");
+            check (SongKey::name (13) == "C# minor" && SongKey::shortName (13) == "C#m" && SongKey::name (10) == "Bb major"
+                       && SongKey::shortName (8) == "Ab" && SongKey::name (SongKey::notSet).isEmpty(),
+                   "spelled the usual way: C# minor (C#m), Bb major, Ab");
+            check (SongKey::fromName ("nonsense") == SongKey::notSet, "anything else reads as not set");
+        }
+
+        std::cout << "Song key: guessing from notes\n";
+        {
+            const auto guessFrom = [] (std::initializer_list<std::pair<int, double>> notes)
+            {
+                KeyFinder finder;
+                for (auto [note, length] : notes)
+                    finder.addNote (note, length);
+                return finder.guess();
+            };
+            // "Twinkle Twinkle" in C: C C G G A A G, F F E E D D C.
+            const auto twinkle = guessFrom ({ { 60, .5 }, { 60, .5 }, { 67, .5 }, { 67, .5 }, { 69, .5 }, { 69, .5 }, { 67, 1 },
+                                              { 65, .5 }, { 65, .5 }, { 64, .5 }, { 64, .5 }, { 62, .5 }, { 62, .5 }, { 60, 1 } });
+            check (twinkle.key == 0, "a tune in C major: " + SongKey::name (twinkle.key) + " (match " + juce::String (twinkle.match, 2) + ")");
+
+            // A minor: leaning on A, C and E, with the G# that minor tunes use going home.
+            const auto minorTune = guessFrom ({ { 57, 1 }, { 60, .5 }, { 64, 1 }, { 62, .5 }, { 60, .5 }, { 59, .5 }, { 56, .5 },
+                                                { 57, 1.5 }, { 64, 1 }, { 65, .5 }, { 64, .5 }, { 62, .5 }, { 60, .5 }, { 59, .5 }, { 57, 2 } });
+            check (minorTune.key == 21, "a tune in A minor: " + SongKey::name (minorTune.key) + " (match " + juce::String (minorTune.match, 2) + ")");
+
+            // E major's scale and chords, from a "piano track".
+            const auto eMajor = guessFrom ({ { 64, 2 }, { 68, 1 }, { 71, 1.5 }, { 66, .5 }, { 69, 1 }, { 73, .5 }, { 75, .5 },
+                                             { 76, 2 }, { 71, 1 }, { 63, .5 }, { 64, 2 } });
+            check (eMajor.key == 4, "chords in E major: " + SongKey::name (eMajor.key));
+
+            check (guessFrom ({ { 60, 0.5 } }).key == SongKey::notSet, "half a second of one note: too little to say");
+        }
+
+        std::cout << "Song key: guessing from a sung recording\n";
+        {
+            // Sung notes of E minor: E G B A G F# E (a few seconds).
+            std::vector<float> sung;
+            for (double f : { 329.63, 392.0, 493.88, 440.0, 392.0, 369.99, 329.63, 246.94, 329.63 })
+            {
+                const auto note = voice (f, rate, 0.0, 0.05, 0.45, 0.05);
+                sung.insert (sung.end(), note.begin(), note.end());
+            }
+            KeyFinder finder;
+            finder.addRecording (sung.data(), (int) sung.size(), rate);
+            const auto guess = finder.guess();
+            check (guess.key == 16 || (guess.closeCall && guess.runnerUp == 16),
+                   "an E minor tune: " + SongKey::name (guess.key) + (guess.closeCall ? " or " + SongKey::name (guess.runnerUp) : juce::String())
+                       + " (" + juce::String (finder.getTotalSeconds(), 1) + " s of notes heard)");
+
+            std::mt19937 random (3);
+            std::normal_distribution<float> noise (0.0f, 0.1f);
+            std::vector<float> drums ((size_t) (rate * 4.0));
+            for (auto& v : drums) v = noise (random);
+            KeyFinder noiseFinder;
+            noiseFinder.addRecording (drums.data(), (int) drums.size(), rate);
+            check (noiseFinder.guess().key == SongKey::notSet, "noise (like drums): no key");
+        }
+
         std::cout << (failures == 0 ? "All checks passed.\n" : juce::String (failures) + " check(s) FAILED.\n");
         return failures == 0 ? 0 : 1;
     }
@@ -334,8 +399,31 @@ namespace
     }
 }
 
+// PitchCheck.exe key a.wav b.wav ...: the key those recordings suggest.
+int guessKey (int argc, char** argv)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    KeyFinder finder;
+    for (int i = 2; i < argc; ++i)
+    {
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (juce::File (juce::String::fromUTF8 (argv[i]))));
+        if (reader == nullptr) { std::cout << "Can't read " << argv[i] << "\n"; return 1; }
+        juce::AudioBuffer<float> buffer ((int) reader->numChannels, (int) reader->lengthInSamples);
+        reader->read (&buffer, 0, buffer.getNumSamples(), 0, true, true);
+        finder.addRecording (buffer.getReadPointer (0), buffer.getNumSamples(), reader->sampleRate);
+    }
+    const auto guess = finder.guess();
+    std::cout << juce::String (finder.getTotalSeconds(), 1) << " s of notes. Sounds like " << SongKey::name (guess.key)
+              << " (match " << juce::String (guess.match, 2) << "); next best " << SongKey::name (guess.runnerUp)
+              << " (" << juce::String (guess.runnerUpMatch, 2) << ")" << (guess.closeCall ? ", a close call" : "") << "\n";
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
+    if (argc >= 3 && juce::String (argv[1]) == "key")
+        return guessKey (argc, argv);
     if (argc >= 4)
         return correctFile (juce::File (juce::String::fromUTF8 (argv[1])), juce::File (juce::String::fromUTF8 (argv[2])),
                             (float) juce::String (argv[3]).getDoubleValue(), argc >= 5 ? juce::String (argv[4]) : juce::String());

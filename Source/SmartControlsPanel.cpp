@@ -1,5 +1,6 @@
 #include "SmartControlsPanel.h"
 #include "Theme.h"
+#include "KeyFinder.h"
 
 namespace
 {
@@ -85,6 +86,22 @@ SmartControlsPanel::SmartControlsPanel()
         }
     };
 
+    // Limit to key: only pull to notes in the song's key (set at the top, next to TIME).
+    addChildComponent (limitToKeyButton);
+    limitToKeyButton.setWantsKeyboardFocus (false);
+    limitToKeyButton.setTooltip ("On: notes are only pulled to notes in the song's key, so a note sung\n"
+                                 "between two isn't sent to one that doesn't belong in the song.\n"
+                                 "Off: the nearest of all 12 notes.");
+    limitToKeyButton.onClick = [this]
+    {
+        if (shownLimitToKey != nullptr)
+        {
+            shownLimitToKey->store (limitToKeyButton.getToggleState());
+            if (onKnobChanged)
+                onKnobChanged();
+        }
+    };
+
     addAndMakeVisible (resetButton);
     resetButton.setWantsKeyboardFocus (false);
     resetButton.onClick = [this]
@@ -140,9 +157,24 @@ void SmartControlsPanel::setDrummerButtonVisible (bool shouldShow)
     }
 }
 
-void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects,
-                                    std::atomic<float>* pitchCorrection)
+void SmartControlsPanel::setSongKey (int key)
 {
+    if (key == songKey)
+        return;
+    songKey = key;
+    limitToKeyButton.setEnabled (SongKey::isSet (key));
+    repaint (keyNoteArea);
+}
+
+void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colour newTrackColour, TrackEffects* effects,
+                                    std::atomic<float>* pitchCorrection, std::atomic<bool>* limitToKey)
+{
+    shownLimitToKey = limitToKey;
+    if (limitToKey != nullptr)
+        limitToKeyButton.setToggleState (limitToKey->load(), juce::dontSendNotification);
+    limitToKeyButton.setEnabled (SongKey::isSet (songKey));
+    limitToKeyButton.setVisible (pitchCorrection != nullptr && limitToKey != nullptr && effects != nullptr);
+
     trackName = newTrackName;
     trackColour = newTrackColour;
     shownEffects = effects;
@@ -206,6 +238,13 @@ void SmartControlsPanel::paint (juce::Graphics& g)
         const auto knobArea = pitchKnob.getBounds().expanded (12, 0); // (the name may be wider than the knob)
         g.drawText ("Pitch Correction", knobArea.withY (knobArea.getBottom()).withHeight (20), juce::Justification::centred);
     }
+    if (limitToKeyButton.isVisible())
+    {
+        g.setColour (Theme::textMuted);
+        g.drawFittedText (SongKey::isSet (songKey) ? "Song key: " + SongKey::name (songKey)
+                                                   : juce::String ("No song key yet: pick it\nfrom KEY at the top"),
+                          keyNoteArea, juce::Justification::topLeft, 2);
+    }
 }
 
 void SmartControlsPanel::resized()
@@ -232,5 +271,11 @@ void SmartControlsPanel::resized()
     {
         area.removeFromLeft (8); // a little gap: it's a different kind of knob
         pitchKnob.setBounds (area.removeFromLeft (knobWidth).reduced (12, 0));
+
+        // The switch and the song's key, beside the knob.
+        auto column = area.removeFromLeft (juce::jmin (180, area.getWidth())).withTrimmedLeft (4);
+        auto middle = column.withSizeKeepingCentre (column.getWidth(), 56);
+        limitToKeyButton.setBounds (middle.removeFromTop (26));
+        keyNoteArea = middle.withTrimmedLeft (4);
     }
 }

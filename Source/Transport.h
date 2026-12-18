@@ -21,6 +21,7 @@ struct Transport
     std::atomic<double> bpm { 120.0 };
     std::atomic<int> timeSigNumerator { 4 };   // top number: clicks per bar
     std::atomic<int> timeSigDenominator { 4 }; // bottom number: 4 = quarter-note clicks, 8 = eighth-note clicks
+    std::atomic<int> songKey { -1 };           // the song's key: -1 = not set (see SongKey in KeyFinder.h)
 
     std::atomic<double> startPosition { 0.0 };       // where Play starts (set by clicking the ruler)
     std::atomic<double> recordStartPosition { 0.0 }; // where the current recording begins

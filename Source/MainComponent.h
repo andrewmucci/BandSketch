@@ -30,6 +30,7 @@
 #include "PianoRollComponent.h"
 #include "StepSequencerComponent.h"
 #include "SongFile.h"
+#include "KeyFinder.h"
 #include <thread>
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -215,12 +216,29 @@ private:
     {
         int trackId = 0;
         float amount = 0.0f;
+        int key = -1;
         std::shared_ptr<const AudioClip> clip, result;
         std::atomic<bool> done { false };
     };
     std::unique_ptr<PitchJob> pitchJob;
     std::thread pitchThread;
     void updatePitchCorrection();
+
+    // "Suggest a key from my song": listens to the recordings (and the notes of
+    // instrument tracks) on a background thread, then offers what it found.
+    struct KeyJob
+    {
+        struct Piece { std::shared_ptr<const AudioClip> clip; juce::int64 start = 0, length = 0; };
+        std::vector<Piece> recordings;
+        KeyFinder finder; // (the instrument tracks' notes are added before the thread starts)
+        KeyFinder::Guess result;
+        std::atomic<bool> done { false };
+    };
+    std::unique_ptr<KeyJob> keyJob;
+    std::thread keyThread;
+    void suggestSongKey();
+    void updateKeySuggestion();
+    void offerKey (const KeyFinder::Guess& guess);
 
     // The Drummer: takes Smart Controls' place when a Drums track is selected
     // (its "Sound" button shows the Smart Controls instead).

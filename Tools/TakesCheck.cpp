@@ -212,6 +212,19 @@ int main()
         check (std::abs (on - 440) <= 1, "on: plays it corrected to A (440 Hz)");
         check (std::abs (again - 452) <= 1, "off again: back to the recording");
         check (startOn == startOff && startAgain == startOff, "the sound starts at the same sample every time");
+
+        // Changing the key (or "Limit to key") means correcting again.
+        track.pitchCorrection = 1.0f;
+        track.correctEverythingNow();
+        const bool readyBefore = track.findClipNeedingCorrection() == nullptr;
+        track.pitchKey = 9; // A major
+        const bool needsAgain = track.findClipNeedingCorrection() == clip;
+        track.correctEverythingNow();
+        int startInKey = 0;
+        const int inKey = playAndCount (startInKey);
+        check (readyBefore && needsAgain, "a new key: the recording is corrected again");
+        std::cout << "        in A major: " << inKey << " Hz\n";
+        check (std::abs (inKey - 440) <= 1, "in A major it still lands on A");
     }
 
     std::cout << (failures == 0 ? "All checks passed.\n" : "Some checks FAILED.\n");

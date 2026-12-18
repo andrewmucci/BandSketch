@@ -1,4 +1,5 @@
 #include "SongFile.h"
+#include "KeyFinder.h"
 #include "TrackColours.h"
 #include <map>
 
@@ -283,6 +284,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     root.setAttribute ("bpm", song.bpm);
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
+    if (SongKey::isSet (song.key)) root.setAttribute ("key", SongKey::name (song.key)); // e.g. "C# minor"
     root.setAttribute ("cycleEnabled", song.cycleEnabled);
     if (! song.trackOrder.empty()) // the track order, top to bottom (e.g. "-1 0 -2 1")
     {
@@ -304,6 +306,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("colour", TrackColours::toText (track.colour));
         trackXml->setAttribute ("smartControls", knobsToText (track.smartControls));
         if (track.pitchCorrection > 0.0f) trackXml->setAttribute ("pitchCorrection", juce::String (track.pitchCorrection, 2));
+        if (! track.pitchLimitToKey) trackXml->setAttribute ("pitchLimitToKey", false);
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
         if (track.folded) trackXml->setAttribute ("folded", true);
@@ -409,6 +412,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.bpm = root->getDoubleAttribute ("bpm", 120.0);
     song.timeSigNumerator = root->getIntAttribute ("timeSigNumerator", 4);
     song.timeSigDenominator = root->getIntAttribute ("timeSigDenominator", 4);
+    song.key = SongKey::fromName (root->getStringAttribute ("key"));
     song.cycleEnabled = root->getBoolAttribute ("cycleEnabled");
     for (const auto& track : juce::StringArray::fromTokens (root->getStringAttribute ("trackOrder"), " ", ""))
         if (track.isNotEmpty())
@@ -437,6 +441,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.folded = trackXml->getBoolAttribute ("folded");
         track.pitchCorrection = juce::jlimit (0.0f, 1.0f, (float) trackXml->getDoubleAttribute ("pitchCorrection", 0.0));
+        track.pitchLimitToKey = trackXml->getBoolAttribute ("pitchLimitToKey", true);
         track.inputChannel = juce::jlimit (0, 1, trackXml->getIntAttribute ("input", 1) - 1);
 
         for (auto* regionXml : trackXml->getChildWithTagNameIterator ("Region"))

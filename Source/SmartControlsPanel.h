@@ -12,9 +12,13 @@ public:
     SmartControlsPanel();
 
     // Which track's knobs to show. (nullptr = none.) Audio tracks also get a
-    // Pitch Correction knob (pass the track's pitchCorrection); instruments don't.
+    // Pitch Correction knob and its "Limit to key" switch (pass the track's
+    // pitchCorrection and pitchLimitToKey); instruments don't.
     void showTrack (const juce::String& trackName, juce::Colour trackColour, TrackEffects* effects,
-                    std::atomic<float>* pitchCorrection = nullptr);
+                    std::atomic<float>* pitchCorrection = nullptr, std::atomic<bool>* limitToKey = nullptr);
+
+    // The song's key, shown under "Limit to key" (-1 = not set). Cheap to call often.
+    void setSongKey (int key);
     TrackEffects* getShownEffects() const { return shownEffects; }
 
     std::function<void()> onKnobChanged; // so MainComponent can mark the song as changed
@@ -30,6 +34,10 @@ private:
     std::array<juce::Slider, TrackEffects::numKnobs> knobs;
     juce::Slider pitchKnob; // Pitch Correction (audio tracks only)
     std::atomic<float>* shownPitchCorrection = nullptr;
+    juce::ToggleButton limitToKeyButton { "Limit to key" };
+    std::atomic<bool>* shownLimitToKey = nullptr;
+    int songKey = -1;
+    juce::Rectangle<int> keyNoteArea; // under the switch: "Song key: C# minor"
     juce::TextButton resetButton { "Reset" };
     juce::TextButton drummerButton { "Drummer" };
     juce::ComboBox presetMenu;

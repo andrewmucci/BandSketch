@@ -35,10 +35,12 @@ struct SongState
         int inputChannel = 0; // which input it records from: 0 = Input 1, 1 = Input 2
         bool folded = false;  // shown at half height
         float pitchCorrection = 0.0f; // the Pitch Correction knob: 0 = off ... 1 = snap to the note
+        bool pitchLimitToKey = true;  // ...only to notes in the song's key (when it has one)
     };
 
     double bpm = 120.0;
     int timeSigNumerator = 4;
+    int key = -1; // the song's key: -1 = not set (see SongKey in KeyFinder.h)
     int timeSigDenominator = 4;
     std::vector<Track> tracks;
     std::vector<int> trackOrder; // top to bottom: audio track i = i, instrument track k = -(k + 1) (empty = instruments first)
