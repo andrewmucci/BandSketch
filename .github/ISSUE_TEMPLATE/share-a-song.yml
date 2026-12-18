@@ -1,0 +1,76 @@
+name: Share a song made with BandSketch
+description: Made something in BandSketch? Share it, and it can be shown on the BandSketch website.
+title: "Song: "
+labels: ["song"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing! Songs that are approved are added to the
+        [Made with BandSketch](https://andrewmucci.github.io/BandSketch/songs/) page.
+
+        **Everything you write here is public**, so only include what you're happy for anyone to see.
+  - type: input
+    id: title
+    attributes:
+      label: Song title
+    validations:
+      required: true
+  - type: input
+    id: artist
+    attributes:
+      label: Artist name
+      description: How you'd like to be credited (a band or stage name is fine).
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to listen
+      description: YouTube, SoundCloud, Bandcamp, Spotify, or anywhere people can play it.
+      placeholder: https://
+    validations:
+      required: true
+  - type: dropdown
+    id: genre
+    attributes:
+      label: Style
+      options:
+        - Pop
+        - Rock
+        - Hip-hop / Rap
+        - R&B / Soul
+        - Electronic / Dance
+        - Lo-fi / Chill
+        - Acoustic / Folk / Singer-songwriter
+        - Metal / Punk
+        - Jazz / Blues / Funk
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: About the song
+      description: One or two sentences. What's it about, or how did you make it?
+    validations:
+      required: true
+  - type: checkboxes
+    id: used
+    attributes:
+      label: What did you use in BandSketch? (optional)
+      options:
+        - label: Recorded vocals
+        - label: Recorded guitar or another instrument
+        - label: The Drummer
+        - label: Step Sequencer
+        - label: A MIDI keyboard
+        - label: Pitch Correction
+        - label: Sampler
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Permission
+      options:
+        - label: I made this song (or I have the right to share it), and I'm happy for its title, my artist name, the link and my description to appear on the BandSketch website.
+          required: true

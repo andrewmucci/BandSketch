@@ -150,6 +150,18 @@ details summary { cursor: pointer; font-weight: 600; font-size: 17px; }
 details[open] summary { margin-bottom: 8px; }
 details p { margin: 8px 0 0; }
 
+/* Made with BandSketch */
+.songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin: 8px 0 24px; }
+.song { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; }
+.song h2 { font-size: 20px; margin: 0 0 4px; }
+.song p { margin: 0 0 10px; font-size: 16px; }
+.song .by { color: var(--muted); font-size: 14px; }
+.song .used { color: var(--muted); font-size: 14px; }
+.song .listen { margin-top: auto; align-self: flex-start; background: var(--raised); color: var(--text); text-decoration: none; font-weight: 600; padding: 8px 16px; border-radius: 8px; }
+.song .listen:hover { background: #2f3238; }
+.song.empty { border-style: dashed; grid-column: 1 / -1; }
+.song.empty .listen { background: var(--play); color: #08130c; }
+
 .foot { border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; padding-top: 24px; padding-bottom: 32px; margin-top: 24px; }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
 .foot-links a { color: var(--muted); }
