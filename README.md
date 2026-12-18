@@ -38,6 +38,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Pitch Correction:** one knob on any recorded track pulls the notes you sing to the
   nearest note. A little sounds natural and keeps your vibrato; all the way gives the
   robotic "auto-tune" sound. Your recording itself is never changed.
+- **Song key:** set the key in the top bar (or let BandSketch suggest one by listening
+  to your song) and Pitch Correction only uses notes that belong in that key.
 - **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
   loudness of songs on streaming services (-14 LUFS), without distortion.
 - **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
