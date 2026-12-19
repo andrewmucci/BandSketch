@@ -110,7 +110,9 @@ h3 { font-size: 18px; margin: 0 0 6px; }
 .feature-text h3 { margin: 0 0 12px; font-size: 26px; line-height: 1.25; }
 .feature-text p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 17px; }
 h2.more { font-size: 22px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+@media (max-width: 960px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
 .grid article, .news article {
   background: var(--surface);
   border: 1px solid var(--border);
