@@ -252,6 +252,7 @@ MainComponent::MainComponent()
     };
     tracksBody.onTracksRearranged = [this] { shownSmartControlsTrack = -2; }; // show the right track's knobs
     tracksBody.onFilesDropped = [this] (juce::Array<juce::File> files, int track, double beat) { importFiles (files, track, beat); };
+    tracksBody.onMidiFilesDropped = [this] (juce::Array<juce::File> files, int index, double beat) { importMidiFiles (files, index, beat); };
 
     // --- Status ---
     statusLabel.setFont (juce::FontOptions (Theme::textBody));
@@ -1910,6 +1911,93 @@ void MainComponent::importFiles (juce::Array<juce::File> files, int trackIndex, 
 }
 
 //==============================================================================
+// Import: MIDI files (from other music apps, websites, or AI tools that write songs)
+
+void MainComponent::chooseMidiFileToImport()
+{
+    if (transport.isRecording || backgroundJob != nullptr)
+        return;
+
+    fileChooser = std::make_unique<juce::FileChooser> ("Import a MIDI file", juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                                                                 .getChildFile ("Downloads"),
+                                                       "*.mid;*.midi;*.smf;*.kar");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectMultipleItems
+                                  | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& chooser)
+                              {
+                                  const auto results = chooser.getResults();
+                                  if (results.isEmpty())
+                                      return; // cancelled
+
+                                  // At the playhead (on a bar line), on new tracks; an empty song starts at the beginning.
+                                  const double beatsPerBar = transport.getQuarterNotesPerBar();
+                                  const double beat = tracksBody.hasAnyRegions()
+                                                          ? std::floor (transport.startPosition.load() / beatsPerBar + 1.0e-6) * beatsPerBar
+                                                          : 0.0;
+                                  importMidiFiles (juce::Array<juce::File> (results.getRawDataPointer(), results.size()), -1, beat);
+                              });
+}
+
+void MainComponent::importMidiFiles (juce::Array<juce::File> files, int instrumentIndex, double startBeat)
+{
+    if (transport.isRecording || files.isEmpty())
+        return;
+
+    // MIDI files are small: reading them is instant, no progress bar needed.
+    std::vector<MidiImport::Part> parts;
+    juce::StringArray errors;
+    double fileBpm = 0.0;
+    int fileTop = 0, fileBottom = 0;
+    for (const auto& file : files)
+    {
+        auto result = MidiImport::read (file);
+        if (result.error.isNotEmpty())
+            errors.add (result.error);
+        if (fileBpm <= 0.0 && result.bpm > 0.0)
+        {
+            fileBpm = result.bpm;
+            fileTop = result.timeSigNumerator;
+            fileBottom = result.timeSigDenominator;
+        }
+        for (auto& part : result.parts)
+            parts.push_back (std::move (part));
+    }
+
+    if (! parts.empty())
+    {
+        // An empty song takes the file's tempo (and time signature, if BandSketch has
+        // it), so it plays as written. A song you've started keeps its own tempo:
+        // the notes stay on their beats and just play at your speed.
+        if (! tracksBody.hasAnyRegions() && fileBpm > 0.0)
+        {
+            transport.bpm = juce::jlimit (40.0, 240.0, (double) juce::roundToInt (fileBpm));
+            const std::pair<int, int> supported[] = { { 2, 4 }, { 3, 4 }, { 4, 4 }, { 5, 4 }, { 6, 8 }, { 7, 8 } };
+            for (auto [top, bottom] : supported)
+                if (top == fileTop && bottom == fileBottom)
+                {
+                    transport.timeSigNumerator = top;
+                    transport.timeSigDenominator = bottom;
+                }
+            positionDisplay.refresh();
+            ruler.repaint();
+        }
+
+        const int notPlaced = tracksBody.addImportedMidiParts (parts, instrumentIndex, startBeat);
+        if (notPlaced > 0)
+            errors.add (juce::String (notPlaced) + (notPlaced == 1 ? " part didn't fit" : " parts didn't fit")
+                        + ": BandSketch has room for 8 instrument tracks. Delete a track you don't need and import again.");
+        markSongChanged();
+        shownSmartControlsTrack = -2; // refresh the panel at the bottom (the Drummer, for a drum part)
+        repaint();
+    }
+
+    if (! errors.isEmpty())
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                parts.empty() ? "Couldn't import that MIDI file" : "Some of it couldn't be imported",
+                                                errors.joinIntoString ("\n"));
+}
+
+//==============================================================================
 // Pitch correction
 
 void MainComponent::updatePitchCorrection()
@@ -2683,6 +2771,7 @@ void MainComponent::showFileMenu()
     menu.addSeparator();
     add ("Export Song (MP3 or WAV)...", "Ctrl+E", [this] { exportSong(); });
     add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
+    add ("Import MIDI File...", {}, [this] { chooseMidiFileToImport(); });
     menu.addSeparator();
 
     // Interface size: a submenu with the sizes, the current one ticked.

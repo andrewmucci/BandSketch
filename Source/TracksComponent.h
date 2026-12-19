@@ -18,6 +18,7 @@
 #include "TrackHeaderComponent.h"
 #include "SongFile.h"
 #include "AudioImport.h"
+#include "MidiImport.h"
 #include "InstrumentTrack.h"
 
 class TracksComponent : public juce::Component,
@@ -41,7 +42,7 @@ public:
     void toggleAutomation (int track);
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
-    // Dropping audio files from File Explorer.
+    // Dropping audio files (and MIDI files) from File Explorer.
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override { fileDragMove (files, x, y); }
     void fileDragMove (const juce::StringArray& files, int x, int y) override;
@@ -52,10 +53,21 @@ public:
     // means "a new track") and the beat they start at.
     std::function<void (juce::Array<juce::File> files, int trackIndex, double startBeat)> onFilesDropped;
 
+    // Called with dropped MIDI files: the instrument track they go on (-1 = new
+    // tracks) and the beat they start at.
+    std::function<void (juce::Array<juce::File> files, int instrumentIndex, double startBeat)> onMidiFilesDropped;
+
     // Puts imported clips on the timeline as ONE undo step: the first on
     // `trackIndex`, the next on the track below, and so on (new tracks are added as needed).
     void addImportedClips (const std::vector<std::pair<juce::String, std::shared_ptr<const AudioClip>>>& clips,
                            int trackIndex, double startBeat);
+
+    // Puts the parts of imported MIDI files on the timeline as ONE undo step. The
+    // first part of the same kind (drums or keyboard) goes on `instrumentIndex`
+    // (-1 = none), every other part on a new track: drums on a drum kit, the rest on
+    // your usual keyboard instrument. Returns how many parts didn't fit (8 tracks at most).
+    int addImportedMidiParts (const std::vector<MidiImport::Part>& parts, int instrumentIndex, double startBeat);
+    bool hasAnyRegions() const; // false = an empty song
 
     // Tracks
     void addAudioTrack();
@@ -339,6 +351,9 @@ private:
     // Where a file being dragged over would land (shown as a highlight).
     struct DropTarget { int track = -1; double beat = 0.0; };
     std::optional<DropTarget> getDropTarget (int x, int y) const;
+    // For MIDI files: an instrument lane (TrackLayout::instrumentTrack), or anywhere else = new tracks (audioTracks.size()).
+    std::optional<DropTarget> getMidiDropTarget (int x, int y) const;
+    static bool hasMidiFiles (const juce::StringArray& paths);
     std::optional<DropTarget> dropHighlight;
 
     // Selecting and dragging regions

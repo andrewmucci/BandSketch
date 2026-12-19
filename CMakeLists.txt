@@ -57,6 +57,7 @@ target_sources(BandSketch PRIVATE
     Source/SongFile.cpp
     Source/MidiTrack.cpp
     Source/MidiExport.cpp
+    Source/MidiImport.cpp
     Source/MixerComponent.cpp
     Source/BandSketchLookAndFeel.cpp
     Source/TransportControls.cpp
@@ -180,6 +181,23 @@ target_compile_features(LatencyCheck PRIVATE cxx_std_20)
 target_link_libraries(LatencyCheck
     PRIVATE
         juce::juce_audio_basics
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# MidiImportCheck: a developer tool (not shipped). Writes MIDI files and checks
+# they come back in with every note in place. Build and run it with:
+#   cmake --build build --config Release --target MidiImportCheck
+juce_add_console_app(MidiImportCheck PRODUCT_NAME "MidiImportCheck")
+set_target_properties(MidiImportCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(MidiImportCheck PRIVATE Tools/MidiImportCheck.cpp Source/MidiImport.cpp Source/MidiExport.cpp)
+target_compile_features(MidiImportCheck PRIVATE cxx_std_20)
+target_compile_definitions(MidiImportCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(MidiImportCheck
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_dsp
+        juce::juce_graphics
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

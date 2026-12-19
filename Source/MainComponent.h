@@ -268,6 +268,10 @@ private:
     static constexpr int noTrack = -100;
     void exportSong(); // Ctrl+E
     void importFiles (juce::Array<juce::File> files, int trackIndex, double startBeat);
+    // MIDI files (dropped on the tracks, or File > Import MIDI File): each part on an
+    // instrument track. instrumentIndex: the track they were dropped on (-1 = new tracks).
+    void importMidiFiles (juce::Array<juce::File> files, int instrumentIndex, double startBeat);
+    void chooseMidiFileToImport();
     // Export: as MP3 (small, for sharing) or WAV (full quality), and optionally
     // "Make it louder" (up to -14 LUFS, like released songs; see Loudness.h).
     struct ExportOptions { bool mp3 = true; bool louder = true; };

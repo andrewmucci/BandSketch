@@ -838,10 +838,29 @@ bool TracksComponent::isInterestedInFileDrag (const juce::StringArray& files)
         return false;
 
     for (const auto& path : files)
-        if (AudioImport::canImport (juce::File (path)))
+        if (AudioImport::canImport (juce::File (path)) || MidiImport::canImport (juce::File (path)))
             return true;
 
     return false;
+}
+
+bool TracksComponent::hasMidiFiles (const juce::StringArray& paths)
+{
+    for (const auto& path : paths)
+        if (MidiImport::canImport (juce::File (path)))
+            return true;
+    return false;
+}
+
+std::optional<TracksComponent::DropTarget> TracksComponent::getMidiDropTarget (int x, int y) const
+{
+    if (x < TrackLayout::laneLeft)
+        return std::nullopt;
+
+    // On an instrument lane: that track. Anywhere else: new tracks at the bottom.
+    const int index = getInstrumentTrackAt (y);
+    const double beat = juce::jmax (0.0, view.snap (view.xToBeat ((float) (x - TrackLayout::laneLeft)), transport.getQuarterNotesPerClick()));
+    return DropTarget { index >= 0 ? TrackLayout::instrumentTrack (index) : audioTracks.size(), beat };
 }
 
 std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x, int y) const
@@ -861,9 +880,9 @@ std::optional<TracksComponent::DropTarget> TracksComponent::getDropTarget (int x
     return DropTarget { track, beat };
 }
 
-void TracksComponent::fileDragMove (const juce::StringArray&, int x, int y)
+void TracksComponent::fileDragMove (const juce::StringArray& paths, int x, int y)
 {
-    const auto target = getDropTarget (x, y);
+    const auto target = hasMidiFiles (paths) ? getMidiDropTarget (x, y) : getDropTarget (x, y);
     const bool changed = target.has_value() != dropHighlight.has_value()
                           || (target && (target->track != dropHighlight->track || target->beat != dropHighlight->beat));
     if (changed)
@@ -882,16 +901,111 @@ void TracksComponent::fileDragExit (const juce::StringArray&)
 void TracksComponent::filesDropped (const juce::StringArray& paths, int x, int y)
 {
     const auto target = getDropTarget (x, y);
+    const auto midiTarget = getMidiDropTarget (x, y);
     dropHighlight.reset();
     repaint();
 
-    juce::Array<juce::File> files;
+    juce::Array<juce::File> files, midiFiles;
     for (const auto& path : paths)
-        if (AudioImport::canImport (juce::File (path)))
+    {
+        if (MidiImport::canImport (juce::File (path)))
+            midiFiles.add (juce::File (path));
+        else if (AudioImport::canImport (juce::File (path)))
             files.add (juce::File (path));
+    }
 
-    if (target && ! files.isEmpty() && onFilesDropped)
-        onFilesDropped (files, target->track, target->beat);
+    if (midiTarget && ! midiFiles.isEmpty() && onMidiFilesDropped)
+        onMidiFilesDropped (midiFiles, TrackLayout::isInstrumentTrack (midiTarget->track) ? TrackLayout::instrumentIndex (midiTarget->track) : -1,
+                            midiTarget->beat);
+
+    // Audio dropped on an instrument lane (with MIDI files) goes on a new audio track.
+    if (! files.isEmpty() && onFilesDropped)
+    {
+        if (target)
+            onFilesDropped (files, target->track, target->beat);
+        else if (midiTarget)
+            onFilesDropped (files, audioTracks.size(), midiTarget->beat);
+    }
+}
+
+bool TracksComponent::hasAnyRegions() const
+{
+    for (int track = 0; track < audioTracks.size(); ++track)
+        if (! audioTracks[track].getRegions().empty())
+            return true;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (! instrumentTracks[index].midi.getRegions().empty())
+            return true;
+    return false;
+}
+
+int TracksComponent::addImportedMidiParts (const std::vector<MidiImport::Part>& parts, int instrumentIndex, double startBeat)
+{
+    if (parts.empty() || transport.isRecording)
+        return 0;
+
+    saveUndoState(); // one Ctrl+Z takes the whole drop back off (and the tracks it added)
+
+    // A region ends at the end of a bar, so it's easy to copy and loop.
+    const double beatsPerBar = transport.getQuarterNotesPerBar();
+    const auto makeRegion = [beatsPerBar, startBeat] (const MidiImport::Part& part)
+    {
+        MidiRegion region;
+        region.name = part.name;
+        region.notes = std::make_shared<const MidiNotes> (part.notes);
+        region.startBeat = startBeat;
+        region.contentOffset = 0.0;
+        region.length = juce::jmax (beatsPerBar, std::ceil (part.endBeat / beatsPerBar - 1.0e-6) * beatsPerBar);
+        return region;
+    };
+
+    // Dropped on a track: the first part of the same kind goes there (a drum part
+    // on a drum track, a keyboard part on a keyboard track).
+    bool usedDropTrack = instrumentIndex < 0 || instrumentIndex >= instrumentTracks.size();
+    const bool dropTrackIsDrums = ! usedDropTrack && isDrumTrack (instrumentIndex);
+    int lastTrack = -1, notPlaced = 0;
+
+    for (const auto& part : parts)
+    {
+        if (! usedDropTrack && part.isDrums == dropTrackIsDrums)
+        {
+            instrumentTracks[instrumentIndex].midi.addRegionOnTop (makeRegion (part));
+            usedDropTrack = true;
+            lastTrack = instrumentIndex;
+            continue;
+        }
+
+        const int index = instrumentTracks.size();
+        addInstrumentTrack();
+        if (index >= instrumentTracks.size())
+        {
+            ++notPlaced; // (no room for another track)
+            continue;
+        }
+
+        if (part.isDrums)
+        {
+            instrumentTracks[index].name = makeUniqueInstrumentName (part.name.isNotEmpty() ? part.name : "Drums");
+            chooseInstrument (index, InstrumentTrack::getAcousticKitFile().existsAsFile() ? InstrumentTrack::builtInAcousticKit
+                                                                                          : InstrumentTrack::builtInDrums, false);
+        }
+        else
+        {
+            auto choice = getDefaultKeyboardInstrument ? getDefaultKeyboardInstrument() : juce::String();
+            if (InstrumentTrack::isDrumKit (choice))
+                choice = {};
+            instrumentTracks[index].name = makeUniqueInstrumentName (part.name.isNotEmpty() ? part.name : "Keys");
+            chooseInstrument (index, choice, false);
+        }
+        instrumentTracks[index].midi.addRegionOnTop (makeRegion (part));
+        lastTrack = index;
+    }
+
+    if (lastTrack >= 0)
+        setRecordTrack (TrackLayout::instrumentTrack (lastTrack));
+    refreshTrackHeaders();
+    repaint();
+    return notPlaced;
 }
 
 void TracksComponent::addImportedClips (const std::vector<std::pair<juce::String, std::shared_ptr<const AudioClip>>>& clips,
@@ -1447,7 +1561,7 @@ void TracksComponent::paint (juce::Graphics& g)
         g.drawRect (lane, 2.0f);
         g.fillRect (juce::Rectangle<float> (beatToX (dropHighlight->beat) - 1.0f, lane.getY(), 3.0f, lane.getHeight()));
 
-        if (dropHighlight->track >= audioTracks.size())
+        if (! TrackLayout::isInstrumentTrack (dropHighlight->track) && dropHighlight->track >= audioTracks.size())
         {
             g.setFont (juce::FontOptions (Theme::textControl));
             g.drawText ("Drop here for a new track", lane.reduced (12.0f, 0.0f).withLeft (beatToX (dropHighlight->beat) + 12.0f),
