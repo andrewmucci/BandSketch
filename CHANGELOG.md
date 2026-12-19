@@ -3,6 +3,18 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.10 (18 December 2026): Check my mix
+
+- **Check my mix** (File menu, or Ctrl+M): BandSketch listens to your whole song and
+  tells you, in plain words, what to fix: recordings that were too loud (clipped) or very
+  quiet, tracks turned almost all the way down, muted or soloed, Pitch Correction with no
+  song key, how loud the song is, and whether the bass, middle and treble are balanced.
+  Each finding about a track has a "Select track" button. Nothing in your song is changed.
+- **Import MIDI files:** drag a .mid file onto your tracks, or use File > Import MIDI
+  File. Each instrument gets its own track (drums on a drum kit), with the sustain pedal,
+  and an empty song takes the file's tempo and time signature. One Ctrl+Z undoes it.
+- **Hi-hat choices for the Drummer:** Auto, 1 2 3 4, 8ths, 16ths or Off-beats.
+
 ## 1.9 (18 December 2026): Song key
 
 - **Song key:** a KEY box in the top bar sets the key of your song.
