@@ -17,6 +17,7 @@
 namespace
 {
     using Style = DrumGrooveSettings::Style;
+    using HiHat = DrumGrooveSettings::HiHat;
     using namespace DrumGroove;
 
     // A kick pattern for one bar of 4/4: 16 steps, 'x' = kick.
@@ -212,6 +213,11 @@ namespace
                 mainBar = altBar = buildOtherMeterBar();
             }
 
+            // Hats you picked yourself replace the groove's own.
+            if (settings.hiHat != HiHat::automatic)
+                for (auto* b : { &mainBar, &altBar })
+                    replaceHats (*b);
+
             // The song's sections, and its ending (if it's in this part).
             std::vector<bool> sectionStarts ((size_t) numBars + 1, false);
             for (int bar : settings.sectionStartBars)
@@ -261,8 +267,9 @@ namespace
                 previousBarHadFill = fillHere && bar + 1 < numBars;
 
                 // Busy: an open hat on the "and" of the last beat, every other bar (not before a fill).
+                // (Not when you picked the hats: you get exactly what you asked for.)
                 if (level == 2 && isFourFour && settings.style != Style::ballad && settings.style != Style::dance
-                    && bar % 2 == 1 && ! fillHere)
+                    && settings.hiHat == HiHat::automatic && bar % 2 == 1 && ! fillHere)
                     for (auto& h : barHits)
                         if (h.step == 14 && h.noteNumber == closedHat)
                         {
@@ -417,6 +424,42 @@ namespace
             {
                 const int accent = step % 4 == 0 ? 8 : (step % 2 == 0 ? 20 : 30);
                 bar.push_back ({ step, closedHat, base - accent });
+            }
+        }
+
+        // The Hi-hat menu: takes out the groove's hats and plays the ones you picked.
+        //   every beat   1   2   3   4         (in 6/8 and other x/8 meters: every 8th)
+        //   8ths         1 & 2 & 3 & 4 &
+        //   16ths        1 e & a 2 e & a ...
+        //   off-beats    the "&"s only, on an open hat
+        void replaceHats (std::vector<StepHit>& bar) const
+        {
+            std::erase_if (bar, [] (const StepHit& h) { return h.noteNumber == closedHat || h.noteNumber == openHat; });
+
+            const int beatSteps = denominator == 8 ? 2 : 4;
+            for (int step = 0; step < stepsPerBar; ++step)
+            {
+                const int accent = step % 4 == 0 ? 8 : (step % 2 == 0 ? 20 : 30);
+                switch (settings.hiHat)
+                {
+                    case HiHat::quarters:
+                        if (step % beatSteps == 0)
+                            bar.push_back ({ step, closedHat, base - 8 });
+                        break;
+                    case HiHat::eighths:
+                        if (step % 2 == 0)
+                            bar.push_back ({ step, closedHat, base - accent });
+                        break;
+                    case HiHat::sixteenths:
+                        bar.push_back ({ step, closedHat, base - accent });
+                        break;
+                    case HiHat::offBeats:
+                        if (step % 4 == 2)
+                            bar.push_back ({ step, openHat, base - 14 });
+                        break;
+                    case HiHat::automatic:
+                        break;
+                }
             }
         }
 
@@ -591,6 +634,32 @@ const char* DrumGroove::getStyleDescription (DrumGrooveSettings::Style style)
         case Style::ballad:  return "Gentle and spacious";
         case Style::dance:   return "Four on the floor";
         case Style::shuffle: return "Swung blues / shuffle feel";
+    }
+    return "";
+}
+
+const char* DrumGroove::getHiHatName (DrumGrooveSettings::HiHat hiHat)
+{
+    switch (hiHat)
+    {
+        case DrumGrooveSettings::HiHat::automatic:  return "Hi-hat: Auto";
+        case DrumGrooveSettings::HiHat::quarters:   return "Hi-hat: 1 2 3 4";
+        case DrumGrooveSettings::HiHat::eighths:    return "Hi-hat: 8ths";
+        case DrumGrooveSettings::HiHat::sixteenths: return "Hi-hat: 16ths";
+        case DrumGrooveSettings::HiHat::offBeats:   return "Hi-hat: Off-beats";
+    }
+    return "";
+}
+
+const char* DrumGroove::getHiHatDescription (DrumGrooveSettings::HiHat hiHat)
+{
+    switch (hiHat)
+    {
+        case DrumGrooveSettings::HiHat::automatic:  return "The drummer decides (from Simple/Busy and the beat)";
+        case DrumGrooveSettings::HiHat::quarters:   return "Every beat: 1, 2, 3, 4. Calm and spacious";
+        case DrumGrooveSettings::HiHat::eighths:    return "1 & 2 & 3 & 4 &. The standard rock and pop beat";
+        case DrumGrooveSettings::HiHat::sixteenths: return "1 e & a 2 e & a. Busy and driving";
+        case DrumGrooveSettings::HiHat::offBeats:   return "Open hat on every \"&\". The disco and dance sound";
     }
     return "";
 }

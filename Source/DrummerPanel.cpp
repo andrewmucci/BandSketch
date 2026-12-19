@@ -44,6 +44,17 @@ DrummerPanel::DrummerPanel()
         changed (false);
     };
 
+    addAndMakeVisible (hiHatMenu);
+    hiHatMenu.setWantsKeyboardFocus (false);
+    for (int i = 0; i < DrumGrooveSettings::numHiHats; ++i)
+        hiHatMenu.addItem (DrumGroove::getHiHatName ((DrumGrooveSettings::HiHat) i), i + 1);
+    hiHatMenu.onChange = [this]
+    {
+        settings.hiHat = (DrumGrooveSettings::HiHat) (hiHatMenu.getSelectedId() - 1);
+        hiHatMenu.setTooltip (DrumGroove::getHiHatDescription (settings.hiHat));
+        changed (false);
+    };
+
     addAndMakeVisible (fillButton);
     fillButton.setWantsKeyboardFocus (false);
     fillButton.setColour (juce::TextButton::buttonColourId, Theme::accent);
@@ -89,6 +100,8 @@ void DrummerPanel::showTrack (const juce::String& newName, juce::Colour newColou
     busySlider.setValue (settings.busy, juce::dontSendNotification);
     loudSlider.setValue (settings.loud, juce::dontSendNotification);
     fillsMenu.setSelectedId (settings.fillEvery == 0 ? 100 : settings.fillEvery, juce::dontSendNotification);
+    hiHatMenu.setSelectedId ((int) settings.hiHat + 1, juce::dontSendNotification);
+    hiHatMenu.setTooltip (DrumGroove::getHiHatDescription (settings.hiHat));
     updateGrooveMenu();
     for (auto* slider : { &busySlider, &loudSlider })
         slider->setColour (juce::Slider::thumbColourId, juce::Colours::white);
@@ -247,6 +260,8 @@ void DrummerPanel::resized()
     variationButton.setBounds (controls.removeFromLeft (120));
     controls.removeFromLeft (8);
     fillsMenu.setBounds (controls.removeFromRight (juce::jlimit (130, 170, controls.getWidth() / 7)));
+    controls.removeFromRight (8);
+    hiHatMenu.setBounds (controls.removeFromRight (juce::jlimit (130, 170, controls.getWidth() / 6)));
     controls.removeFromRight (12);
     const int sliderWidth = juce::jmax (60, (controls.getWidth() - 4 * sliderLabelWidth - 24) / 2);
     controls.removeFromLeft (sliderLabelWidth);

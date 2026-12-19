@@ -360,6 +360,8 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
             if (track.drummer.groove != 0)
                 drummerXml->setAttribute ("groove", track.drummer.groove);
             drummerXml->setAttribute ("busy", track.drummer.busy);
+            if (track.drummer.hiHat != DrumGrooveSettings::HiHat::automatic)
+                drummerXml->setAttribute ("hiHat", (int) track.drummer.hiHat);
             drummerXml->setAttribute ("loud", track.drummer.loud);
             drummerXml->setAttribute ("fillEvery", track.drummer.fillEvery);
             drummerXml->setAttribute ("variation", track.drummer.variation);
@@ -546,6 +548,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             track.drummer.style = (DrumGrooveSettings::Style) juce::jlimit (0, DrumGrooveSettings::numStyles - 1, drummerXml->getIntAttribute ("style"));
             track.drummer.busy = (float) juce::jlimit (0.0, 1.0, drummerXml->getDoubleAttribute ("busy", 0.5));
             track.drummer.loud = (float) juce::jlimit (0.0, 1.0, drummerXml->getDoubleAttribute ("loud", 0.6));
+            track.drummer.hiHat = (DrumGrooveSettings::HiHat) juce::jlimit (0, DrumGrooveSettings::numHiHats - 1, drummerXml->getIntAttribute ("hiHat", 0));
             const int fills = drummerXml->getIntAttribute ("fillEvery", 4);
             track.drummer.fillEvery = fills == 0 || fills == 8 ? fills : 4;
             track.drummer.variation = juce::jlimit (0, 9999, drummerXml->getIntAttribute ("variation"));

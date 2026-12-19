@@ -3,6 +3,7 @@
 //   - each bar has a kick and a backbeat (unless it's the ending)
 //   - fills (toms or snare runs) are only in bars 4, 8, 12... and crashes follow them
 //   - "Fill my song" style endings: one final hit, nothing after it
+//   - the Hi-hat menu: in a plain groove bar the hats are exactly the ones picked
 #include "DrumGroove.h"
 #include <cmath>
 #include <cstdio>
@@ -20,8 +21,71 @@ static void check (bool ok, const char* what, const char* style, int groove, int
     }
 }
 
+// Where the hats should be (16th steps 0-15) for each Hi-hat choice.
+static bool hatExpected (DrumGrooveSettings::HiHat hiHat, int step)
+{
+    switch (hiHat)
+    {
+        case DrumGrooveSettings::HiHat::quarters:   return step % 4 == 0;
+        case DrumGrooveSettings::HiHat::eighths:    return step % 2 == 0;
+        case DrumGrooveSettings::HiHat::sixteenths: return true;
+        case DrumGrooveSettings::HiHat::offBeats:   return step % 4 == 2;
+        default:                                    return false;
+    }
+}
+
+static void checkHiHats()
+{
+    for (int s = 0; s < DrumGrooveSettings::numStyles; ++s)
+    {
+        const auto style = (DrumGrooveSettings::Style) s;
+        const char* name = DrumGroove::getStyleName (style);
+        for (int groove = 0; groove <= DrumGroove::getNumGrooves (style); ++groove)
+            for (int h = 1; h < DrumGrooveSettings::numHiHats; ++h)
+                for (float busy : { 0.0f, 1.0f })
+                {
+                    DrumGrooveSettings settings;
+                    settings.style = style;
+                    settings.groove = groove;
+                    settings.busy = busy;
+                    settings.hiHat = (DrumGrooveSettings::HiHat) h;
+                    settings.fillEvery = 0;
+                    settings.crashAtStart = false;
+                    settings.tempo = DrumGroove::getTypicalTempo (style);
+                    const auto hits = DrumGroove::generate (settings, 4);
+
+                    // Bar 2 (no crash, no fill): which 16th steps have a hat, and which kind.
+                    std::set<int> closedSteps, openSteps;
+                    for (const auto& hit : hits)
+                    {
+                        if (hit.startBeat < 4.0 - 0.05 || hit.startBeat >= 8.0 - 0.05)
+                            continue;
+                        const double inBar = hit.startBeat - 4.0;
+                        // Nearest step, allowing for swing: the swung spots count as their straight step.
+                        int step = (int) std::lround (inBar * 4.0);
+                        const double beatPart = inBar - std::floor (inBar + 1.0e-9);
+                        const int beat = (int) std::floor (inBar + 1.0e-9);
+                        if (std::abs (beatPart - 2.0 / 3.0) < 0.03) step = beat * 4 + 2;
+                        else if (std::abs (beatPart - 1.0 / 3.0) < 0.03) step = beat * 4 + 1;
+                        else if (std::abs (beatPart - 5.0 / 6.0) < 0.03) step = beat * 4 + 3;
+                        if (hit.noteNumber == DrumGroove::closedHat) closedSteps.insert (step);
+                        if (hit.noteNumber == DrumGroove::openHat)   openSteps.insert (step);
+                    }
+                    const bool open = settings.hiHat == DrumGrooveSettings::HiHat::offBeats;
+                    for (int step = 0; step < 16; ++step)
+                    {
+                        const bool want = hatExpected (settings.hiHat, step);
+                        check ((open ? openSteps : closedSteps).count (step) == (want ? 1u : 0u),
+                               want ? "hi-hat missing" : "extra hi-hat", name, groove, 1);
+                        check ((open ? closedSteps : openSteps).count (step) == 0, "wrong kind of hi-hat", name, groove, 1);
+                    }
+                }
+    }
+}
+
 int main()
 {
+    checkHiHats();
     int parts = 0;
     for (int s = 0; s < DrumGrooveSettings::numStyles; ++s)
     {
@@ -30,12 +94,14 @@ int main()
         for (int groove = 0; groove <= DrumGroove::getNumGrooves (style); ++groove)
             for (float busy : { 0.0f, 0.5f, 1.0f })
                 for (int fillEvery : { 4, 8 })
+                for (int hiHat = 0; hiHat < DrumGrooveSettings::numHiHats; ++hiHat)
                 {
                     DrumGrooveSettings settings;
                     settings.style = style;
                     settings.groove = groove;
                     settings.busy = busy;
                     settings.fillEvery = fillEvery;
+                    settings.hiHat = (DrumGrooveSettings::HiHat) hiHat;
                     settings.tempo = DrumGroove::getTypicalTempo (style);
                     settings.endingBar = 16; // 16 bars of song, then the final hit in bar 17
                     const auto hits = DrumGroove::generate (settings, 17);

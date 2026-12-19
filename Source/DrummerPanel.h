@@ -3,7 +3,7 @@
 // Controls) when a Drums track is selected.
 //
 //   [style cards: Rock  Pop  Hip-Hop  Funk  Ballad  Dance  Shuffle]
-//   [Beat: Boom Bap v] [New variation]  Simple --o-- Busy  Soft --o-- Loud  [Fills v]
+//   [Beat: Boom Bap v] [New variation]  Simple --o-- Busy  Soft --o-- Loud  [Hi-hat v] [Fills v]
 //   [Fill my song with drums]
 //   [4 bars] [8 bars] [Sound]
 //
@@ -44,7 +44,7 @@ private:
     bool hasPart = false, fillsLoop = false;
 
     juce::Slider busySlider, loudSlider;
-    juce::ComboBox fillsMenu;
+    juce::ComboBox fillsMenu, hiHatMenu; // hiHatMenu: "Hi-hat: Auto / 1 2 3 4 / 8ths / 16ths / Off-beats"
     juce::TextButton grooveButton; // the beat's name; click for the list (with what each is like)
     juce::TextButton fillButton, variationButton { "New variation" }, soundButton { "Sound" },
                      fourBarsButton { "4 bars" }, eightBarsButton { "8 bars" };

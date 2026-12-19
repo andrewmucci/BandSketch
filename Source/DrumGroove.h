@@ -6,6 +6,7 @@
 //
 //   Simple <-> Busy  hats on quarters, 8ths or 16ths; extra kicks; quiet
 //                    "ghost" notes on the snare; an open hat now and then
+//   Hi-hat           or pick the hats yourself: every beat, 8ths, 16ths or off-beats
 //   Soft <-> Loud    how hard everything is hit
 //   Tempo            no 16th hats when the song is too fast for them
 //   Swing            Shuffle has a triplet feel; Hip-Hop and Funk a little
@@ -41,7 +42,13 @@ struct DrumGrooveSettings
 
     Style style = Style::rock;
     int groove = 0;             // 0 = Drummer's choice; 1, 2... = a named groove of the style
+    // How often the hi-hat plays. automatic: from Simple/Busy (or as a named groove
+    // is written); the others replace the hats of any style or groove.
+    enum class HiHat { automatic, quarters, eighths, sixteenths, offBeats };
+    static constexpr int numHiHats = 5;
+
     float busy = 0.5f;          // 0 = simple, 1 = busy
+    HiHat hiHat = HiHat::automatic;
     float loud = 0.6f;          // 0 = soft, 1 = loud
     int fillEvery = 4;          // a fill in the last bar of every 4 (or 8) bars; 0 = no fills
     int variation = 0;          // same number = same part
@@ -69,6 +76,10 @@ namespace DrumGroove
     int getNumGrooves (DrumGrooveSettings::Style style);
     const char* getGrooveName (DrumGrooveSettings::Style style, int groove);        // "Boom Bap" (0: "Drummer's choice")
     const char* getGrooveDescription (DrumGrooveSettings::Style style, int groove); // "The classic 90s head-nod beat"
+
+    // "Hi-hat: 1 2 3 4" (for the menu) and what it sounds like (for its tooltip).
+    const char* getHiHatName (DrumGrooveSettings::HiHat hiHat);
+    const char* getHiHatDescription (DrumGrooveSettings::HiHat hiHat);
 
     // A typical tempo for the style (for previews and suggestions).
     double getTypicalTempo (DrumGrooveSettings::Style style);
