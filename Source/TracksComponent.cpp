@@ -1181,6 +1181,12 @@ int TracksComponent::getRowHeight (int row) const
     return isFolded (getTrackOnRow (row)) ? TrackLayout::foldedHeight : TrackLayout::trackHeight;
 }
 
+juce::Rectangle<int> TracksComponent::getTrackRowBounds (int track) const
+{
+    const int row = getRowOf (track);
+    return { 0, getRowTop (row), getWidth(), getRowHeight (row) };
+}
+
 int TracksComponent::getRowTop (int row) const
 {
     // Each row's height, plus the gap, for every row above it.

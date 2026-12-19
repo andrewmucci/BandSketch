@@ -58,6 +58,8 @@ target_sources(BandSketch PRIVATE
     Source/MidiTrack.cpp
     Source/MidiExport.cpp
     Source/MidiImport.cpp
+    Source/MixCheck.cpp
+    Source/MixCheckPanel.cpp
     Source/MixerComponent.cpp
     Source/BandSketchLookAndFeel.cpp
     Source/TransportControls.cpp
@@ -198,6 +200,22 @@ target_link_libraries(MidiImportCheck
         juce::juce_audio_formats
         juce::juce_dsp
         juce::juce_graphics
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# MixCheckCheck: a developer tool (not shipped). Checks "Check my mix" finds
+# clipping, quiet tracks, a missing key and an unbalanced mix. Build and run it with:
+#   cmake --build build --config Release --target MixCheckCheck
+# (Give it audio files to just print their measurements.)
+juce_add_console_app(MixCheckCheck PRODUCT_NAME "MixCheckCheck")
+set_target_properties(MixCheckCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(MixCheckCheck PRIVATE Tools/MixCheckCheck.cpp Source/MixCheck.cpp Source/Loudness.cpp)
+target_compile_features(MixCheckCheck PRIVATE cxx_std_20)
+target_compile_definitions(MixCheckCheck PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(MixCheckCheck
+    PRIVATE
+        juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

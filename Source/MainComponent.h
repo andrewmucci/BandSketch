@@ -31,6 +31,7 @@
 #include "StepSequencerComponent.h"
 #include "SongFile.h"
 #include "KeyFinder.h"
+#include "MixCheck.h"
 #include <thread>
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -282,6 +283,12 @@ private:
         bool madeLouder = false; double lufsBefore = 0.0, lufsAfter = 0.0, gainDb = 0.0;
     };
     ExportResult renderSongToFile (const juce::File& file, ExportOptions options, juce::ThreadWithProgressWindow& job);
+    bool renderSong (juce::AudioBuffer<float>& song, ExportResult& result, juce::ThreadWithProgressWindow& job, double progressShare);
+    // "Check my mix" (Ctrl+M): renders the song like an export (nothing is saved),
+    // looks for clipped recordings, quiet tracks, a missing key and an unbalanced
+    // mix (see MixCheck.h), and lists what to fix.
+    void checkMyMix();
+    void showMixCheckResults (std::vector<MixCheck::Finding> findings);
     juce::SpinLock engineLock; // Export holds it; the audio thread plays silence meanwhile
     void mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
                     const juce::MidiBuffer& liveMidi, int liveInstrument, bool releaseNotes,

@@ -68,6 +68,7 @@ public:
     // your usual keyboard instrument. Returns how many parts didn't fit (8 tracks at most).
     int addImportedMidiParts (const std::vector<MidiImport::Part>& parts, int instrumentIndex, double startBeat);
     bool hasAnyRegions() const; // false = an empty song
+    juce::Rectangle<int> getTrackRowBounds (int track) const; // where a track's row is (to scroll it into view)
 
     // Tracks
     void addAudioTrack();

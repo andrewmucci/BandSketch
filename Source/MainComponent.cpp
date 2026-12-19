@@ -2,6 +2,8 @@
 #include "Theme.h"
 #include "MidiExport.h"
 #include "Loudness.h"
+#include "MixCheck.h"
+#include "MixCheckPanel.h"
 #include "Mp3Writer.h"
 
 MainComponent::MainComponent()
@@ -1408,6 +1410,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('s', ctrl, 0))      { saveSong();   return true; }
     if (key == juce::KeyPress ('s', ctrlShift, 0)) { saveSongAs(); return true; }
     if (key == juce::KeyPress ('e', ctrl, 0))      { exportSong(); return true; }
+    if (key == juce::KeyPress ('m', ctrl, 0))      { checkMyMix(); return true; }
     if (key == juce::KeyPress ('y', ctrl, 0)
          || key == juce::KeyPress ('z', ctrlShift, 0)) { tracksBody.redo(); return true; }
 
@@ -1602,6 +1605,132 @@ void MainComponent::exportSongAsMidi()
     chooseMidiFileAndWrite ("Export the song as a MIDI file", songName, std::move (parts), 0.0);
 }
 
+void MainComponent::checkMyMix()
+{
+    if (transport.isRecording || backgroundJob != nullptr)
+        return;
+    if (transport.isPlaying)
+        togglePlay(); // stop first
+
+    // What to look at, gathered here (on the UI thread). The recordings' audio is
+    // kept alive by `clips` while the check runs on the background thread.
+    struct Job
+    {
+        MixCheck::Song song;
+        std::vector<std::shared_ptr<const AudioClip>> clips;
+        juce::AudioBuffer<float> mix;
+        ExportResult render;
+        std::vector<MixCheck::Finding> findings;
+    };
+    auto job = std::make_shared<Job>();
+    job->song.hasKey = SongKey::isSet (transport.songKey.load());
+    job->song.sampleRate = currentSampleRate;
+
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        auto& track = instrumentTracks[index];
+        MixCheck::Track info;
+        info.id = TrackLayout::instrumentTrack (index);
+        info.name = track.name;
+        info.hasParts = ! track.midi.getRegions().empty();
+        info.volume = track.volume.load();
+        info.hasVolumeAutomation = track.volumeAutomation.isActive();
+        info.muted = track.midi.muted.load();
+        info.soloed = track.midi.soloed.load();
+        job->song.tracks.push_back (info);
+    }
+    for (int index = 0; index < audioTracks.size(); ++index)
+    {
+        auto& track = audioTracks[index];
+        MixCheck::Track info;
+        info.id = index;
+        info.name = track.name;
+        info.isRecorded = true;
+        info.volume = track.volume.load();
+        info.hasVolumeAutomation = track.volumeAutomation.isActive();
+        info.muted = track.muted.load();
+        info.soloed = track.soloed.load();
+        info.pitchCorrection = track.pitchCorrection.load();
+        info.limitToKey = track.pitchLimitToKey.load();
+        for (const auto& region : track.getRegions())
+        {
+            if (region.clip == nullptr)
+                continue;
+            info.hasParts = true;
+            job->clips.push_back (region.clip);
+            info.recordings.push_back ({ region.name, &region.clip->audio, region.clipOffset, region.length });
+        }
+        job->song.tracks.push_back (info);
+    }
+
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    backgroundJob = std::make_unique<BackgroundJob> ("Checking your mix...",
+        [this, job] (BackgroundJob& thread)
+        {
+            const bool anyParts = std::any_of (job->song.tracks.begin(), job->song.tracks.end(),
+                                               [] (const MixCheck::Track& t) { return t.hasParts; });
+            if (anyParts && renderSong (job->mix, job->render, thread, 0.8))
+                job->song.mix = &job->mix;
+            if (thread.threadShouldExit() || job->render.cancelled)
+                return;
+            thread.setStatusMessage ("Listening to your recordings...");
+            job->findings = MixCheck::check (job->song);
+            thread.setProgress (1.0);
+        },
+        [safeThis, job] (bool cancelled)
+        {
+            juce::MessageManager::callAsync ([safeThis, job, cancelled]
+            {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->backgroundJob.reset();
+                if (cancelled || job->render.cancelled)
+                    return;
+                safeThis->showMixCheckResults (job->findings);
+            });
+        });
+    backgroundJob->launchThread();
+}
+
+void MainComponent::showMixCheckResults (std::vector<MixCheck::Finding> findings)
+{
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+    auto onAction = [safeThis] (const MixCheck::Finding& finding)
+    {
+        if (safeThis == nullptr)
+            return;
+        if (finding.aboutKey)
+            safeThis->suggestSongKey();
+        else if (finding.trackId != -1)
+        {
+            const bool isAudio = ! TrackLayout::isInstrumentTrack (finding.trackId);
+            const bool stillThere = isAudio ? finding.trackId < safeThis->audioTracks.size()
+                                            : TrackLayout::instrumentIndex (finding.trackId) < safeThis->instrumentTracks.size();
+            if (stillThere)
+            {
+                safeThis->tracksBody.setRecordTrack (finding.trackId);
+
+                // Scrolled out of sight? Bring it into view.
+                auto& viewport = safeThis->tracksViewport;
+                const auto row = safeThis->tracksBody.getTrackRowBounds (finding.trackId);
+                const int top = viewport.getViewPositionY(), height = viewport.getViewHeight();
+                if (row.getY() < top || row.getBottom() > top + height)
+                    viewport.setViewPosition (viewport.getViewPositionX(), juce::jmax (0, row.getY() - 12));
+            }
+        }
+    };
+
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new MixCheckPanel (std::move (findings), std::move (onAction)));
+    options.dialogTitle = "Check My Mix";
+    options.dialogBackgroundColour = Theme::background;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.componentToCentreAround = this;
+    options.launchAsync();
+}
+
 void MainComponent::chooseMidiFileAndWrite (const juce::String& title, const juce::String& suggestedName,
                                             std::vector<MidiExport::Part> parts, double startBeat)
 {
@@ -1701,11 +1830,12 @@ void MainComponent::startExport (const juce::File& wavFile, ExportOptions option
     backgroundJob->launchThread();
 }
 
-MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, ExportOptions options, juce::ThreadWithProgressWindow& job)
+// The song, mixed down (into `song`) just as you'd hear it, as fast as the
+// computer can go. Runs on a background thread (Export, Check my mix). While we
+// hold the engine lock, the audio thread plays silence and leaves the
+// instruments and effects to us. False = cancelled, or result.error says why.
+bool MainComponent::renderSong (juce::AudioBuffer<float>& song, ExportResult& result, juce::ThreadWithProgressWindow& job, double progressShare)
 {
-    // Runs on the export's background thread. While we hold the engine lock, the
-    // audio thread plays silence and leaves the instruments and effects to us.
-    ExportResult result;
     const juce::SpinLock::ScopedLockType engine (engineLock);
 
     const double sampleRate = currentSampleRate;
@@ -1723,7 +1853,7 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
     if (endBeat <= 0.0)
     {
         result.error = "The song is empty: record something first.";
-        return result;
+        return false;
     }
 
     // Plus 3 seconds, so the last notes, echoes and reverb can ring out.
@@ -1731,12 +1861,11 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
 
     // The whole song is made in memory first (so "Make it louder" can measure
     // all of it), then saved. (A 5-minute song takes about 110 MB while exporting.)
-    juce::AudioBuffer<float> song;
     try { song.setSize (2, (int) totalSamples); }
     catch (const std::bad_alloc&)
     {
         result.error = "The song is too long to export in one go (not enough memory).";
-        return result;
+        return false;
     }
 
     // Start clean: no leftover notes, echoes or reverb from what you played live.
@@ -1786,12 +1915,20 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
             song.copyFrom (ch, (int) done, block, ch, 0, numSamples);
 
         songPosition += numSamples / samplesPerBeat;
-        job.setProgress (0.7 * (double) done / (double) totalSamples);
+        job.setProgress (progressShare * (double) done / (double) totalSamples);
     }
 
     clearEverything(); // so the export's last reverb tail doesn't play when live audio comes back
-    if (result.cancelled)
+    return ! result.cancelled;
+}
+
+MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& wavFile, ExportOptions options, juce::ThreadWithProgressWindow& job)
+{
+    ExportResult result;
+    juce::AudioBuffer<float> song;
+    if (! renderSong (song, result, job, 0.7))
         return result;
+    const double sampleRate = currentSampleRate;
 
     // "Make it louder"
     if (options.louder)
@@ -2769,6 +2906,7 @@ void MainComponent::showFileMenu()
     add ("Save", "Ctrl+S", [this] { saveSong(); });
     add ("Save As...", "Ctrl+Shift+S", [this] { saveSongAs(); });
     menu.addSeparator();
+    add ("Check My Mix...", "Ctrl+M", [this] { checkMyMix(); });
     add ("Export Song (MP3 or WAV)...", "Ctrl+E", [this] { exportSong(); });
     add ("Export Song as MIDI...", {}, [this] { exportSongAsMidi(); });
     add ("Import MIDI File...", {}, [this] { chooseMidiFileToImport(); });

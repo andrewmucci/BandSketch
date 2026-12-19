@@ -557,7 +557,7 @@ void ShortcutOverlay::paint (juce::Graphics& g)
                         { "Ctrl+C  /  Ctrl+V", "Copy / Paste" }, { "Ctrl+D", "Duplicate" },
                         { "Q", "Quantize on / off" }, { "Ctrl+Z  /  Ctrl+Y", "Undo / Redo" } } },
         { "Song",     { { "Ctrl+N", "New song" }, { "Ctrl+O", "Open" }, { "Ctrl+S", "Save" },
-                        { "Ctrl+Shift+S", "Save As" }, { "Ctrl+E", "Export as audio" } } },
+                        { "Ctrl+Shift+S", "Save As" }, { "Ctrl+E", "Export as audio" }, { "Ctrl+M", "Check my mix" } } },
     };
 
     // The card: two columns of two groups.
