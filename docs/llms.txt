@@ -24,7 +24,7 @@ Main features:
 
 ## Guides
 
-- [Is there GarageBand for Windows?](https://andrewmucci.github.io/BandSketch/garageband-for-windows/): what BandSketch shares with GarageBand and what's different
+- [Is there GarageBand for Windows?](https://andrewmucci.github.io/BandSketch/garageband-for-windows/): what BandSketch shares with GarageBand and what's different, how to move GarageBand songs to Windows, and other free apps
 - [Record vocals on Windows for free](https://andrewmucci.github.io/BandSketch/record-vocals-on-windows/): mic, headphones, first take, finished MP3
 - [Free auto-tune for Windows](https://andrewmucci.github.io/BandSketch/free-auto-tune-for-windows/): using the Pitch Correction knob and song key
 - [Fix recording delay with a USB audio interface](https://andrewmucci.github.io/BandSketch/audio-interface-latency/): why recordings land late and how BandSketch fixes it

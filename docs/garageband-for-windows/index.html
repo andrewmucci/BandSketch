@@ -39,6 +39,54 @@
   ]
 }
 </script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can I open a GarageBand (.band) file on Windows?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Apple says a GarageBand project can't be opened on a Windows computer, and that includes BandSketch. You need a Mac, iPhone or iPad to export the song as audio first. <a href=\"https://andrewmucci.github.io/BandSketch/garageband-for-windows/#move-songs\">Here's how to move a song over</a>."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I run GarageBand on Windows with an emulator?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not in a way we'd recommend. GarageBand needs macOS or iOS, Android emulators can't run it, and Apple's licence only allows macOS to run on Apple's own computers. Sites offering a ready-made \"GarageBand emulator\" are best avoided."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is BandSketch made by Apple?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. BandSketch is an independent, open-source app with no connection to Apple. It's inspired by how simple GarageBand is, but none of GarageBand's sounds or code are in it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does BandSketch work on a Mac, iPhone or Chromebook?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No, BandSketch is only for Windows 10 and 11 (64-bit). If you have a Mac, iPhone or iPad, you can use GarageBand itself."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is BandSketch good for beginners?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, that's who it's made for. You pick what you want to record, the Drummer can play along, and Check my mix tells you in plain words what to fix before you export."
+      }
+    }
+  ]
+}
+</script>
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
@@ -61,6 +109,8 @@
   <p class="crumbs"><a href="../">BandSketch</a> › GarageBand for Windows</p>
   <h1>Is there GarageBand for Windows?</h1>
   <p class="lead">No: GarageBand is only made for Mac, iPhone and iPad, and Apple has never released a Windows version. BandSketch is a free Windows app built in the same spirit, so it feels familiar if you've used GarageBand.</p>
+  <p class="cta"><a class="btn" href="https://github.com/andrewmucci/BandSketch/releases/latest">Download BandSketch for Windows</a></p>
+  <p class="small">Free and open source for Windows 10 and 11. No subscription, no ads, no account.</p>
 
   <picture>
     <source srcset="../screenshot.webp" type="image/webp">
@@ -68,12 +118,19 @@
          alt="BandSketch on Windows with drums, 808 bass, guitar and vocal tracks, and the Drummer panel">
   </picture>
 
+  <p><strong>On this page:</strong>
+    <a href="#compare">BandSketch and GarageBand compared</a> ·
+    <a href="#first-song">Make your first song</a> ·
+    <a href="#move-songs">Move your GarageBand songs to Windows</a> ·
+    <a href="#alternatives">Other free apps</a> ·
+    <a href="#questions">Questions</a></p>
+
   <h2>Watch out for fake "GarageBand for Windows" downloads</h2>
   <p>Searching for GarageBand on Windows turns up sites offering a "Windows version" or a
     "GarageBand.exe". None of them come from Apple. At best they're a different app under a
     borrowed name; at worst they bundle adware. If a site promises real GarageBand on a PC, skip it.</p>
 
-  <h2>What BandSketch has in common with GarageBand</h2>
+  <h2 id="compare">What BandSketch has in common with GarageBand</h2>
   <div class="table-wrap">
   <table>
     <thead><tr><th>If you used this in GarageBand</th><th>In BandSketch</th></tr></thead>
@@ -98,24 +155,114 @@
       You can add free SFZ instruments yourself.</li>
     <li><strong>No loop library</strong> and no guitar amp models yet.</li>
     <li><strong>No plugins</strong> (VST) at the moment.</li>
-    <li><strong>It can't open GarageBand projects.</strong> To bring a song over, export each track
-      from GarageBand as an audio file and drag the files into BandSketch (WAV, AIFF, MP3, FLAC and Ogg work).</li>
+    <li><strong>It can't open GarageBand projects.</strong> You can still
+      <a href="#move-songs">bring your songs over as audio</a>.</li>
     <li><strong>It's open source.</strong> Anyone can read the code, suggest features or report problems
       on <a href="https://github.com/andrewmucci/BandSketch">GitHub</a>.</li>
   </ul>
 
-  <h2>Who it's for</h2>
+  <h2 id="first-song">Make your first song in 5 steps</h2>
+  <ol>
+    <li><strong>Set the tempo.</strong> Do this first, in the bar at the top. Once a song has recordings,
+      the tempo is locked so they stay in time.</li>
+    <li><strong>Add drums.</strong> Click <strong>New Track</strong> and choose <strong>Drums</strong>. Pick a style
+      and the drums appear. Slide between Simple and Busy until it feels right. When your song gets longer,
+      <strong>Fill my song with drums</strong> covers all of it.</li>
+    <li><strong>Record yourself.</strong> Click <strong>New Track</strong> again and choose
+      <strong>Voice or Guitar</strong>. Press record and start after the count-in. Made a mistake? Record over it:
+      the old version is kept as a take.</li>
+    <li><strong>Shape the sound.</strong> Press <strong>B</strong> for Smart Controls and try a preset. Then press
+      <strong>Ctrl+M</strong> and Check my mix lists anything worth fixing.</li>
+    <li><strong>Share it.</strong> Press <strong>Ctrl+E</strong>, choose MP3 and leave
+      <strong>Make it louder</strong> on.</li>
+  </ol>
+  <picture>
+    <source srcset="../img/drummer.webp" type="image/webp">
+    <img class="shot" src="../img/drummer.jpg" width="1250" height="781" loading="lazy"
+         alt="The Drummer in BandSketch, with styles to pick from and a Simple to Busy slider">
+  </picture>
+  <p>Recording your voice? The <a href="../record-vocals-on-windows/">vocal recording guide</a> covers
+    microphones, levels and takes.</p>
+
+  <h2 id="move-songs">How to move your GarageBand songs to Windows</h2>
+  <p>A GarageBand project won't open on Windows, but its sound can come with you. You'll need the
+    Mac, iPhone or iPad the song is on. Choose the way that fits what you want to do:</p>
+
+  <h3>Just the finished song</h3>
+  <p>On a Mac, choose <strong>Share &gt; Export Song to Disk</strong> and pick <strong>WAVE</strong> or
+    <strong>MP3</strong>. On an iPhone or iPad, touch and hold the song in My Songs, tap
+    <strong>Share</strong>, then <strong>Song</strong>, and pick the uncompressed (WAV) quality. This gives you
+    one file: good for singing or playing over, but you can't change the parts inside it.</p>
+
+  <h3>Each track on its own (Mac)</h3>
+  <p>This takes longer, but you can mix the song again on Windows.</p>
+  <ol>
+    <li>Write down the song's <strong>tempo</strong> and <strong>key</strong>.</li>
+    <li>In GarageBand, turn on the <strong>cycle area</strong> (the yellow bar) and stretch it over the whole song.</li>
+    <li>Click the <strong>solo</strong> button (headphones) on one track, so it's the only one you hear.</li>
+    <li>Choose <strong>Share &gt; Export Song to Disk</strong>, pick <strong>WAVE</strong>, tick
+      <strong>Export cycle area</strong> and name the file after the track.</li>
+    <li>Repeat for each track, then copy the files to your PC with a USB stick or a cloud drive.</li>
+    <li>In BandSketch, start a new song and set the same tempo and key.</li>
+    <li>Drag all the files in together, to the start of the empty space below your tracks. Each one gets its own track.</li>
+  </ol>
+  <div class="tip"><p><strong>A part starts too early?</strong> GarageBand trims silence from the start of what it
+    exports, so a track that comes in halfway through can land at the beginning. Drag it to the bar where it
+    belongs.</p></div>
+  <p>BandSketch opens WAV, AIFF, MP3, FLAC and Ogg files. It can't open AAC (.m4a) files, so don't pick AAC
+    when you export.</p>
+
+  <h2 id="alternatives">Other free music apps for Windows</h2>
+  <p>We make BandSketch, so we're not neutral. These are good free apps too, and one of them may suit you better.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>App</th><th>Choose it if you want</th><th>Good to know</th></tr></thead>
+    <tbody>
+      <tr><td><strong>BandSketch</strong></td><td>Something simple, close to how GarageBand works, with a virtual drummer</td><td>No VST plugins, loop library or guitar amps yet</td></tr>
+      <tr><td><a href="https://www.tracktion.com/products/waveform-free">Waveform Free</a></td><td>A full studio with your own VST plugins and no track limit</td><td>Many more features, so more to learn</td></tr>
+      <tr><td><a href="https://www.cakewalk.com/next">Cakewalk Next</a></td><td>A modern app with lots of instruments, and VST plugins</td><td>Made for Windows 11, with 16 GB of memory suggested. Some extras need a paid membership</td></tr>
+      <tr><td><a href="https://www.cakewalk.com/sonar">Cakewalk Sonar</a></td><td>A traditional studio with detailed mixing tools</td><td>The free version leaves out some features and effects</td></tr>
+      <tr><td><a href="https://github.com/LMMS/lmms">LMMS</a></td><td>To make beats and electronic music with built-in synths. Open source</td><td>Not designed for recording your voice or guitar</td></tr>
+      <tr><td><a href="https://www.audacityteam.org/">Audacity</a></td><td>To record and edit sound, such as a podcast. Open source</td><td>An audio editor, rather than an app for building songs from instruments</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Checked in December 2026. Free versions change, so look at each app's own site before you decide.</p>
+
+  <h2>Who BandSketch is for</h2>
   <p>BandSketch is for getting a song idea down fast: a singer recording over a beat, a
     guitarist sketching a song with drums behind it, or anyone who moved from a Mac to a PC
     and misses how simple GarageBand was. If you need a full studio with hundreds of
     plugins, a bigger DAW will suit you better; if you want to press record and make
     music, start here.</p>
 
+  <h2 id="questions">Common questions</h2>
+  <details open>
+    <summary>Can I open a GarageBand (.band) file on Windows?</summary>
+    <p>No. Apple says a GarageBand project can't be opened on a Windows computer, and that includes BandSketch. You need a Mac, iPhone or iPad to export the song as audio first. <a href="#move-songs">Here's how to move a song over</a>.</p>
+  </details>
+  <details open>
+    <summary>Can I run GarageBand on Windows with an emulator?</summary>
+    <p>Not in a way we'd recommend. GarageBand needs macOS or iOS, Android emulators can't run it, and Apple's licence only allows macOS to run on Apple's own computers. Sites offering a ready-made "GarageBand emulator" are best avoided.</p>
+  </details>
+  <details open>
+    <summary>Is BandSketch made by Apple?</summary>
+    <p>No. BandSketch is an independent, open-source app with no connection to Apple. It's inspired by how simple GarageBand is, but none of GarageBand's sounds or code are in it.</p>
+  </details>
+  <details open>
+    <summary>Does BandSketch work on a Mac, iPhone or Chromebook?</summary>
+    <p>No, BandSketch is only for Windows 10 and 11 (64-bit). If you have a Mac, iPhone or iPad, you can use GarageBand itself.</p>
+  </details>
+  <details open>
+    <summary>Is BandSketch good for beginners?</summary>
+    <p>Yes, that's who it's made for. You pick what you want to record, the Drummer can play along, and Check my mix tells you in plain words what to fix before you export.</p>
+  </details>
+
   <h2>Next steps</h2>
   <ul>
     <li><a href="../record-vocals-on-windows/">How to record vocals on Windows for free</a></li>
     <li><a href="../free-auto-tune-for-windows/">Free auto-tune (pitch correction) for Windows</a></li>
-    <li><a href="../faq/">Questions and answers</a></li>
+    <li><a href="../faq/">More questions and answers</a></li>
   </ul>
 
 <div class="box">
