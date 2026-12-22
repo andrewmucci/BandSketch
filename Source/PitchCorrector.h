@@ -49,6 +49,10 @@ namespace PitchCorrector
                                                      double sampleRate, const Settings& settings,
                                                      std::vector<PitchPoint>* pitchOut = nullptr);
 
+    // Step 3 alone: moves each moment by its `shift` (used for harmonies, which decide their own).
+    std::vector<std::vector<float>> movePitch (const float* const* channels, int numChannels, int numSamples,
+                                               double sampleRate, const std::vector<PitchPoint>& points);
+
     // Step 1 alone: the pitch every 5 ms.
     std::vector<PitchPoint> followPitch (const float* samples, int numSamples, double sampleRate);
 

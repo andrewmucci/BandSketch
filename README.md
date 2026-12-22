@@ -62,6 +62,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Arrange your tracks:** drag a track by its name to move it up or down (its
   recordings go with it; the Mixer follows). Click the arrow next to a name to fold
   the track to half height, so the whole song fits on screen.
+- **Add Harmony:** right-click a vocal and BandSketch sings a high part, a low part or both
+  along with it, in your own voice, following your song's chords.
 - **Song sections:** name the parts of your song (Intro, Verse, Chorus...), then drag a
   part to move it on every track at once, or right-click to copy, loop or delete it.
 - **Works on any speakers:** recordings keep their timing and pitch even when your

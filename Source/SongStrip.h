@@ -4,7 +4,7 @@
 //
 //   1        9        17       25        <- bar numbers
 //   ..||||||..|||||||||||||..||||||      <- how loud the song is (see SongShape.h)
-//      Franky take 2 ----   ------       <- where the selected track plays
+//      Lead Vocal ----      ------       <- where the selected track plays
 //
 // In a small window it's squeezed into one row, with only the shape.
 

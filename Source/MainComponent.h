@@ -248,6 +248,7 @@ private:
     std::unique_ptr<KeyJob> keyJob;
     std::thread keyThread;
     void suggestSongKey();
+    void addHarmony (const TracksComponent::HarmonyRequest& request); // sings it in the background (see Harmony.h)
     void updateKeySuggestion();
     void offerKey (const KeyFinder::Guess& guess);
 

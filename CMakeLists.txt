@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.16.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.17.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -81,6 +81,8 @@ target_sources(BandSketch PRIVATE
     Source/KeyboardPanel.cpp
     Source/DrumPictures.cpp
     Source/SectionStrip.cpp
+    Source/ChordFinder.cpp
+    Source/Harmony.cpp
     Source/LatencyMeasurer.cpp
     Source/RecordingDelayPanel.cpp
     Source/Loudness.cpp
@@ -161,6 +163,37 @@ target_link_libraries(SectionsCheck
     PRIVATE
         juce::juce_graphics
         juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# ChordCheck: a developer tool (not shipped). Checks that the chord finder (for
+# harmonies) hears the right chords, or prints the chords in a WAV. Build and run it with:
+#   cmake --build build --config Release --target ChordCheck
+juce_add_console_app(ChordCheck PRODUCT_NAME "ChordCheck")
+set_target_properties(ChordCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(ChordCheck PRIVATE Tools/ChordCheck.cpp Source/ChordFinder.cpp)
+target_compile_features(ChordCheck PRIVATE cxx_std_20)
+target_compile_definitions(ChordCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ChordCheck
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# HarmonyCheck: a developer tool (not shipped). Checks that Add Harmony sings the
+# right notes, in tune and in time. Build and run it with:
+#   cmake --build build --config Release --target HarmonyCheck
+juce_add_console_app(HarmonyCheck PRODUCT_NAME "HarmonyCheck")
+set_target_properties(HarmonyCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(HarmonyCheck PRIVATE Tools/HarmonyCheck.cpp Source/Harmony.cpp Source/ChordFinder.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_compile_features(HarmonyCheck PRIVATE cxx_std_20)
+target_compile_definitions(HarmonyCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(HarmonyCheck
+    PRIVATE
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags

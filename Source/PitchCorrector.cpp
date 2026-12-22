@@ -279,8 +279,19 @@ namespace PitchCorrector
 
         if (pitchOut != nullptr)
             *pitchOut = points;
+        return movePitch (channels, numChannels, n, rate, points);
+    }
 
+    std::vector<std::vector<float>> movePitch (const float* const* channels, int numChannels, int n, double rate,
+                                               const std::vector<PitchPoint>& points)
+    {
+        std::vector<std::vector<float>> outputs;
+        for (int c = 0; c < numChannels; ++c)
+            outputs.emplace_back (channels[c], channels[c] + juce::jmax (0, n));
         const int frames = (int) points.size();
+        if (n <= 0 || rate <= 0.0 || frames == 0)
+            return outputs;
+
         auto frameAt = [&] (double sample) { return juce::jlimit (0, frames - 1, (int) std::lround (sample / rate / hopSeconds)); };
         auto voicedAt = [&] (double sample) { return points[(size_t) frameAt (sample)].voiced; };
 

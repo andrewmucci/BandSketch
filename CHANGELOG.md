@@ -3,6 +3,20 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.17 (22 December 2026): Add harmonies to your singing
+
+- **Add Harmony:** right-click a vocal recording and choose **Add Harmony**, then High, Low,
+  or High and Low. BandSketch sings along with you, using your own voice, on new tracks right
+  under yours. They start quieter than your voice and a little to each side.
+- **Just the chorus, or the whole song:** if you've named your song's parts, it adds harmony
+  to the part you clicked in. Choose Whole Song to do all of it.
+- **Follows your song:** it listens to your guitar, keys and other tracks to find the chords,
+  and picks notes that fit them and your song's key. No key set yet? It offers to suggest one.
+- **Easy to tell apart:** harmony tracks start with the name of your vocal's track, like
+  "Lead Vocal Harmony High".
+- **Good to know:** it works on one voice at a time, not on guitar chords. If you change your
+  vocal afterwards, delete the harmony and add it again. Ctrl+Z takes it off.
+
 ## 1.16 (22 December 2026): Move whole parts of your song
 
 - **Song sections:** click **+ Sections** next to "All tracks" and name the parts of your

@@ -134,6 +134,30 @@ juce::Rectangle<float> TrackHeaderComponent::meterArea() const
     return { 13.0f, 10.0f, 5.0f, (float) getHeight() - 20.0f };
 }
 
+// Harmony tracks have long names ("Lead Vocal Harmony High"), and the end is what tells them
+// apart. So if it doesn't fit, shorten the middle first and always keep the High or Low.
+static juce::String fitTrackName (const juce::String& name, const juce::Font& font, int width)
+{
+    const auto fits = [&] (const juce::String& text) { return juce::GlyphArrangement::getStringWidth (font, text) <= (float) width; };
+    if (fits (name))
+        return name;
+
+    for (const juce::String end : { " High", " Low" })
+    {
+        if (! name.endsWith (" Harmony" + end))
+            continue;
+        auto voice = name.dropLastCharacters (end.length() + 8); // (8 = " Harmony")
+        if (fits (voice + " Harm." + end))
+            return voice + " Harm." + end;
+        if (fits (voice + end))
+            return voice + end;
+        while (voice.isNotEmpty() && ! fits (voice.trimEnd() + "..." + end))
+            voice = voice.dropLastCharacters (1);
+        return voice.trimEnd() + "..." + end;
+    }
+    return name; // (anything else just gets "..." at the end)
+}
+
 void TrackHeaderComponent::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -182,8 +206,9 @@ void TrackHeaderComponent::paint (juce::Graphics& g)
     const int rightButtons = folded ? 120 : (inputButton.isVisible() ? 116 : 64);
     auto text = getLocalBounds().withTrimmedLeft (contentLeft + foldArrowWidth).withTrimmedRight (rightButtons).withTrimmedTop (8);
     g.setColour (silenced ? Theme::textFaint : Theme::text);
-    g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
-    g.drawText (name, text.removeFromTop (22), juce::Justification::centredLeft, true);
+    const juce::Font nameFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
+    g.setFont (nameFont);
+    g.drawText (fitTrackName (name, nameFont, text.getWidth()), text.removeFromTop (22), juce::Justification::centredLeft, true);
     if (! instrumentMenu.isVisible() && showsHint && ! folded)
     {
         g.setColour (Theme::textFaint);

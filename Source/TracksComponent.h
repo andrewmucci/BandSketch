@@ -22,6 +22,7 @@
 #include "InstrumentTrack.h"
 #include "RegionGroup.h"
 #include "SongSections.h"
+#include "Harmony.h"
 
 class TracksComponent : public juce::Component,
                         public juce::FileDragAndDropTarget // audio files can be dropped onto the tracks
@@ -97,6 +98,24 @@ public:
     void copySelectedRegion();      // Ctrl+C
     void pasteAtPlayhead();         // Ctrl+V: onto the selected track (Piano regions: onto the Piano)
     void duplicateSelectedRegion(); // Ctrl+D: a copy straight after the original
+
+    // Add Harmony (right-click a recording; see Harmony.h). MainComponent does the singing in
+    // the background, then hands the recordings back, and they go on tracks under the voice's.
+    struct HarmonyRequest
+    {
+        int trackId = 0;                                   // the voice's track
+        double from = 0.0, to = std::numeric_limits<double>::max(); // which part of the song (beats)
+        std::vector<Harmony::Voice> voices;
+    };
+    std::function<void (const HarmonyRequest& request)> onAddHarmony;
+    struct HarmonyPart { Harmony::Voice voice; std::vector<AudioRegion> regions; };
+    bool hasRoomForHarmony (const HarmonyRequest& request) const; // (the song can only have so many tracks)
+    void addHarmonyParts (int trackId, const std::vector<HarmonyPart>& parts); // one undo step
+    // "Lead Vocal Harmony High": whose harmony it is comes first, so several singers don't get mixed up.
+    static juce::String getHarmonyName (const juce::String& voiceName, Harmony::Voice voice)
+    {
+        return (voiceName.trim() + (voice == Harmony::Voice::high ? " Harmony High" : " Harmony Low")).trim();
+    }
 
     // Song sections (Intro, Verse 1, Chorus...; see SongSections.h). Each edit is one undo step.
     const SongSections::List& getSections() const { return sections; }
@@ -271,6 +290,9 @@ private:
     // The Sampler: turn an audio region into an instrument you can play on your
     // keyboard (on a new instrument track). See TracksComponent.cpp.
     void makeInstrumentFromRegion (const AudioRegion& region);
+
+    void addHarmonyItem (juce::PopupMenu& menu, int track, const AudioRegion& region, double beat);
+    int findHarmonyTrack (int trackId, Harmony::Voice voice) const; // the one already under that track, or -1
 
     // Track colours (see TrackColours.h).
     juce::Colour pickNewTrackColour() const;

@@ -1920,6 +1920,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         {
             // Right-click an audio region: make it an instrument, or pick a take.
             juce::PopupMenu menu;
+            addHarmonyItem (menu, hit->track, hit->region, view.xToBeat ((float) (event.x - TrackLayout::laneLeft)));
+            menu.addSeparator();
             addRepeatItem (menu, hit->track, hit->region,
                            hit->region.getEndBeat (transport.getSamplesPerBeat (hit->region.clip->sampleRate)));
             menu.addItem ("Make Instrument (Sampler)", [this, region = hit->region] { makeInstrumentFromRegion (region); });
@@ -3010,6 +3012,140 @@ void TracksComponent::addTakeItems (juce::PopupMenu& menu, int numTakes, int cur
     for (int take = 0; take < numTakes; ++take)
         menu.addItem ("Take " + juce::String (take + 1), true, take == currentTake,
                       [choose, take] { choose (take); });
+}
+
+//==============================================================================
+// Add Harmony (the singing itself is in Harmony.cpp)
+
+void TracksComponent::addHarmonyItem (juce::PopupMenu& menu, int track, const AudioRegion& region, double beat)
+{
+    const int trackId = audioTracks[track].id;
+    const auto choices = [this, trackId] (juce::PopupMenu& to, double from, double until)
+    {
+        using Voice = Harmony::Voice;
+        const auto add = [&] (const juce::String& text, std::vector<Voice> voices)
+        {
+            to.addItem (text, [this, trackId, from, until, voices]
+            {
+                if (onAddHarmony)
+                    onAddHarmony ({ trackId, from, until, voices });
+            });
+        };
+        add ("High", { Voice::high });
+        add ("Low", { Voice::low });
+        add ("High and Low", { Voice::high, Voice::low });
+    };
+
+    // Just the part of the song you clicked in, if it has a name. Otherwise, this recording.
+    const double regionEnd = region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate));
+    double from = region.startBeat, until = regionEnd;
+    juce::String where = "In this recording";
+    if (const auto* section = SongSections::findAt (sections, beat))
+    {
+        from = section->start;
+        until = section->getEnd();
+        where = SongSections::splitName (section->name).second > 0 ? "In " + section->name : "In this " + section->name;
+    }
+
+    juce::PopupMenu harmony;
+    harmony.addSectionHeader (where);
+    choices (harmony, from, until);
+
+    // The whole song, if there's more singing than that on the track.
+    bool isMore = false;
+    for (const auto& r : audioTracks[track].getRegions())
+        isMore = isMore || r.startBeat < from - 0.01 || r.getEndBeat (transport.getSamplesPerBeat (r.clip->sampleRate)) > until + 0.01;
+    if (isMore)
+    {
+        juce::PopupMenu whole;
+        choices (whole, 0.0, std::numeric_limits<double>::max());
+        harmony.addSeparator();
+        harmony.addSubMenu ("Whole Song", whole);
+    }
+    menu.addSubMenu ("Add Harmony", harmony, ! transport.isRecording);
+}
+
+// Harmony tracks sit right under their voice. So "is there one already?" just looks there
+// (if you've moved or renamed it, it's yours now, and the next harmony gets a new track).
+// The whole name has to match, so one singer's harmony never lands on another's track.
+int TracksComponent::findHarmonyTrack (int trackId, Harmony::Voice voice) const
+{
+    const int source = getTrackWithId (trackId);
+    if (source == noTrack)
+        return -1;
+    for (int row = getRowOf (source) + 1; row < getNumRows(); ++row)
+    {
+        const int track = getTrackOnRow (row);
+        if (TrackLayout::isInstrumentTrack (track)
+            || ! (audioTracks[track].name.endsWith ("Harmony High") || audioTracks[track].name.endsWith ("Harmony Low")))
+            break;
+        if (audioTracks[track].name == getHarmonyName (audioTracks[source].name, voice))
+            return track;
+    }
+    return -1;
+}
+
+bool TracksComponent::hasRoomForHarmony (const HarmonyRequest& request) const
+{
+    int needed = 0;
+    for (const auto voice : request.voices)
+        needed += findHarmonyTrack (request.trackId, voice) < 0;
+    return audioTracks.size() + needed <= AudioTrackList::maxTracks;
+}
+
+void TracksComponent::addHarmonyParts (int trackId, const std::vector<HarmonyPart>& parts)
+{
+    const int source = getTrackWithId (trackId);
+    if (source == noTrack || TrackLayout::isInstrumentTrack (source) || parts.empty() || transport.isRecording)
+        return;
+
+    saveUndoState(); // one Ctrl+Z takes it all off again, tracks and all
+    const auto voiceState = getTrackState (source);
+    int above = trackId; // the new track goes under this one
+
+    for (const auto& part : parts)
+    {
+        const bool high = part.voice == Harmony::Voice::high;
+        int track = findHarmonyTrack (trackId, part.voice);
+        if (track < 0)
+        {
+            track = audioTracks.size();
+            if (track >= AudioTrackList::maxTracks)
+                break;
+
+            // It sounds like the voice it came from, but behind it: quieter, to one side, a little more Space.
+            constexpr float quieter = 0.5f;
+            TrackState fresh;
+            fresh.id = nextTrackId++;
+            fresh.name = getHarmonyName (voiceState.name, part.voice);
+            fresh.colour = high ? voiceState.colour.brighter (0.35f) : voiceState.colour.darker (0.25f);
+            fresh.volume = voiceState.volume * quieter;
+            fresh.pan = high ? 0.4f : -0.45f;
+            fresh.knobs = voiceState.knobs;
+            fresh.knobs[TrackEffects::space] = juce::jmin (1.0f, fresh.knobs[TrackEffects::space] + 0.1f);
+            fresh.volumeAutomation = voiceState.volumeAutomation; // (on top of the volume, so it isn't made quieter too)
+            fresh.inputChannel = voiceState.inputChannel;
+            fresh.folded = voiceState.folded;
+
+            setTrackState (track, fresh); // (first this, then the count: see addAudioTrack)
+            audioTracks.count = track + 1;
+            audioHeaders[(size_t) track].setVisible (true);
+            refreshTrackHeaders(); // (puts it at the bottom...)
+            std::erase (rowOrder, fresh.id);
+            const auto place = std::find (rowOrder.begin(), rowOrder.end(), above);
+            rowOrder.insert (place == rowOrder.end() ? place : place + 1, fresh.id); // ...so move it up
+        }
+        for (const auto& region : part.regions)
+            audioTracks[track].addRegionOnTop (region, transport.bpm);
+        above = audioTracks[track].id;
+    }
+
+    selectOnly (0);
+    refreshTrackHeaders();
+    if (onTracksRearranged)
+        onTracksRearranged();
+    notifySongChanged();
+    repaint();
 }
 
 //==============================================================================

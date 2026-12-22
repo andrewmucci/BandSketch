@@ -19,6 +19,7 @@ MainComponent::MainComponent()
     settingsButton.onClick = [this] { showAudioSettings(); };
     settingsButton.setTooltip ("Audio settings: your microphone, speakers and MIDI keyboard");
 
+    tracksBody.onAddHarmony = [this] (const TracksComponent::HarmonyRequest& request) { addHarmony (request); };
     tracksBody.onExportMidiRegion = [this] (int index, const MidiRegion& region)
     {
         std::vector<MidiExport::Part> parts { { tracksBody.getInstrumentTrackName (index), { region }, tracksBody.isDrumTrack (index) } };
@@ -2599,6 +2600,198 @@ void MainComponent::updatePitchCorrection()
             return;
         }
     }
+}
+
+//==============================================================================
+// Add Harmony: find the song's chords, then sing along with them
+
+void MainComponent::addHarmony (const TracksComponent::HarmonyRequest& request)
+{
+    if (transport.isRecording || backgroundJob != nullptr)
+        return;
+
+    const auto say = [this] (const juce::String& message)
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::InfoIcon).withTitle ("Add Harmony")
+                                          .withMessage (message).withButton ("OK", 0).withAssociatedComponent (this), nullptr);
+    };
+
+    const int key = transport.songKey.load();
+    if (! SongKey::isSet (key))
+    {
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Add Harmony")
+                                          .withMessage ("Harmonies need to know your song's key, so they pick notes that fit.\n\n"
+                                                        "BandSketch can listen to your song and suggest one. Then choose Add Harmony again.")
+                                          .withButton ("Suggest a Key", 1).withButton ("Cancel", 0).withAssociatedComponent (this),
+                                      [safeThis = juce::Component::SafePointer<MainComponent> (this)] (int button)
+                                      {
+                                          if (safeThis != nullptr && button == 1)
+                                              safeThis->suggestSongKey();
+                                      });
+        return;
+    }
+    if (! tracksBody.hasRoomForHarmony (request))
+        return say ("There's no room for more tracks (the most is " + juce::String (AudioTrackList::maxTracks) + "). Delete one first.");
+    if (transport.isPlaying)
+        togglePlay(); // stop first
+
+    // Everything the job needs, copied here on the UI thread. (Recordings are shared, not copied.)
+    struct Job
+    {
+        std::vector<AudioRegion> voice, others;
+        ChordFinder chordFinder { 0 };
+        float pitchCorrection = 0.0f;
+        int pitchKey = -1;
+        std::vector<TracksComponent::HarmonyPart> parts;
+        bool foundChords = false;
+        juce::String voiceName; // the voice's track
+    };
+    auto job = std::make_shared<Job>();
+    const double bpm = transport.bpm.load();
+    const auto samplesPerBeat = [bpm] (const AudioRegion& r) { return r.clip->sampleRate * 60.0 / bpm; };
+
+    job->chordFinder = ChordFinder ((int) std::ceil (tracksBody.getMusicEnd()) + 1);
+    for (int track = 0; track < audioTracks.size(); ++track)
+    {
+        auto& audioTrack = audioTracks[track];
+        if (audioTrack.id == request.trackId)
+        {
+            job->voiceName = audioTrack.name;
+            job->pitchCorrection = audioTrack.pitchCorrection.load();
+            job->pitchKey = audioTrack.pitchLimitToKey.load() ? key : SongKey::notSet;
+            for (const auto& region : audioTrack.getRegions())
+                if (region.startBeat < request.to && region.getEndBeat (samplesPerBeat (region)) > request.from)
+                    job->voice.push_back (region);
+        }
+        else if (! audioTrack.muted.load())
+            for (const auto& region : audioTrack.getRegions())
+                job->others.push_back (region);
+    }
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (! tracksBody.isDrumTrack (index) && ! instrumentTracks[index].midi.muted.load())
+            for (const auto& region : instrumentTracks[index].midi.getRegions())
+                if (region.notes != nullptr)
+                    for (const auto& note : *region.notes)
+                        if (! note.isPedal() && note.startBeat >= region.contentOffset && region.getNoteStart (note) < region.getEndBeat())
+                            job->chordFinder.addNote (note.noteNumber, region.getNoteStart (note),
+                                                      juce::jmin (note.lengthInBeats, region.getEndBeat() - region.getNoteStart (note)));
+
+    std::vector<double> barStarts;
+    for (const auto& section : tracksBody.getSections())
+        barStarts.push_back (section.start);
+
+    const int beatsPerBar = juce::jmax (1, juce::roundToInt (transport.getQuarterNotesPerBar()));
+    const auto saveFolder = getRecordingsFolder();
+    juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    backgroundJob = std::make_unique<BackgroundJob> ("Singing your harmony...",
+        [job, request, key, samplesPerBeat, barStarts, beatsPerBar, saveFolder] (BackgroundJob& thread)
+        {
+            thread.setStatusMessage ("Listening to your song's chords...");
+            for (size_t i = 0; i < job->others.size() && ! thread.threadShouldExit(); ++i)
+            {
+                const auto& r = job->others[i];
+                const int from = (int) juce::jlimit ((juce::int64) 0, r.clip->getLength(), r.clipOffset);
+                const int length = (int) juce::jmin (r.length, r.clip->getLength() - from);
+                if (length > 0)
+                    job->chordFinder.addAudio (r.clip->audio.getReadPointer (0, from), length, samplesPerBeat (r), r.clip->sampleRate, r.startBeat);
+                thread.setProgress (0.3 * (double) (i + 1) / (double) job->others.size());
+            }
+
+            // One voice at a time only: chords (a guitar, a piano) would come out as a mess.
+            for (const auto& r : job->voice)
+            {
+                const int from = (int) juce::jlimit ((juce::int64) 0, r.clip->getLength(), r.clipOffset);
+                ChordFinder justThis ((int) std::ceil (r.getEndBeat (samplesPerBeat (r))) + 1);
+                if (justThis.addAudio (r.clip->audio.getReadPointer (0, from), (int) juce::jmin (r.length, r.clip->getLength() - from),
+                                       samplesPerBeat (r), r.clip->sampleRate, r.startBeat) > 0.5)
+                    return; // (no parts: it says so when it's done)
+            }
+
+            Harmony::Settings settings;
+            settings.key = key;
+            settings.chords = job->chordFinder.find (key, beatsPerBar, barStarts);
+            job->foundChords = ! settings.chords.empty();
+
+            thread.setStatusMessage ("Singing...");
+            int done = 0;
+            for (const auto voice : request.voices)
+            {
+                TracksComponent::HarmonyPart part { voice, {} };
+                for (const auto& r : job->voice)
+                {
+                    if (thread.threadShouldExit())
+                        return;
+
+                    // The part of the recording to sing with, and half a second more on either side
+                    // (so you can drag the new region's edges out a little).
+                    const double rate = r.clip->sampleRate, spb = samplesPerBeat (r);
+                    const auto first = juce::jmax ((juce::int64) 0, (juce::int64) std::llround ((request.from - r.startBeat) * spb));
+                    const auto last = request.to >= r.getEndBeat (spb) ? r.length : (juce::int64) std::llround ((request.to - r.startBeat) * spb);
+                    const auto extra = (juce::int64) (rate / 2.0);
+                    const auto clipFrom = juce::jmax ((juce::int64) 0, r.clipOffset + first - extra);
+                    const auto clipTo = juce::jmin (r.clip->getLength(), r.clipOffset + last + extra);
+                    const auto lead = r.clipOffset + first - clipFrom;
+                    if (last <= first || clipTo - clipFrom <= lead)
+                        continue;
+
+                    const int channels = r.clip->audio.getNumChannels(), length = (int) (clipTo - clipFrom);
+                    juce::AudioBuffer<float> audio (channels, length);
+                    for (int c = 0; c < channels; ++c)
+                        audio.copyFrom (c, 0, r.clip->audio, c, (int) clipFrom, length);
+                    auto sung = std::make_shared<const AudioClip> (std::move (audio), rate);
+                    if (job->pitchCorrection > 0.0f) // sing with what you hear: the corrected voice
+                        sung = AudioTrack::makeCorrectedClip (*sung, job->pitchCorrection, job->pitchKey);
+
+                    settings.samplesPerBeat = spb;
+                    settings.startBeat = r.startBeat + (double) (clipFrom - r.clipOffset) / spb;
+                    std::vector<Harmony::Note> notes;
+                    auto voices = Harmony::sing (sung->audio.getArrayOfReadPointers(), channels, length, rate, settings, voice, &notes);
+                    thread.setProgress (0.3 + 0.7 * ++done / (double) (job->voice.size() * request.voices.size()));
+                    if (notes.empty())
+                        continue; // nobody sings here
+
+                    juce::AudioBuffer<float> result (channels, length);
+                    for (int c = 0; c < channels; ++c)
+                        result.copyFrom (c, 0, voices[(size_t) c].data(), length);
+                    auto clip = std::make_shared<const AudioClip> (std::move (result), rate);
+                    const auto name = TracksComponent::getHarmonyName (job->voiceName, voice);
+                    clip->saveToWavFile (saveFolder, juce::File::createLegalFileName (name)); // (if that fails, saving the song tries again)
+
+                    AudioRegion region;
+                    region.name = name;
+                    region.clip = clip;
+                    region.startBeat = r.startBeat + (double) first / spb;
+                    region.clipOffset = lead;
+                    region.length = juce::jmin (last - first, (juce::int64) length - lead);
+                    const auto tiny = (juce::int64) (0.005 * rate); // no clicks where it's cut
+                    region.fadeIn = first == 0 ? juce::jmax (tiny, r.fadeIn) : tiny;
+                    region.fadeOut = last == r.length ? juce::jmax (tiny, r.fadeOut) : tiny;
+                    part.regions.push_back (std::move (region));
+                }
+                if (! part.regions.empty())
+                    job->parts.push_back (std::move (part));
+            }
+        },
+        [safeThis, job, request, say] (bool cancelled)
+        {
+            juce::MessageManager::callAsync ([safeThis, job, request, say, cancelled]
+            {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->backgroundJob.reset();
+                if (cancelled)
+                    return; // (files already made are unused, so the next save moves them to the Recycle Bin)
+                if (job->parts.empty())
+                    return say ("BandSketch couldn't hear any clear singing there. Add Harmony works on one voice at a time, not on guitar chords.");
+
+                safeThis->tracksBody.addHarmonyParts (request.trackId, job->parts);
+                safeThis->showStatusMessage (juce::String (job->foundChords ? "Harmony added, following your song's chords."
+                                                                            : "Harmony added. (No guitar or keys to follow, so it follows the key.)")
+                                             + " Ctrl+Z takes it off.");
+            });
+        });
+    backgroundJob->launchThread();
 }
 
 void MainComponent::suggestSongKey()
