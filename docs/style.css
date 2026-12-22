@@ -207,8 +207,12 @@ details p { margin: 8px 0 0; }
   .feature { grid-template-columns: 1fr; gap: 18px; padding: 14px 14px 20px; }
   .feature-text { padding: 0 6px; }
   .feature-text h3 { font-size: 22px; }
-  .btn { display: block; }
+  .btn { display: block; max-width: 340px; margin: 0 auto; padding: 13px 16px; font-size: 17px; text-align: center; }
+  .article .cta .btn { margin: 0; max-width: none; }
+  .box { padding: 22px 14px; }
+  .box .btn { padding: 13px 8px; }
 }
 @media (max-width: 360px) {
   .brand span { display: none; }
+  .btn { font-size: 15px; padding: 13px 8px; }
 }
