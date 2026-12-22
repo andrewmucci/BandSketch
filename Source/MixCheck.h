@@ -29,6 +29,7 @@ namespace MixCheck
         juce::String name;                       // "Take 19"
         const juce::AudioBuffer<float>* audio = nullptr;
         juce::int64 start = 0, length = 0;       // in samples of `audio`
+        int regionId = 0;                        // the region that plays it, handed back in a Moment
     };
 
     struct Track
@@ -43,6 +44,7 @@ namespace MixCheck
         float pitchCorrection = 0.0f;  // 0 = off
         bool limitToKey = true;
         std::vector<Recording> recordings;
+        juce::StringArray onPurpose;   // findings you said are fine (see getTopicName)
     };
 
     struct Song
@@ -51,7 +53,11 @@ namespace MixCheck
         bool hasKey = false;
         const juce::AudioBuffer<float>* mix = nullptr; // the whole song rendered (stereo), or nullptr
         double sampleRate = 44100.0;
+        juce::StringArray onPurpose;   // the same, for findings about the whole song
     };
+
+    // One place in a recording (a distorted moment).
+    struct Moment { int regionId = 0; juce::int64 sample = 0; }; // sample: in the clip
 
     struct Finding
     {
@@ -62,9 +68,13 @@ namespace MixCheck
         int trackId = -1;     // the track it's about (-1 = the whole song)
         bool aboutKey = false; // "set the song's key": the panel can suggest one
 
-        // What it depends on, for what can be ticked off without listening again.
-        enum class Topic { needsAnotherListen, muted, soloed, faderDown, key };
-        Topic topic = Topic::needsAnotherListen;
+        // What it's about: decides what can be ticked off without listening again,
+        // and which buttons it gets.
+        enum class Topic { other, muted, soloed, faderDown, key, clipped, recordedQuietly,
+                           overMaximum, quietMix, strongBass, thinBass, dull };
+        Topic topic = Topic::other;
+        std::vector<Moment> moments;   // where it's distorted (clipped recordings)
+        bool onPurpose = false;        // you said this is fine
     };
 
     // Problems first, then tips, then what's good.
@@ -74,11 +84,25 @@ namespace MixCheck
     // faders, buttons and the key), so the panel can ask while you work. Recordings
     // and the mix need another check(), so those stay as they are.
     // `songNow` needs no recordings or mix.
-    struct Status { bool fixed = false; juce::String detail; }; // detail: brought up to date
+    struct Status
+    {
+        bool fixed = false, onPurpose = false;
+        juce::String detail;   // brought up to date
+        float volume = -1.0f;  // its track's fader (-1 = not about a track)
+    };
     Status getStatus (const Finding& finding, const Song& songNow);
 
+    // "It's on purpose": the name a finding is remembered by (saved in the song), or
+    // empty for ones that can't be waved through (e.g. Solo, which spoils the export).
+    juce::String getTopicName (Finding::Topic topic);
+
     // The measurements, for the check tool and for tuning the thresholds.
-    struct Clipping { int places = 0; float peak = 0.0f; }; // places: separate moments that hit the top
+    struct Clipping // places: separate moments that hit the top, and where they start (in the clip)
+    {
+        int places = 0;
+        float peak = 0.0f;
+        std::vector<juce::int64> positions;
+    };
     Clipping findClipping (const Recording& recording);
 
     struct Balance { double lowDb = -100.0, midDb = -100.0, highDb = -100.0; }; // RMS level of each band

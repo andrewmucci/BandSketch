@@ -167,7 +167,11 @@ MainComponent::MainComponent()
 
     // "Check my mix": a list beside the tracks (hidden until you ask for it).
     addChildComponent (mixCheckPanel);
-    mixCheckPanel.onAction = [this] (const MixCheck::Finding& finding) { followMixCheckFinding (finding); };
+    mixCheckPanel.onAction = [this] (const MixCheck::Finding& finding, MixCheckPanel::Action action, int moment)
+    {
+        followMixCheckFinding (finding, action, moment);
+    };
+    mixCheckPanel.onVolume = [this] (const MixCheck::Finding& finding, float volume) { setMixCheckVolume (finding, volume); };
     mixCheckPanel.onCheckAgain = [this] { checkMyMix(); };
     mixCheckPanel.onClose = [this] { closeMixCheck(); };
 
@@ -470,11 +474,13 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
             transport.jumpRequest = transport.cycleStart.load();
             processBlock (juce::AudioSourceChannelInfo (bufferToFill.buffer, bufferToFill.startSample + samplesToEnd,
                                                         bufferToFill.numSamples - samplesToEnd));
+            clipPreview.addTo (*bufferToFill.buffer, bufferToFill.startSample, bufferToFill.numSamples, currentSampleRate);
             return;
         }
     }
 
     processBlock (bufferToFill);
+    clipPreview.addTo (*bufferToFill.buffer, bufferToFill.startSample, bufferToFill.numSamples, currentSampleRate);
 }
 
 void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -979,6 +985,11 @@ void MainComponent::addFinishedTakeToTimeline()
     tracksBody.saveUndoState(); // so Ctrl+Z can take the recording back off the timeline
     audioTracks[trackIndex].addRegionOnTop (region, transport.bpm);
 
+    // "Sounds fine" was about the recordings you had then: Check My Mix judges a new one afresh.
+    auto& onPurpose = mixCheckOnPurpose[audioTracks[trackIndex].id];
+    onPurpose.removeString (MixCheck::getTopicName (MixCheck::Finding::Topic::clipped));
+    onPurpose.removeString (MixCheck::getTopicName (MixCheck::Finding::Topic::recordedQuietly));
+
     // Also save it to a WAV file straight away, so it's never lost: into the
     // song's Audio folder if the song has been saved, otherwise into Recordings
     // (it gets copied into the song's folder when you save the song).
@@ -1155,6 +1166,14 @@ void MainComponent::applySong (const SongState& song)
     transport.songKey = song.key;
 
     tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
+
+    clipPreview.stop();
+    mixCheckOnPurpose.clear();
+    mixCheckOnPurpose[-1] = song.mixCheckOnPurpose;
+    for (int i = 0; i < juce::jmin (audioTracks.size(), (int) song.tracks.size()); ++i)
+        mixCheckOnPurpose[audioTracks[i].id] = song.tracks[(size_t) i].mixCheckOnPurpose;
+    for (int i = 0; i < juce::jmin (instrumentTracks.size(), (int) song.instrumentTracks.size()); ++i)
+        mixCheckOnPurpose[instrumentTracks[i].id] = song.instrumentTracks[(size_t) i].mixCheckOnPurpose;
     transport.cycleEnabled = song.cycleEnabled;
     masterVolume = song.masterVolume;
     transport.cycleStart = song.cycleStart;
@@ -1297,6 +1316,18 @@ SongState MainComponent::makeSongState() const
     song.masterVolume = masterVolume.load();
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
+
+    // Check My Mix findings you said are fine.
+    const auto onPurpose = [this] (int id)
+    {
+        const auto found = mixCheckOnPurpose.find (id);
+        return found != mixCheckOnPurpose.end() ? found->second : juce::StringArray();
+    };
+    song.mixCheckOnPurpose = onPurpose (-1);
+    for (size_t i = 0; i < song.tracks.size(); ++i)
+        song.tracks[i].mixCheckOnPurpose = onPurpose (audioTracks[(int) i].id);
+    for (size_t i = 0; i < song.instrumentTracks.size(); ++i)
+        song.instrumentTracks[i].mixCheckOnPurpose = onPurpose (instrumentTracks[(int) i].id);
     return song;
 }
 
@@ -1462,6 +1493,8 @@ void MainComponent::timerCallback()
     updateSmartControls();
     updatePitchCorrection();
     updateKeySuggestion();
+    if (transport.isPlaying || transport.isRecording)
+        clipPreview.stop(); // (you started the song: that wins)
     if (mixCheckPanel.isVisible() && ++mixCheckTicks % 6 == 0) // (5 times a second)
         mixCheckPanel.refresh (describeSongForMixCheck (nullptr), changedSinceMixCheck);
     drummerPanel.setFillsLoop (tracksBody.willFillLoop());
@@ -1672,12 +1705,19 @@ MixCheck::Song MainComponent::describeSongForMixCheck (std::vector<std::shared_p
     MixCheck::Song song;
     song.hasKey = SongKey::isSet (transport.songKey.load());
     song.sampleRate = currentSampleRate;
+    const auto onPurpose = [this] (int id)
+    {
+        const auto found = mixCheckOnPurpose.find (id);
+        return found != mixCheckOnPurpose.end() ? found->second : juce::StringArray();
+    };
+    song.onPurpose = onPurpose (-1);
 
     for (int index = 0; index < instrumentTracks.size(); ++index)
     {
         auto& track = instrumentTracks[index];
         MixCheck::Track info;
         info.id = track.id;
+        info.onPurpose = onPurpose (track.id);
         info.name = track.name;
         info.hasParts = ! track.midi.getRegions().empty();
         info.volume = track.volume.load();
@@ -1691,6 +1731,7 @@ MixCheck::Song MainComponent::describeSongForMixCheck (std::vector<std::shared_p
         auto& track = audioTracks[index];
         MixCheck::Track info;
         info.id = track.id;
+        info.onPurpose = onPurpose (track.id);
         info.name = track.name;
         info.isRecorded = true;
         info.hasParts = track.hasRegions();
@@ -1701,13 +1742,17 @@ MixCheck::Song MainComponent::describeSongForMixCheck (std::vector<std::shared_p
         info.pitchCorrection = track.pitchCorrection.load();
         info.limitToKey = track.pitchLimitToKey.load();
         if (clips != nullptr)
-            for (const auto& region : track.getRegions())
+        {
+            auto regions = track.getRegions(); // in song order, so "Play 1 of 9" is the first one you'd hear
+            std::sort (regions.begin(), regions.end(), [] (const AudioRegion& a, const AudioRegion& b) { return a.startBeat < b.startBeat; });
+            for (const auto& region : regions)
             {
                 if (region.clip == nullptr)
                     continue;
                 clips->push_back (region.clip);
-                info.recordings.push_back ({ region.name, &region.clip->audio, region.clipOffset, region.length });
+                info.recordings.push_back ({ region.name, &region.clip->audio, region.clipOffset, region.length, region.id });
             }
+        }
         song.tracks.push_back (info);
     }
     return song;
@@ -1726,41 +1771,150 @@ void MainComponent::closeMixCheck()
     if (! mixCheckPanel.isVisible())
         return;
     mixCheckPanel.setVisible (false);
+    clipPreview.stop();
     resized();
     grabKeyboardFocus();
 }
 
-// A finding's button in the Check My Mix panel.
-void MainComponent::followMixCheckFinding (const MixCheck::Finding& finding)
+std::optional<int> MainComponent::findTrackById (int id) const
 {
-    if (finding.aboutKey)
-    {
-        suggestSongKey();
-        return;
-    }
-
-    // Where is that track now? (Tracks may have come or gone since the check.)
-    std::optional<int> trackNumber;
     for (int index = 0; index < instrumentTracks.size(); ++index)
-        if (instrumentTracks[index].id == finding.trackId)
-            trackNumber = TrackLayout::instrumentTrack (index);
+        if (instrumentTracks[index].id == id)
+            return TrackLayout::instrumentTrack (index);
     for (int index = 0; index < audioTracks.size(); ++index)
-        if (audioTracks[index].id == finding.trackId)
-            trackNumber = index;
-    if (! trackNumber.has_value())
-        return;
+        if (audioTracks[index].id == id)
+            return index;
+    return std::nullopt;
+}
 
-    tracksBody.setRecordTrack (*trackNumber);
-
+void MainComponent::scrollToTrack (int track)
+{
     // Out of sight? Scroll to it, in the mixer...
     const auto order = tracksBody.getTrackOrder();
-    mixer.showStrip ((int) std::distance (order.begin(), std::find (order.begin(), order.end(), *trackNumber)));
+    mixer.showStrip ((int) std::distance (order.begin(), std::find (order.begin(), order.end(), track)));
 
     // ...and in the tracks.
-    const auto row = tracksBody.getTrackRowBounds (*trackNumber);
+    const auto row = tracksBody.getTrackRowBounds (track);
     const int top = tracksViewport.getViewPositionY(), height = tracksViewport.getViewHeight();
     if (row.getY() < top || row.getBottom() > top + height)
         tracksViewport.setViewPosition (tracksViewport.getViewPositionX(), juce::jmax (0, row.getY() - 12));
+}
+
+// A finding's button in the Check My Mix panel.
+void MainComponent::followMixCheckFinding (const MixCheck::Finding& finding, MixCheckPanel::Action action, int moment)
+{
+    using Action = MixCheckPanel::Action;
+    const auto track = findTrackById (finding.trackId); // (tracks may have come or gone since the check)
+    const auto refreshPanel = [this] { mixCheckPanel.refresh (describeSongForMixCheck (nullptr), changedSinceMixCheck); };
+
+    switch (action)
+    {
+        case Action::suggestKey:
+            suggestSongKey();
+            break;
+
+        case Action::selectTrack:
+            if (track.has_value())
+            {
+                tracksBody.setRecordTrack (*track);
+                scrollToTrack (*track);
+            }
+            break;
+
+        case Action::unmute:
+            if (track.has_value())
+            {
+                if (TrackLayout::isInstrumentTrack (*track))
+                    instrumentTracks[TrackLayout::instrumentIndex (*track)].midi.muted = false;
+                else
+                    audioTracks[*track].muted = false;
+                tracksBody.refreshHeaderControls();
+                markSongChanged();
+            }
+            break;
+
+        case Action::soloOff:
+            for (int index = 0; index < instrumentTracks.size(); ++index)
+                instrumentTracks[index].midi.soloed = false;
+            for (int index = 0; index < audioTracks.size(); ++index)
+                audioTracks[index].soloed = false;
+            tracksBody.refreshHeaderControls();
+            markSongChanged();
+            break;
+
+        case Action::playMoment:
+            if (track.has_value() && ! TrackLayout::isInstrumentTrack (*track) && moment < (int) finding.moments.size())
+                playMixCheckMoment (*track, finding.moments[(size_t) moment]);
+            break;
+
+        case Action::onPurpose:
+        case Action::notOnPurpose:
+        {
+            auto& topics = mixCheckOnPurpose[finding.trackId];
+            const auto name = MixCheck::getTopicName (finding.topic);
+            if (action == Action::onPurpose)
+                topics.addIfNotAlreadyThere (name);
+            else
+                topics.removeString (name);
+
+            // It's saved with the song, but the song sounds the same: no need to check again.
+            const bool changedBefore = changedSinceMixCheck;
+            markSongChanged();
+            changedSinceMixCheck = changedBefore;
+            break;
+        }
+    }
+    refreshPanel();
+}
+
+// The slider in a "turned almost all the way down" finding.
+void MainComponent::setMixCheckVolume (const MixCheck::Finding& finding, float volume)
+{
+    const auto track = findTrackById (finding.trackId);
+    if (! track.has_value())
+        return;
+    if (TrackLayout::isInstrumentTrack (*track))
+        instrumentTracks[TrackLayout::instrumentIndex (*track)].volume = volume;
+    else
+        audioTracks[*track].volume = volume;
+    tracksBody.refreshHeaderControls();
+    markSongChanged();
+}
+
+// "Play it": the recording by itself, from a second before the distorted moment to a
+// second after, and the playhead moves there so you can see where it is.
+void MainComponent::playMixCheckMoment (int track, const MixCheck::Moment& moment)
+{
+    if (transport.isRecording)
+        return;
+    if (transport.isPlaying)
+        togglePlay();
+
+    for (const auto& region : audioTracks[track].getRegions())
+    {
+        // (The region may have been moved or trimmed since the check.)
+        if (region.id != moment.regionId || region.clip == nullptr
+             || moment.sample < region.clipOffset || moment.sample >= region.clipOffset + region.length)
+            continue;
+
+        const double rate = region.clip->sampleRate;
+        const auto from = juce::jmax (region.clipOffset, moment.sample - (juce::int64) rate);
+        const auto to = juce::jmin (region.clipOffset + region.length, moment.sample + (juce::int64) rate);
+        clipPreview.play (region.clip, from, to);
+
+        const double beat = region.startBeat + (double) (from - region.clipOffset) / transport.getSamplesPerBeat (rate);
+        transport.startPosition = juce::jmax (0.0, beat);
+        transport.currentPosition = juce::jmax (0.0, beat);
+
+        const double shownBeats = ruler.getWidth() / timelineView.pixelsPerBeat;
+        if (beat < timelineView.scrollBeat || beat > timelineView.scrollBeat + shownBeats * 0.95)
+            timelineView.scrollBeat = juce::jmax (0.0, beat - shownBeats * 0.1);
+        updateZoom();
+        scrollToTrack (track);
+        return;
+    }
+
+    statusLabel.setText ("That part of the recording isn't in the song any more. Click Check again.", juce::dontSendNotification);
 }
 
 void MainComponent::chooseMidiFileAndWrite (const juce::String& title, const juce::String& suggestedName,

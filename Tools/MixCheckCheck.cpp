@@ -92,6 +92,7 @@ int main (int argc, char* argv[])
                 take.setSample (0, second * (int) rate + i * 3, i % 2 == 0 ? 1.0f : -1.0f);
         const auto all = MixCheck::findClipping ({ "Take 1", &take, 0, take.getNumSamples() });
         check (all.places == 5, "5 separate clipped moments found (got " + juce::String (all.places) + ")");
+        check (all.positions.size() == 5 && all.positions[2] == 5 * (int) rate, "...and exactly where each one starts");
         const auto part = MixCheck::findClipping ({ "Take 1", &take, (juce::int64) (rate * 1.5), (juce::int64) (rate * 1.0) });
         check (part.places == 0, "a region that plays only a clean stretch: no clipping");
         const auto clean = tones (2.0, { { 220.0, 0.5f } }, 1);
@@ -141,7 +142,7 @@ int main (int argc, char* argv[])
         lead.pitchCorrection = 0.2f;
         lead.recordings.push_back ({ "Take 14", &quietTake, 0, quietTake.getNumSamples() });
         MixCheck::Track harmony { 2, "Vocals - Low", true, true, 0.03f };
-        harmony.recordings.push_back ({ "Take 19", &vocal, 0, vocal.getNumSamples() });
+        harmony.recordings.push_back ({ "Take 19", &vocal, 0, vocal.getNumSamples(), 77 });
         MixCheck::Track drums { 3, "Drums", false, true, 0.36f };
         MixCheck::Track keys { 4, "Keys", false, true, 0.01f };
         MixCheck::Track muted { 5, "Guitar", true, true, 0.5f };
@@ -195,6 +196,20 @@ int main (int argc, char* argv[])
         check (isFixed ("Set your song's key", now), "...until the song has one");
         check (! isFixed ("was recorded too loud", now) && ! isFixed ("quieter than songs on Spotify", now),
                "recordings and loudness wait for another listen");
+
+        // "It's on purpose": put away, and remembered on the next check.
+        check (tooLoud != nullptr && tooLoud->moments.size() == 4 && tooLoud->moments[1].sample == 2 * (int) rate
+                   && tooLoud->moments[1].regionId == 77, "\"Play it\" knows the region and the place of each distorted moment");
+        MixCheck::Song put = song;
+        put.tracks[3].onPurpose.add ("faderDown"); // Keys
+        put.onPurpose.add ("quietMix");
+        const auto again = MixCheck::check (put);
+        const auto isAway = [&again] (const juce::String& title) { const auto* f = find (again, title); return f != nullptr && f->onPurpose; };
+        check (isAway ("\"Keys\" is turned almost") && isAway ("quieter than songs on Spotify"), "on purpose: put away, for a track and for the whole song");
+        check (! isAway ("\"Guitar\" is muted") && ! isAway ("was recorded too loud"), "...and nothing else is");
+        check (MixCheck::getStatus (*find (findings, "\"Keys\" is turned almost"), put).onPurpose, "...straight away, without checking again");
+        check (MixCheck::getTopicName (MixCheck::Finding::Topic::soloed).isEmpty(), "Solo can't be put away (it spoils the export)");
+
         std::swap (now.tracks[0], now.tracks[4]);
         now.tracks[0].muted = true; // Guitar, now first
         check (! isFixed ("\"Guitar\" is muted", now), "undone (and the tracks moved): back on the list, on the right track");

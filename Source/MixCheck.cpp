@@ -34,6 +34,26 @@ namespace
         return "Its fader is " + level + ", so it's very hard to hear. If that's not on purpose, turn it up.";
     }
 
+    const MixCheck::Track* findTrack (const MixCheck::Song& song, int id)
+    {
+        for (const auto& track : song.tracks)
+            if (track.id == id)
+                return &track;
+        return nullptr;
+    }
+
+    // Did you say this one is fine?
+    bool isOnPurpose (const Finding& finding, const MixCheck::Song& song)
+    {
+        const auto name = MixCheck::getTopicName (finding.topic);
+        if (name.isEmpty())
+            return false;
+        if (finding.trackId == -1)
+            return song.onPurpose.contains (name);
+        const auto* track = findTrack (song, finding.trackId);
+        return track != nullptr && track->onPurpose.contains (name);
+    }
+
     // Tracks whose Pitch Correction follows the song's key (once it has one).
     juce::StringArray getTracksFollowingKey (const MixCheck::Song& song)
     {
@@ -67,7 +87,10 @@ MixCheck::Clipping MixCheck::findClipping (const Recording& recording)
         if (loudest >= clippedLevel)
         {
             if (i - lastClip > sameplace)
+            {
                 ++result.places;
+                result.positions.push_back (i);
+            }
             lastClip = i;
         }
     }
@@ -147,9 +170,11 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
 {
     std::vector<Finding> findings;
     const auto add = [&findings] (Kind kind, const juce::String& title, const juce::String& detail, int trackId = -1,
-                                 Finding::Topic topic = Finding::Topic::needsAnotherListen)
+                                 Finding::Topic topic = Finding::Topic::other)
     {
-        findings.push_back ({ kind, title, detail, trackId, false, topic });
+        Finding finding { kind, title, detail, trackId };
+        finding.topic = topic;
+        findings.push_back (finding);
     };
 
     const bool anyParts = std::any_of (song.tracks.begin(), song.tracks.end(), [] (const Track& t) { return t.hasParts; });
@@ -172,7 +197,7 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
     for (const auto& track : song.tracks)
         if (track.muted && track.hasParts && soloed.isEmpty())
             add (Kind::tip, quoted (track.name) + " is muted",
-                 "It won't be in your export. If that's not on purpose, click M on the track to bring it back.", track.id, Finding::Topic::muted);
+                 "It won't be in your export. If that's not on purpose, unmute it.", track.id, Finding::Topic::muted);
 
     // ---- Each recording: too loud (clipped) or very quiet ----
     for (const auto& track : song.tracks)
@@ -184,10 +209,13 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
         float peak = 0.0f;
         juce::String worstTake;
         int worstPlaces = 0;
+        std::vector<Moment> moments;
         for (const auto& recording : track.recordings)
         {
             const auto clipping = findClipping (recording);
             places += clipping.places;
+            for (const auto position : clipping.positions)
+                moments.push_back ({ recording.regionId, position });
             peak = juce::jmax (peak, clipping.peak);
             if (clipping.places > worstPlaces)
             {
@@ -205,18 +233,20 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
                                 : "Turning the track down won't remove it. ");
             detail << "To fix it, record it again with the gain knob on your audio interface or mic turned down, "
                       "so your loudest part reaches about three quarters of the meter.";
-            add (Kind::problem, quoted (track.name) + " was recorded too loud", detail, track.id);
+            add (Kind::problem, quoted (track.name) + " was recorded too loud", detail, track.id, Finding::Topic::clipped);
+            findings.back().moments = moments;
         }
         else if (places > 0)
         {
             add (Kind::tip, quoted (track.name) + " touched the top " + (places == 1 ? juce::String ("once") : juce::String (places) + " times"),
-                 "A short moment may sound crunchy. Have a listen; next time, turn the input gain down a little before recording.", track.id);
+                 "A short moment may sound crunchy. Have a listen; next time, turn the input gain down a little before recording.", track.id, Finding::Topic::clipped);
+            findings.back().moments = moments;
         }
         else if (peak > 0.0f && juce::Decibels::gainToDecibels (peak) < quietRecordingDb)
         {
             add (Kind::tip, quoted (track.name) + " was recorded very quietly",
                  "Its loudest moment is only " + db (juce::Decibels::gainToDecibels (peak)) + ". Turning it up also turns up hiss and "
-                 "room noise. Next time, turn the input gain up until your loudest part reaches about three quarters of the meter.", track.id);
+                 "room noise. Next time, turn the input gain up until your loudest part reaches about three quarters of the meter.", track.id, Finding::Topic::recordedQuietly);
         }
 
         if (faderLow && places < clippedPlacesForProblem)
@@ -260,14 +290,14 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
         if (peak > 1.0f)
             add (Kind::problem, "Your mix goes over the maximum",
                  "At its loudest it's " + db (juce::Decibels::gainToDecibels (peak)) + " over, so those moments would be distorted. "
-                 "Tick \"Make it louder\" when you export (it catches the peaks without distortion), or turn the Master fader down a little.");
+                 "Tick \"Make it louder\" when you export (it catches the peaks without distortion), or turn the Master fader down a little.", -1, Finding::Topic::overMaximum);
 
         if (lufs > -70.0)
         {
             if (lufs < quietMixLufs)
                 add (Kind::tip, "Your song is quieter than songs on Spotify",
                      "It measures " + juce::String (lufs, 1) + " LUFS (how loud it feels); released songs are around -14. Tick \"Make it "
-                     "louder\" when you export and it will match them, without distortion.");
+                     "louder\" when you export and it will match them, without distortion.", -1, Finding::Topic::quietMix);
             else
                 add (Kind::good, "Loudness: " + juce::String (lufs, 1) + " LUFS",
                      lufs < -15.0 ? "A little under streaming level (-14). \"Make it louder\" will bring it up when you export."
@@ -285,27 +315,31 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
                 add (Kind::tip, "The bass is very strong",
                      "The low end (808, kick, bass) is louder than your vocals and guitars put together. It can sound big on headphones "
                      "but boomy in a car or on a phone. If you hear that, turn the 808 or bass fader down 2 or 3 dB, or turn up "
-                     "Brightness on the vocals.");
+                     "Brightness on the vocals.", -1, Finding::Topic::strongBass);
             }
             else if (bass < thinBassDb)
             {
                 balanced = false;
                 add (Kind::tip, "The mix is light on bass",
-                     "There's not much low end, so it may sound thin. Try turning up the kick, 808 or bass, or add a bass part.");
+                     "There's not much low end, so it may sound thin. Try turning up the kick, 808 or bass, or add a bass part.", -1, Finding::Topic::thinBass);
             }
             if (treble < darkTrebleDb)
             {
                 balanced = false;
                 add (Kind::tip, "The mix sounds a bit dull",
                      "There's very little treble (the clear, crisp part of voices and cymbals). Try turning up Brightness on the vocals "
-                     "or guitar.");
+                     "or guitar.", -1, Finding::Topic::dull);
             }
             if (balanced)
                 add (Kind::good, "Bass, middle and treble are balanced", "No part of the sound is crowding out the rest.");
         }
     }
 
-    const bool anythingToFix = std::any_of (findings.begin(), findings.end(), [] (const Finding& f) { return f.kind != Kind::good; });
+    for (auto& finding : findings)
+        finding.onPurpose = isOnPurpose (finding, song);
+
+    const bool anythingToFix = std::any_of (findings.begin(), findings.end(),
+                                            [] (const Finding& f) { return f.kind != Kind::good && ! f.onPurpose; });
     if (! anythingToFix)
         findings.insert (findings.begin(), { Kind::good, "Nothing to fix", "Your mix looks good. Export it and share it!" });
 
@@ -313,28 +347,46 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
     return findings;
 }
 
+juce::String MixCheck::getTopicName (Finding::Topic topic)
+{
+    switch (topic)
+    {
+        case Finding::Topic::muted:            return "muted";
+        case Finding::Topic::faderDown:        return "faderDown";
+        case Finding::Topic::key:              return "key";
+        case Finding::Topic::clipped:          return "clipped";
+        case Finding::Topic::recordedQuietly:  return "recordedQuietly";
+        case Finding::Topic::quietMix:         return "quietMix";
+        case Finding::Topic::strongBass:       return "strongBass";
+        case Finding::Topic::thinBass:         return "thinBass";
+        case Finding::Topic::dull:             return "dull";
+        case Finding::Topic::other:
+        case Finding::Topic::soloed:
+        case Finding::Topic::overMaximum:      break;
+    }
+    return {};
+}
+
 MixCheck::Status MixCheck::getStatus (const Finding& finding, const Song& songNow)
 {
-    Status status { false, finding.detail };
+    Status status;
+    status.detail = finding.detail;
+    status.onPurpose = isOnPurpose (finding, songNow);
 
     const Track* track = nullptr;
     if (finding.trackId != -1)
     {
-        for (const auto& t : songNow.tracks)
-            if (t.id == finding.trackId)
-                track = &t;
+        track = findTrack (songNow, finding.trackId);
         if (track == nullptr) // you deleted the track (undo brings it, and the finding, back)
         {
             status.fixed = true;
             return status;
         }
+        status.volume = track->volume;
     }
 
     switch (finding.topic)
     {
-        case Finding::Topic::needsAnotherListen:
-            break;
-
         case Finding::Topic::muted:
             status.fixed = track != nullptr && (! track->muted || ! track->hasParts);
             if (status.fixed && track->hasParts)
@@ -356,6 +408,9 @@ MixCheck::Status MixCheck::getStatus (const Finding& finding, const Song& songNo
 
         case Finding::Topic::key:
             status.fixed = songNow.hasKey || getTracksFollowingKey (songNow).isEmpty();
+            break;
+
+        default: // recordings and the mix need another listen
             break;
     }
     return status;

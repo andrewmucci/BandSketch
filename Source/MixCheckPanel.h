@@ -3,8 +3,10 @@
 // the right side of the window, next to your tracks (or the mixer). It's not a
 // separate window, so you can work on the song while you read it.
 //
-// Click a finding to read more. As you fix things they're ticked off (see
-// refresh); "Check again" listens to the whole song afresh.
+// Click a finding to read more and to fix it right there: turn a track up, unmute
+// it, or hear a distorted moment. As you fix things they're ticked off (see
+// refresh). "It's on purpose" puts one away for good (the song remembers), and
+// "Check again" listens to the whole song afresh.
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "MixCheck.h"
@@ -23,7 +25,10 @@ public:
     // balance may be out of date.
     void refresh (const MixCheck::Song& songNow, bool songChanged);
 
-    std::function<void (const MixCheck::Finding&)> onAction; // a finding's button was clicked
+    enum class Action { selectTrack, suggestKey, unmute, soloOff, playMoment, onPurpose, notOnPurpose };
+    std::function<void (const MixCheck::Finding&, Action, int moment)> onAction; // a finding's button was clicked
+                                                                                 // (moment: which one, for playMoment)
+    std::function<void (const MixCheck::Finding&, float volume)> onVolume;       // its slider was moved
     std::function<void()> onCheckAgain, onClose;
 
     void paint (juce::Graphics&) override;

@@ -27,11 +27,25 @@ namespace
         return {};
     }
 
-    juce::String buttonTextFor (const MixCheck::Finding& finding)
+    using Topic = MixCheck::Finding::Topic;
+    using Action = MixCheckPanel::Action;
+
+    // The buttons a finding gets, the most useful first.
+    std::vector<std::pair<Action, juce::String>> buttonsFor (const MixCheck::Finding& finding)
     {
-        if (finding.aboutKey)       return "Suggest a key";
-        if (finding.trackId != -1)  return "Select track";
-        return {};
+        std::vector<std::pair<Action, juce::String>> buttons;
+        if (finding.topic == Topic::muted)   buttons.push_back ({ Action::unmute, "Unmute" });
+        if (finding.topic == Topic::soloed)  buttons.push_back ({ Action::soloOff, "Turn Solo off" });
+        if (finding.topic == Topic::key)     buttons.push_back ({ Action::suggestKey, "Suggest a key" });
+        if (! finding.moments.empty())       buttons.push_back ({ Action::playMoment, "Play it" });
+        if (finding.trackId != -1)           buttons.push_back ({ Action::selectTrack, "Select track" });
+        if (finding.kind != Kind::good && MixCheck::getTopicName (finding.topic).isNotEmpty())
+        {
+            const bool isChoice = finding.topic == Topic::muted || finding.topic == Topic::faderDown || finding.topic == Topic::key;
+            buttons.push_back ({ Action::onPurpose, isChoice ? "It's on purpose" : "Sounds fine" });
+            buttons.push_back ({ Action::notOnPurpose, "Put it back" });
+        }
+        return buttons;
     }
 
     constexpr int pad = 12, badgeWidth = 50, badgeHeight = 22, arrowWidth = 14, gap = 10, rowGap = 6;
@@ -44,23 +58,73 @@ class MixCheckPanel::Rows : public juce::Component
 public:
     std::function<void()> onHeightChanged; // a finding was opened or closed
 
-    void setFindings (std::vector<MixCheck::Finding> list, std::function<void (const MixCheck::Finding&)> onAction)
+    explicit Rows (MixCheckPanel& panel) : owner (panel)
+    {
+        showAwayButton.setWantsKeyboardFocus (false);
+        showAwayButton.onClick = [this]
+        {
+            showAway = ! showAway;
+            if (onHeightChanged)
+                onHeightChanged();
+        };
+        addChildComponent (showAwayButton);
+    }
+
+    void setFindings (std::vector<MixCheck::Finding> list)
     {
         rows.clear();
+        showAway = false;
         for (auto& finding : list)
         {
             auto row = std::make_unique<Row>();
+            auto* r = row.get();
             row->finding = std::move (finding);
-            row->button.setButtonText (buttonTextFor (row->finding));
-            row->button.setWantsKeyboardFocus (false);
-            row->button.setColour (juce::TextButton::buttonColourId, Theme::raisedDown);
-            row->button.setColour (juce::TextButton::textColourOffId, Theme::text);
-            row->button.onClick = [r = row.get(), onAction] { if (onAction) onAction (r->finding); };
-            addChildComponent (row->button);
+
+            for (const auto& [action, text] : buttonsFor (row->finding))
+            {
+                auto button = std::make_unique<juce::TextButton> (text);
+                button->setWantsKeyboardFocus (false);
+                button->setColour (juce::TextButton::buttonColourId, Theme::raisedDown);
+                button->setColour (juce::TextButton::textColourOffId, Theme::text);
+                button->onClick = [this, r, a = action]
+                {
+                    const int moment = r->nextMoment;
+                    if (a == Action::playMoment)
+                    {
+                        r->nextMoment = (r->nextMoment + 1) % (int) r->finding.moments.size();
+                        updatePlayButton (*r);
+                    }
+                    if (owner.onAction)
+                        owner.onAction (r->finding, a, moment);
+                };
+                addChildComponent (*button);
+                row->buttons.push_back ({ action, std::move (button) });
+            }
+            updatePlayButton (*row);
+
+            if (row->finding.topic == Topic::faderDown)
+            {
+                // The same slider as in the Mixer: more room for the useful settings.
+                row->volume = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+                row->volume->setTitle ("Volume of the track");
+                row->volume->setRange (0.0, 1.0);
+                row->volume->setSkewFactorFromMidPoint (0.3);
+                row->volume->setScrollWheelEnabled (false); // (the wheel scrolls the list)
+                row->volume->setWantsKeyboardFocus (false);
+                row->volume->onValueChange = [this, r]
+                {
+                    if (owner.onVolume)
+                        owner.onVolume (r->finding, (float) r->volume->getValue());
+                };
+                addChildComponent (*row->volume);
+            }
             rows.push_back (std::move (row));
         }
-        if (! rows.empty())
-            rows.front()->open = true; // the most important one starts open
+
+        // The most important one starts open.
+        const auto first = std::find_if (rows.begin(), rows.end(), [] (const auto& r) { return ! r->finding.onPurpose; });
+        if (first != rows.end())
+            (*first)->open = true;
     }
 
     // Returns true if anything looks different now.
@@ -70,10 +134,13 @@ public:
         for (auto& row : rows)
         {
             const auto status = MixCheck::getStatus (row->finding, songNow);
-            if (status.fixed == row->fixed && status.detail == row->finding.detail)
+            if (row->volume != nullptr && status.volume >= 0.0f && ! row->volume->isMouseButtonDown())
+                row->volume->setValue (status.volume, juce::dontSendNotification);
+            if (status.fixed == row->fixed && status.detail == row->finding.detail && status.onPurpose == row->finding.onPurpose)
                 continue;
             row->fixed = status.fixed;
             row->finding.detail = status.detail;
+            row->finding.onPurpose = status.onPurpose;
             changed = true;
         }
         return changed;
@@ -81,9 +148,11 @@ public:
 
     int count (Kind kind) const
     {
-        return (int) std::count_if (rows.begin(), rows.end(), [kind] (const auto& r) { return r->finding.kind == kind && ! r->fixed; });
+        return (int) std::count_if (rows.begin(), rows.end(), [kind] (const auto& r)
+                                    { return r->finding.kind == kind && ! r->fixed && ! r->finding.onPurpose; });
     }
-    int countFixed() const { return (int) std::count_if (rows.begin(), rows.end(), [] (const auto& r) { return r->fixed; }); }
+    int countAway() const { return (int) std::count_if (rows.begin(), rows.end(), [] (const auto& r) { return r->finding.onPurpose; }); }
+    int countFixed() const { return (int) std::count_if (rows.begin(), rows.end(), [] (const auto& r) { return r->fixed && ! r->finding.onPurpose; }); }
 
     // Lays the rows out for this width, and returns the height they need.
     int layOut (int width)
@@ -92,6 +161,19 @@ public:
         const int titleX = pad + badgeWidth + gap;
         for (auto& row : rows)
         {
+            const bool away = row->finding.onPurpose;
+            row->visible = ! away || showAway;
+            for (auto& [action, button] : row->buttons)
+                button->setVisible (false);
+            if (row->volume != nullptr)
+                row->volume->setVisible (row->visible && row->open && ! away);
+            if (! row->visible)
+            {
+                row->bounds = {};
+                continue;
+            }
+
+            const bool faint = row->fixed || away;
             const auto lay = [] (const juce::String& string, float size, int style, juce::Colour colour, int textWidth)
             {
                 juce::AttributedString text;
@@ -102,26 +184,54 @@ public:
                 return layout;
             };
             row->title = lay (row->finding.title, Theme::textLabel, juce::Font::bold,
-                              row->fixed ? Theme::textFaint : Theme::text, width - titleX - arrowWidth - gap - pad);
+                              faint ? Theme::textFaint : Theme::text, width - titleX - arrowWidth - gap - pad);
             row->detail = lay (row->finding.detail, Theme::textBody, juce::Font::plain,
-                               row->fixed ? Theme::textFaint : Theme::textMuted, width - pad * 2);
+                               faint ? Theme::textFaint : Theme::textMuted, width - pad * 2);
 
             int height = pad + juce::jmax (badgeHeight, (int) std::ceil (row->title.getHeight()));
-            row->headerHeight = height + pad;
-            const bool showButton = row->open && row->button.getButtonText().isNotEmpty() && ! row->fixed;
             if (row->open)
             {
-                height += 8 + (int) std::ceil (row->detail.getHeight());
-                if (showButton)
+                // (The slider comes first, so it stays put while the text changes.)
+                if (row->volume != nullptr && ! away)
                 {
-                    row->button.setBounds (pad, y + height + 10, 124, 30);
-                    height += 10 + 30;
+                    row->volume->setBounds (pad - 6, y + height + 6, width - pad * 2 + 12, 28);
+                    height += 6 + 28;
+                }
+                row->detailTop = height + 8;
+                height = row->detailTop + (int) std::ceil (row->detail.getHeight());
+
+                // The buttons, side by side, on to a new line when there's no room.
+                int x = pad, rowTop = -1;
+                for (auto& [action, button] : row->buttons)
+                {
+                    const bool wanted = away ? action == Action::notOnPurpose : (action != Action::notOnPurpose && ! row->fixed);
+                    if (! wanted)
+                        continue;
+                    const int buttonWidth = button->getBestWidthForHeight (30);
+                    if (rowTop < 0 || (x > pad && x + buttonWidth > width - pad))
+                    {
+                        rowTop = rowTop < 0 ? height + 10 : rowTop + 30 + 6;
+                        x = pad;
+                    }
+                    button->setBounds (x, y + rowTop, buttonWidth, 30);
+                    button->setVisible (true);
+                    x += buttonWidth + 6;
+                    height = rowTop + 30;
                 }
             }
-            row->button.setVisible (showButton);
             height += pad;
             row->bounds = { 0, y, width, height };
             y += height + rowGap;
+        }
+
+        const int away = countAway();
+        showAwayButton.setVisible (away > 0);
+        if (away > 0)
+        {
+            showAwayButton.setButtonText (showAway ? juce::String ("Hide the ones you put away")
+                                                   : "Show " + juce::String (away) + " you put away");
+            showAwayButton.setBounds (0, y, width, 30);
+            y += 30 + rowGap;
         }
         return juce::jmax (0, y - rowGap);
     }
@@ -130,11 +240,14 @@ public:
     {
         for (const auto& row : rows)
         {
-            const auto colour = row->fixed ? Theme::play : colourFor (row->finding.kind);
+            if (! row->visible)
+                continue;
+            const bool away = row->finding.onPurpose, ticked = row->fixed && ! away;
+            const auto colour = away ? Theme::textFaint : ticked ? Theme::play : colourFor (row->finding.kind);
             const auto area = row->bounds.toFloat();
             g.setColour (Theme::raised);
             g.fillRoundedRectangle (area, Theme::radius);
-            g.setColour (row->fixed ? colour.withAlpha (0.5f) : colour);
+            g.setColour (ticked ? colour.withAlpha (0.5f) : colour);
             g.fillRoundedRectangle (area.withWidth (4.0f), 2.0f); // a coloured edge
 
             const float top = area.getY() + (float) pad;
@@ -142,7 +255,7 @@ public:
             g.setColour (colour.withAlpha (0.18f));
             g.fillRoundedRectangle (badge, Theme::radiusSmall);
             g.setColour (colour);
-            if (row->fixed)
+            if (ticked)
             {
                 const auto c = badge.getCentre();
                 juce::Path tick;
@@ -154,12 +267,12 @@ public:
             else
             {
                 g.setFont (juce::FontOptions (Theme::fontName(), Theme::textCaption, juce::Font::bold));
-                g.drawText (labelFor (row->finding.kind), badge, juce::Justification::centred);
+                g.drawText (away ? juce::String ("OK") : labelFor (row->finding.kind), badge, juce::Justification::centred);
             }
 
             row->title.draw (g, { (float) (pad + badgeWidth + gap), top, row->title.getWidth(), row->title.getHeight() });
             if (row->open)
-                row->detail.draw (g, { (float) pad, area.getY() + (float) (row->headerHeight - pad + 8),
+                row->detail.draw (g, { (float) pad, area.getY() + (float) row->detailTop,
                                        row->detail.getWidth(), row->detail.getHeight() });
 
             // The little arrow: > closed, v open.
@@ -203,11 +316,13 @@ private:
     struct Row
     {
         MixCheck::Finding finding;
-        bool open = false, fixed = false;
-        juce::TextButton button;
+        bool open = false, fixed = false, visible = true;
+        int nextMoment = 0; // which distorted moment "Play it" plays next
+        std::vector<std::pair<Action, std::unique_ptr<juce::TextButton>>> buttons;
+        std::unique_ptr<juce::Slider> volume; // for a track that's turned down
         juce::TextLayout title, detail;
         juce::Rectangle<int> bounds;
-        int headerHeight = 0;
+        int detailTop = 0;
     };
 
     Row* getRowAt (juce::Point<int> position)
@@ -218,11 +333,23 @@ private:
         return nullptr;
     }
 
+    static void updatePlayButton (Row& row)
+    {
+        const int moments = (int) row.finding.moments.size();
+        if (moments > 1)
+            for (auto& [action, button] : row.buttons)
+                if (action == Action::playMoment)
+                    button->setButtonText ("Play " + juce::String (row.nextMoment + 1) + " of " + juce::String (moments));
+    }
+
+    MixCheckPanel& owner;
     std::vector<std::unique_ptr<Row>> rows;
+    juce::TextButton showAwayButton; // "Show 2 you put away"
+    bool showAway = false;
 };
 
 //==============================================================================
-MixCheckPanel::MixCheckPanel() : rows (std::make_unique<Rows>())
+MixCheckPanel::MixCheckPanel() : rows (std::make_unique<Rows> (*this))
 {
     setTitle ("Check My Mix");
     rows->onHeightChanged = [this] { layOutRows(); };
@@ -247,7 +374,7 @@ MixCheckPanel::~MixCheckPanel() = default;
 void MixCheckPanel::setFindings (std::vector<MixCheck::Finding> newFindings)
 {
     changedSinceCheck = false;
-    rows->setFindings (std::move (newFindings), [this] (const MixCheck::Finding& finding) { if (onAction) onAction (finding); });
+    rows->setFindings (std::move (newFindings));
     viewport.setViewPosition (0, 0);
     updateSummary();
     layOutRows();
@@ -274,7 +401,7 @@ void MixCheckPanel::updateSummary()
     else                     summary = fixed > 0 ? "All done!" : "Your mix looks good.";
 
     hint = changedSinceCheck ? "Your song has changed. Check again to update this list."
-                             : "Click one to read more.";
+                             : "Click one to read more and fix it.";
     checkAgainButton.setColour (juce::TextButton::buttonColourId, changedSinceCheck ? Theme::accent : Theme::raised);
     repaint();
 }

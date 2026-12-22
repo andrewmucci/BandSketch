@@ -33,6 +33,9 @@
 #include "KeyFinder.h"
 #include "MixCheck.h"
 #include "MixCheckPanel.h"
+#include "ClipPreview.h"
+#include <map>
+#include <optional>
 #include <thread>
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -291,7 +294,13 @@ private:
     // panel stays open while you work, and ticks things off as you fix them.
     void checkMyMix();
     MixCheck::Song describeSongForMixCheck (std::vector<std::shared_ptr<const AudioClip>>* clips);
-    void followMixCheckFinding (const MixCheck::Finding& finding);
+    void followMixCheckFinding (const MixCheck::Finding& finding, MixCheckPanel::Action action, int moment);
+    void playMixCheckMoment (int track, const MixCheck::Moment& moment);
+    void setMixCheckVolume (const MixCheck::Finding& finding, float volume);
+    std::optional<int> findTrackById (int id) const; // where that track is now
+    void scrollToTrack (int track);
+    std::map<int, juce::StringArray> mixCheckOnPurpose; // track ID -> findings you said are fine (-1 = the whole song)
+    ClipPreview clipPreview; // "Play it"
     void closeMixCheck();
     MixCheckPanel mixCheckPanel;
     bool changedSinceMixCheck = false; // the song was edited since the last check

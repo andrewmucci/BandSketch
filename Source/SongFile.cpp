@@ -255,6 +255,20 @@ namespace
 
 namespace
 {
+    // Check My Mix findings you said are fine: mixCheckOnPurpose="faderDown muted"
+    void writeOnPurpose (juce::XmlElement& xml, const juce::StringArray& topics)
+    {
+        if (! topics.isEmpty())
+            xml.setAttribute ("mixCheckOnPurpose", topics.joinIntoString (" "));
+    }
+
+    juce::StringArray readOnPurpose (const juce::XmlElement& xml)
+    {
+        auto topics = juce::StringArray::fromTokens (xml.getStringAttribute ("mixCheckOnPurpose"), " ", "");
+        topics.removeEmptyStrings();
+        return topics;
+    }
+
     // <VolumeAutomation><Point beat="4" value="1"/><Point beat="8" value="0"/></VolumeAutomation>
     void writeAutomation (juce::XmlElement& trackXml, const AutomationPoints& points)
     {
@@ -301,6 +315,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         root.setAttribute ("trackOrder", order.joinIntoString (" "));
     }
     if (song.masterVolume != 1.0f) root.setAttribute ("masterVolume", song.masterVolume);
+    writeOnPurpose (root, song.mixCheckOnPurpose);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
 
@@ -317,6 +332,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
         if (track.folded) trackXml->setAttribute ("folded", true);
+        writeOnPurpose (*trackXml, track.mixCheckOnPurpose);
         if (track.inputChannel != 0) trackXml->setAttribute ("input", track.inputChannel + 1); // "Input 2" saves as 2
         writeAutomation (*trackXml, track.volumeAutomation);
 
@@ -357,6 +373,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         trackXml->setAttribute ("muted", track.muted);
         trackXml->setAttribute ("soloed", track.soloed);
         if (track.folded) trackXml->setAttribute ("folded", true);
+        writeOnPurpose (*trackXml, track.mixCheckOnPurpose);
         writeMidiRegions (*trackXml, track.regions);
         writeAutomation (*trackXml, track.volumeAutomation);
 
@@ -440,6 +457,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         if (track.isNotEmpty())
             song.trackOrder.push_back (track.getIntValue());
     song.masterVolume = juce::jlimit (0.0f, 2.0f, (float) root->getDoubleAttribute ("masterVolume", 1.0));
+    song.mixCheckOnPurpose = readOnPurpose (*root);
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
 
@@ -462,6 +480,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.folded = trackXml->getBoolAttribute ("folded");
+        track.mixCheckOnPurpose = readOnPurpose (*trackXml);
         track.pitchCorrection = juce::jlimit (0.0f, 1.0f, (float) trackXml->getDoubleAttribute ("pitchCorrection", 0.0));
         track.pitchLimitToKey = trackXml->getBoolAttribute ("pitchLimitToKey", true);
         track.inputChannel = juce::jlimit (0, 1, trackXml->getIntAttribute ("input", 1) - 1);
@@ -561,6 +580,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
         track.muted = trackXml->getBoolAttribute ("muted");
         track.soloed = trackXml->getBoolAttribute ("soloed");
         track.folded = trackXml->getBoolAttribute ("folded");
+        track.mixCheckOnPurpose = readOnPurpose (*trackXml);
         track.regions = readMidiRegions (*trackXml);
         track.volumeAutomation = readAutomation (*trackXml);
         if (auto* drummerXml = trackXml->getChildByName ("Drummer"))

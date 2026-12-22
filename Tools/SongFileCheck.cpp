@@ -31,10 +31,14 @@ namespace
             region.startBeat = i;
             region.length = clip->getLength();
             track.regions.push_back (region);
+            if (i == 1)
+                track.mixCheckOnPurpose = { "faderDown", "muted" };
             song.tracks.push_back (track);
             song.trackOrder.push_back (audioTracks - 1 - i); // upside down, to check the order is kept
         }
         song.trackOrder.push_back (-1);
+        song.mixCheckOnPurpose = { "quietMix" };
+        song.instrumentTracks[0].mixCheckOnPurpose = { "muted" };
         return song;
     }
 }
@@ -65,6 +69,10 @@ int main()
                     && back.tracks[i].regions.size() == 1
                     && std::abs (back.tracks[i].regions[0].startBeat - (double) i) < 0.0001;
         check (same, "every track, region and the order are the same");
+        check (back.tracks[1].mixCheckOnPurpose == song.tracks[1].mixCheckOnPurpose && back.tracks[0].mixCheckOnPurpose.isEmpty()
+                   && back.mixCheckOnPurpose == song.mixCheckOnPurpose
+                   && back.instrumentTracks[0].mixCheckOnPurpose == song.instrumentTracks[0].mixCheckOnPurpose,
+               "\"It's on purpose\" choices are remembered");
         check (versionOf (file) == 3, "is marked so BandSketch 1.10 and older won't open it (and lose tracks)");
     }
 

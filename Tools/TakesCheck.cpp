@@ -4,6 +4,7 @@
 //   TakesCheck.exe     (prints each check; exits 1 if any fails)
 
 #include "../Source/AudioTrack.h"
+#include "../Source/ClipPreview.h"
 #include <iostream>
 
 namespace
@@ -225,6 +226,29 @@ int main()
         check (readyBefore && needsAgain, "a new key: the recording is corrected again");
         std::cout << "        in A major: " << inKey << " Hz\n";
         check (std::abs (inKey - 440) <= 1, "in A major it still lands on A");
+    }
+
+    std::cout << "Playing one moment of a recording by itself:\n";
+    {
+        ClipPreview preview;
+        juce::AudioBuffer<float> audio (1, 44100 * 3), output (2, 480);
+        audio.clear();
+        for (int i = 44100; i < 88200; ++i)
+            audio.setSample (0, i, 1.0f); // loud for the middle second
+        preview.play (std::make_shared<const AudioClip> (std::move (audio), 44100.0), 44100, 66150); // half a second of it
+        int played = 0;
+        float loudest = 0.0f;
+        for (int block = 0; block < 200; ++block) // (2 seconds)
+        {
+            output.clear();
+            preview.addTo (output, 0, 480, testRate);
+            loudest = juce::jmax (loudest, output.getMagnitude (0, 480));
+            for (int i = 0; i < 480; ++i)
+                played += output.getSample (1, i) > 0.0f ? 1 : 0;
+        }
+        check (std::abs (played - 24000) < 10, "plays exactly the part asked for, at its own speed");
+        check (std::abs (loudest - ClipPreview::level) < 0.001f, "at half level, so the loudest moments don't blast");
+        check (! preview.isPlaying(), "then stops by itself");
     }
 
     std::cout << "Every track in use, with every Smart Control turned up:\n";

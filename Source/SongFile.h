@@ -36,6 +36,7 @@ struct SongState
         bool folded = false;  // shown at half height
         float pitchCorrection = 0.0f; // the Pitch Correction knob: 0 = off ... 1 = snap to the note
         bool pitchLimitToKey = true;  // ...only to notes in the song's key (when it has one)
+        juce::StringArray mixCheckOnPurpose; // Check My Mix findings you said are fine (see MixCheck::getTopicName)
     };
 
     double bpm = 120.0;
@@ -59,11 +60,13 @@ struct SongState
         AutomationPoints volumeAutomation;
         DrumGrooveSettings drummer; // the Drummer's settings (Drums tracks)
         bool folded = false;        // shown at half height
+        juce::StringArray mixCheckOnPurpose;
     };
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;
     double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
     float masterVolume = 1.0f; // the mixer's Master fader
+    juce::StringArray mixCheckOnPurpose; // ...and the findings about the whole song
 };
 
 namespace SongFile
