@@ -29,6 +29,7 @@
 #include "SongStrip.h"
 #include "FoldAllButton.h"
 #include "RulerComponent.h"
+#include "SectionStrip.h"
 #include "TracksComponent.h"
 #include "TransportControls.h"
 #include "PianoRollComponent.h"
@@ -360,6 +361,9 @@ private:
     RulerComponent ruler { transport, timelineView };
     FoldAllButton foldAllButton; // the "All tracks" triangle, left of the ruler
     TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, instrumentTracks, midiRecorder };
+    SectionStrip sectionStrip { transport, timelineView, tracksBody };  // Intro, Verse, Chorus... (once there are any)
+    juce::TextButton addSectionsButton { "+ Sections" };                // ...until then: left of the ruler
+    void updateSectionStrip(); // shows one or the other
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
     juce::TooltipWindow tooltipWindow { this, 500 }; // shows the tooltips (after half a second's hover)
     juce::ScrollBar timelineScrollBar { false }; // scrolls the timeline left and right (when zoomed in)

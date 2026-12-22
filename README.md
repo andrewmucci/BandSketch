@@ -62,6 +62,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Arrange your tracks:** drag a track by its name to move it up or down (its
   recordings go with it; the Mixer follows). Click the arrow next to a name to fold
   the track to half height, so the whole song fits on screen.
+- **Song sections:** name the parts of your song (Intro, Verse, Chorus...), then drag a
+  part to move it on every track at once, or right-click to copy, loop or delete it.
 - **Works on any speakers:** recordings keep their timing and pitch even when your
   speakers run at a different sample rate (e.g. 48 kHz laptop speakers), and the sound
   reconnects by itself when your computer wakes from sleep.

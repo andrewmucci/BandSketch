@@ -21,6 +21,7 @@
 #include "MidiImport.h"
 #include "InstrumentTrack.h"
 #include "RegionGroup.h"
+#include "SongSections.h"
 
 class TracksComponent : public juce::Component,
                         public juce::FileDragAndDropTarget // audio files can be dropped onto the tracks
@@ -96,7 +97,22 @@ public:
     void copySelectedRegion();      // Ctrl+C
     void pasteAtPlayhead();         // Ctrl+V: onto the selected track (Piano regions: onto the Piano)
     void duplicateSelectedRegion(); // Ctrl+D: a copy straight after the original
-    bool isDragging() const { return isDraggingRegion; } // the zoom holds still while you drag
+
+    // Song sections (Intro, Verse 1, Chorus...; see SongSections.h). Each edit is one undo step.
+    const SongSections::List& getSections() const { return sections; }
+    void addSection (const juce::String& name, double start, double length);
+    void renameSection (int id, const juce::String& name);
+    void removeSectionLabel (int id);       // (the music stays)
+    void deleteSection (int id);            // ...and its music, on every track; what comes after moves up
+    void moveSection (int id, double target); // see SongSections::getDropTarget
+    void copySection (int id, bool toEndOfSong); // or right after itself
+    void setSections (SongSections::List newSections, bool saveUndo); // while dragging an edge
+    void selectSection (int id);            // lights up the whole part, on every track (0 = none)
+    int getSelectedSection() const { return selectedSectionId; }
+    double getMusicEnd() const { return getSongEndBeat (-1); } // where the last region ends
+    void setSectionDrag (bool isDraggingNow, std::optional<double> dropTarget = {}); // (shows where it would go)
+
+    bool isDragging() const { return isDraggingRegion || isDraggingSection; } // the zoom holds still while you drag
 
     // Quantize (for the selected Piano region, if there is one)
     std::optional<MidiRegion> getSelectedMidiRegion() const;
@@ -220,6 +236,7 @@ private:
         std::vector<TrackState> tracks;
         std::vector<InstrumentState> instruments;
         std::vector<int> rowOrder; // which track is on which row (see rowOrder below)
+        SongSections::List sections;
     };
 
     InstrumentState getInstrumentState (int index) const;
@@ -364,6 +381,13 @@ private:
     std::optional<DropTarget> getMidiDropTarget (int x, int y) const;
     static bool hasMidiFiles (const juce::StringArray& paths);
     std::optional<DropTarget> dropHighlight;
+
+    // Song sections
+    SongSections::List sections;
+    int selectedSectionId = 0;
+    bool isDraggingSection = false;
+    std::optional<double> sectionDropTarget;
+    void rearrangeSong (const SongSections::Pieces& wanted); // on every track, as one undo step
 
     // Selecting and dragging regions
     int selectedRegionId = 0;            // 0 = none (change it with selectOnly or selectGroup)

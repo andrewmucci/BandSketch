@@ -130,6 +130,14 @@ MainComponent::MainComponent()
         tracksBody.setAllTracksFolded (! tracksBody.areAllTracksFolded());
         foldAllButton.setFolded (tracksBody.areAllTracksFolded());
     };
+    addChildComponent (sectionStrip);
+    sectionStrip.onMovePlayhead = [this] (double beat) { movePlayheadTo (beat); };
+    sectionStrip.onCycleChanged = [this] { ruler.repaint(); markSongChanged(); };
+    sectionStrip.onSectionsChanged = [this] { updateSectionStrip(); };
+    addAndMakeVisible (addSectionsButton);
+    addSectionsButton.setWantsKeyboardFocus (false);
+    addSectionsButton.setTooltip ("Name the parts of your song (Intro, Verse, Chorus...), then move or copy a whole part at once");
+    addSectionsButton.onClick = [this] { sectionStrip.showAddMenu (addSectionsButton.getScreenBounds()); };
     addAndMakeVisible (tracksViewport);
     tracksViewport.setViewedComponent (&tracksBody, false); // false = we own tracksBody, not the viewport
     tracksViewport.setScrollBarsShown (true, false);         // vertical scrolling only
@@ -1414,6 +1422,7 @@ SongState MainComponent::makeSongState() const
     song.trackOrder = tracksBody.getTrackOrder();
     song.cycleEnabled = transport.cycleEnabled;
     song.masterVolume = masterVolume.load();
+    song.sections = tracksBody.getSections();
     song.exportSilenceBefore = exportSilenceBefore;
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
@@ -1523,6 +1532,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (key == juce::KeyPress ('0', ctrlKey, 0))  { setInterfaceSize (1.0f); return true; }
     }
     if (key == juce::KeyPress::escapeKey && mixCheckPanel.isVisible()) { closeMixCheck(); return true; }
+    if (key == juce::KeyPress::escapeKey && tracksBody.getSelectedSection() != 0) { tracksBody.selectSection (0); return true; }
     if (key == juce::KeyPress::escapeKey && tracksBody.hasGroup()) { tracksBody.clearGroup(); return true; }
     if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
     if (key == juce::KeyPress ('t'))              { showTuner (! tunerShown); return true; }
@@ -1550,6 +1560,19 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     // Editing the timeline.
     if (key == juce::KeyPress ('t', juce::ModifierKeys::ctrlModifier, 0)
          || key == juce::KeyPress ('s'))          { tracksBody.splitAtPlayhead();      return true; }
+    if ((key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) && tracksBody.getSelectedSection() != 0)
+    {
+        // A whole part of the song (only where you can see which one).
+        if (const auto* section = SongSections::find (tracksBody.getSections(), tracksBody.getSelectedSection());
+            section != nullptr && sectionStrip.isVisible() && ! transport.isRecording)
+        {
+            const auto name = section->name; // (deleting it changes the list)
+            tracksBody.deleteSection (section->id);
+            updateSectionStrip();
+            statusLabel.setText ("Deleted " + name + " on every track. Ctrl+Z brings it back.", juce::dontSendNotification);
+        }
+        return true;
+    }
     if (key == juce::KeyPress::deleteKey
          || key == juce::KeyPress::backspaceKey)  { tracksBody.deleteSelectedRegion(); return true; }
 
@@ -1656,6 +1679,7 @@ void MainComponent::timerCallback()
     tracksBody.updateInstrumentHeaders();
     tracksBody.updateHeaderStates();
     foldAllButton.setFolded (tracksBody.areAllTracksFolded());
+    updateSectionStrip();
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
 
     // The meter and tuner listen to the record track's input.
@@ -2815,7 +2839,7 @@ void MainComponent::updateZoom()
         return;
 
     const double samplesPerBeat = transport.getSamplesPerBeat (recorder.getSampleRate());
-    double songEnd = transport.currentPosition.load();
+    double songEnd = juce::jmax (transport.currentPosition.load(), SongSections::getEnd (tracksBody.getSections()));
 
     for (int track = 0; track < audioTracks.size(); ++track)
         for (const auto& region : audioTracks[track].getRegions())
@@ -2908,6 +2932,19 @@ void MainComponent::showMixer (bool shouldShow)
         updateSongStrip();
     for (auto* timelinePart : std::initializer_list<juce::Component*> { &ruler, &foldAllButton, &tracksViewport, &timelineScrollBar, &zoomFitButton })
         timelinePart->setVisible (! showingMixer);
+    updateSectionStrip();
+}
+
+void MainComponent::updateSectionStrip()
+{
+    const bool hasSections = ! tracksBody.getSections().empty();
+    addSectionsButton.setVisible (! showingMixer && ! hasSections);
+    if (const bool show = ! showingMixer && hasSections; show != sectionStrip.isVisible())
+    {
+        sectionStrip.setVisible (show);
+        resized(); // (it needs a row of its own)
+    }
+    sectionStrip.refresh();
 }
 
 void MainComponent::updateSongStrip()
@@ -3546,6 +3583,12 @@ void MainComponent::resized()
         mixer.setBounds (area);
     }
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
+    if (sectionStrip.isVisible())
+    {
+        sectionStrip.setBounds (area.removeFromTop (SectionStrip::preferredHeight).withWidth (tracksWidth));
+        area.removeFromTop (6);
+    }
+    addSectionsButton.setBounds (area.getX() + TrackLayout::headerWidth - 92, area.getY() + 2, 92, TrackLayout::rulerHeight - 4);
     foldAllButton.setBounds (area.getX() + FoldAllButton::left, area.getY(), FoldAllButton::width, TrackLayout::rulerHeight);
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)

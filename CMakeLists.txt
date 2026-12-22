@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.15.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.16.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -80,6 +80,7 @@ target_sources(BandSketch PRIVATE
     Source/TunerPanel.cpp
     Source/KeyboardPanel.cpp
     Source/DrumPictures.cpp
+    Source/SectionStrip.cpp
     Source/LatencyMeasurer.cpp
     Source/RecordingDelayPanel.cpp
     Source/Loudness.cpp
@@ -142,6 +143,23 @@ target_compile_features(TakesCheck PRIVATE cxx_std_20)
 target_compile_definitions(TakesCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(TakesCheck
     PRIVATE
+        juce::juce_audio_formats
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# SectionsCheck: a developer tool (not shipped). Checks that moving, copying and
+# deleting a section of a song keeps every track's sound, notes and volume right:
+#   cmake --build build --config Release --target SectionsCheck
+juce_add_console_app(SectionsCheck PRODUCT_NAME "SectionsCheck")
+set_target_properties(SectionsCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(SectionsCheck PRIVATE Tools/SectionsCheck.cpp Source/MidiTrack.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_compile_features(SectionsCheck PRIVATE cxx_std_20)
+target_compile_definitions(SectionsCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(SectionsCheck
+    PRIVATE
+        juce::juce_graphics
         juce::juce_audio_formats
         juce::juce_dsp
     PUBLIC

@@ -822,6 +822,8 @@ void TracksComponent::setSongTracks (const SongState& song)
             rowOrder.push_back (getIdOf (track));
     }
 
+    sections = song.sections;
+
     // A different song: the old undo history doesn't apply to it any more.
     undoStack.clear();
     redoStack.clear();
@@ -1040,6 +1042,127 @@ void TracksComponent::addImportedClips (const std::vector<std::pair<juce::String
 }
 
 //==============================================================================
+// Song sections (the sums are in SongSections.h)
+
+void TracksComponent::rearrangeSong (const SongSections::Pieces& wanted)
+{
+    const auto pieces = SongSections::trimShortTail (wanted, sections, getMusicEnd(), transport.getQuarterNotesPerBar());
+    saveUndoState();
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        auto& track = instrumentTracks[index];
+        track.midi.setRegions (SongSections::rearrange (track.midi.getRegions(), pieces,
+            [] (const MidiRegion& region, const SongSections::Piece& piece) { return SongSections::getPart (region, piece); }));
+        track.volumeAutomation.setPoints (SongSections::rearrange (track.volumeAutomation.getPoints(), pieces));
+    }
+    for (int index = 0; index < audioTracks.size(); ++index)
+    {
+        auto& track = audioTracks[index];
+        track.setRegions (SongSections::rearrange (track.getRegions(), pieces,
+            [this] (const AudioRegion& region, const SongSections::Piece& piece)
+            {
+                return SongSections::getPart (region, piece, transport.getSamplesPerBeat (region.clip->sampleRate));
+            }));
+        track.volumeAutomation.setPoints (SongSections::rearrange (track.volumeAutomation.getPoints(), pieces));
+    }
+    sections = SongSections::rearrange (sections, pieces);
+    notifySongChanged();
+    repaint();
+}
+
+void TracksComponent::addSection (const juce::String& name, double start, double length)
+{
+    if (transport.isRecording || length <= 0.0)
+        return;
+    saveUndoState();
+    SongSection section;
+    section.name = SongSections::makeName (name, sections);
+    section.start = start;
+    section.length = length;
+    const int id = section.id;
+    sections.push_back (std::move (section));
+    SongSections::sort (sections);
+    notifySongChanged();
+    selectSection (id);
+}
+
+void TracksComponent::renameSection (int id, const juce::String& name)
+{
+    for (auto& section : sections)
+        if (section.id == id && section.name != name && name.isNotEmpty())
+        {
+            saveUndoState();
+            section.name = name;
+            notifySongChanged();
+        }
+}
+
+void TracksComponent::removeSectionLabel (int id)
+{
+    if (SongSections::find (sections, id) == nullptr)
+        return;
+    saveUndoState();
+    std::erase_if (sections, [id] (const SongSection& s) { return s.id == id; });
+    notifySongChanged();
+    selectSection (0);
+}
+
+void TracksComponent::deleteSection (int id)
+{
+    const auto* found = SongSections::find (sections, id);
+    if (found == nullptr || transport.isRecording)
+        return;
+    rearrangeSong (SongSections::remove (found->start, found->getEnd()));
+    selectSection (0);
+}
+
+void TracksComponent::moveSection (int id, double target)
+{
+    const auto* found = SongSections::find (sections, id);
+    if (found == nullptr || transport.isRecording || (target >= found->start && target <= found->getEnd()))
+        return;
+    rearrangeSong (SongSections::move (found->start, found->getEnd(), target));
+    selectSection (id);
+}
+
+void TracksComponent::copySection (int id, bool toEndOfSong)
+{
+    const auto* found = SongSections::find (sections, id);
+    if (found == nullptr || transport.isRecording)
+        return;
+    const double target = toEndOfSong ? SongSections::getSongEnd (sections, getMusicEnd(), transport.getQuarterNotesPerBar()) : found->getEnd();
+    rearrangeSong (SongSections::copyTo (found->start, found->getEnd(), target));
+    if (const auto* copy = SongSections::findAt (sections, target + SongSections::tiny))
+        selectSection (copy->id);
+}
+
+void TracksComponent::setSections (SongSections::List newSections, bool saveUndo)
+{
+    if (saveUndo)
+        saveUndoState();
+    sections = std::move (newSections);
+    notifySongChanged();
+    repaint();
+}
+
+void TracksComponent::selectSection (int id)
+{
+    selectOnly (0);
+    selectedSectionId = id;
+    repaint();
+}
+
+void TracksComponent::setSectionDrag (bool isDraggingNow, std::optional<double> dropTarget)
+{
+    isDraggingSection = isDraggingNow;
+    if (sectionDropTarget != dropTarget)
+    {
+        sectionDropTarget = dropTarget;
+        repaint();
+    }
+}
+
+//==============================================================================
 // Undo / redo
 //
 // Before each change we save a snapshot of all the tracks onto the "undo stack".
@@ -1057,6 +1180,7 @@ TracksComponent::Snapshot TracksComponent::takeSnapshot() const
         snapshot.instruments.push_back (getInstrumentState (index));
 
     snapshot.rowOrder = rowOrder;
+    snapshot.sections = sections;
     return snapshot;
 }
 
@@ -1090,6 +1214,7 @@ void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
     setAllInstrumentTracks (instruments);
 
     rowOrder = snapshot.rowOrder; // (refreshTrackHeaders tidies it up)
+    sections = snapshot.sections;
     selectOnly (0);
     refreshTrackHeaders();
     repaint();
@@ -1366,6 +1491,27 @@ void TracksComponent::endTrackHeaderDrag (const juce::MouseEvent& event)
 
 void TracksComponent::paintOverChildren (juce::Graphics& g)
 {
+    // The selected section: its whole column lights up, on every track.
+    const float lanesBottom = (float) (getRowTop (getNumRows()) - TrackLayout::trackGap);
+    if (const auto* section = SongSections::find (sections, selectedSectionId))
+    {
+        const auto column = juce::Rectangle<float>::leftTopRightBottom (beatToX (section->start), 0.0f, beatToX (section->getEnd()), lanesBottom)
+                                .getIntersection ({ (float) TrackLayout::laneLeft, 0.0f, (float) (getWidth() - TrackLayout::laneLeft), lanesBottom });
+        if (! column.isEmpty())
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.12f));
+            g.fillRect (column);
+            g.setColour (juce::Colours::white.withAlpha (0.5f));
+            g.drawRect (column, 1.0f);
+        }
+    }
+    if (sectionDropTarget.has_value())
+        if (const float x = beatToX (*sectionDropTarget); x >= (float) TrackLayout::laneLeft)
+        {
+            g.setColour (Theme::accent);
+            g.fillRect (x - 1.5f, 0.0f, 3.0f, lanesBottom);
+        }
+
     if (! movingTrack.has_value() || moveToGap < 0)
         return;
 
@@ -2102,6 +2248,7 @@ void TracksComponent::selectOnly (int regionId)
 {
     selectedRegionId = regionId;
     selectedGroup.clear();
+    selectedSectionId = 0; // (a region or a whole section, never both)
 }
 
 void TracksComponent::selectGroup (RegionGroup::Ids ids)
@@ -2115,6 +2262,7 @@ void TracksComponent::selectGroup (RegionGroup::Ids ids)
         if (ids.count (selectedRegionId) == 0)
             selectedRegionId = *ids.begin();
         selectedGroup = std::move (ids);
+        selectedSectionId = 0;
     }
     repaint();
 }

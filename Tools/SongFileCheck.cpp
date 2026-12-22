@@ -39,6 +39,14 @@ namespace
         song.trackOrder.push_back (-1);
         song.mixCheckOnPurpose = { "quietMix" };
         song.exportSilenceBefore = 5;
+        for (int i = 0; i < 2; ++i)
+        {
+            SongSection section;
+            section.name = i == 0 ? "Verse 1" : "Chorus & \"hook\"";
+            section.start = i * 40.0;
+            section.length = 32.0;
+            song.sections.push_back (section);
+        }
         song.instrumentTracks[0].mixCheckOnPurpose = { "muted" };
         return song;
     }
@@ -75,6 +83,8 @@ int main()
                    && back.instrumentTracks[0].mixCheckOnPurpose == song.instrumentTracks[0].mixCheckOnPurpose,
                "\"It's on purpose\" choices are remembered");
         check (back.exportSilenceBefore == 5, "the silence before exports is remembered");
+        check (back.sections.size() == 2 && back.sections[0].name == "Verse 1" && back.sections[1].name == "Chorus & \"hook\""
+                 && back.sections[1].start == 40.0 && back.sections[1].length == 32.0, "the song's sections are remembered");
         check (versionOf (file) == 3, "is marked so BandSketch 1.10 and older won't open it (and lose tracks)");
     }
 

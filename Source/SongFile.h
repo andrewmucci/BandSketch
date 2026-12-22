@@ -17,6 +17,7 @@
 #include "MidiTrack.h"
 #include "TrackEffects.h"
 #include "InstrumentTrack.h"
+#include "SongSections.h"
 
 // Everything in a song, in plain form. MainComponent fills one of these in to
 // save, and reads one back after opening.
@@ -65,6 +66,7 @@ struct SongState
     std::vector<InstrumentTrack> instrumentTracks;
     bool cycleEnabled = false;
     double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
+    SongSections::List sections; // the named parts: Intro, Verse 1, Chorus...
     float masterVolume = 1.0f; // the mixer's Master fader
     int exportSilenceBefore = 0; // seconds of silence before the song, in exports only (see LeadIn.h)
     juce::StringArray mixCheckOnPurpose; // ...and the findings about the whole song

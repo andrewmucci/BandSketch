@@ -3,6 +3,19 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.16 (22 December 2026): Move whole parts of your song
+
+- **Song sections:** click **+ Sections** next to "All tracks" and name the parts of your
+  song: Intro, Verse, Chorus, Bridge, End, or a name of your own. They show as a colored
+  strip above the bar numbers. Drag a part's edge to set where it starts or ends: on a bar
+  line, or between bars. Zoom in for smaller steps, or hold Alt to put it exactly anywhere.
+- **Move a part:** drag it, and everything in it moves on every track, volume automation
+  included. Want the chorus before the verse? Just drag it there.
+- **Copy, loop or delete a part:** right-click it to copy it to the end of the song or
+  right after itself, loop it, rename it, or delete it from every track at once. Ctrl+Z
+  undoes any of these.
+- **Verses number themselves:** copy Verse 1 and you get the next verse.
+
 ## 1.15 (22 December 2026): Play drums and keys with your computer
 
 - **Play with your computer's keyboard:** no MIDI keyboard needed. Click **Play drums** or

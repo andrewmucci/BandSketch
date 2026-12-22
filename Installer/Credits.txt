@@ -1,4 +1,4 @@
-BandSketch 1.15
+BandSketch 1.16
 A musician-first sketchpad for songs, for Windows.
 
 -------------------------------------------------------------------------------

@@ -320,6 +320,13 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
     writeOnPurpose (root, song.mixCheckOnPurpose);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
+    for (const auto& section : song.sections)
+    {
+        auto* xml = root.createNewChildElement ("Section");
+        xml->setAttribute ("name", section.name);
+        xml->setAttribute ("start", section.start);
+        xml->setAttribute ("length", section.length);
+    }
 
     for (const auto& track : song.tracks)
     {
@@ -463,6 +470,16 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
     song.exportSilenceBefore = juce::jlimit (0, LeadIn::maxSeconds, root->getIntAttribute ("exportSilenceBefore"));
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
+    for (const auto* xml : root->getChildWithTagNameIterator ("Section"))
+    {
+        SongSection section;
+        section.name = xml->getStringAttribute ("name");
+        section.start = xml->getDoubleAttribute ("start");
+        section.length = xml->getDoubleAttribute ("length");
+        // (They're in order and never overlap; anything else has been damaged.)
+        if (section.start >= SongSections::getEnd (song.sections) - SongSections::tiny && section.length > 0.0)
+            song.sections.push_back (std::move (section));
+    }
 
     // Several regions can play the same WAV (after a split). Load each file only
     // once, so they share one clip in memory, just like before saving.
