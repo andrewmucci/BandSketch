@@ -72,13 +72,13 @@ jobs:
       - name: Build BandSketch and the check tools (Release)
         run: |
           cmake --build BandSketch\build --config Release --parallel `
-            --target BandSketch DrumsCheck TakesCheck TunerCheck PitchCheck ExportCheck LatencyCheck MidiImportCheck MixCheckCheck
+            --target BandSketch DrumsCheck TakesCheck TunerCheck PitchCheck ExportCheck LatencyCheck MidiImportCheck MixCheckCheck SongFileCheck
           if ($LASTEXITCODE -ne 0) { throw "The build failed." }
 
       - name: Run the checks
         run: |
           $failed = @()
-          foreach ($tool in 'DrumsCheck', 'TakesCheck', 'TunerCheck', 'PitchCheck', 'ExportCheck', 'LatencyCheck', 'MidiImportCheck', 'MixCheckCheck') {
+          foreach ($tool in 'DrumsCheck', 'TakesCheck', 'TunerCheck', 'PitchCheck', 'ExportCheck', 'LatencyCheck', 'MidiImportCheck', 'MixCheckCheck', 'SongFileCheck') {
             $exe = Get-ChildItem "BandSketch\build" -Recurse -Filter "$tool.exe" | Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
             if (-not $exe) { $failed += "$tool (not built)"; continue }
             Write-Host "--- $tool" -ForegroundColor Cyan

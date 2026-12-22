@@ -3,6 +3,14 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.11 (21 December 2026): Room for 32 recorded tracks
+
+- **32 recorded tracks:** a song can now have up to 32 recorded tracks (it was 8), plus
+  8 instrument tracks. Good for layered vocals and harmonies.
+- **Sharing songs:** a song with more than 8 recorded tracks needs BandSketch 1.11 or
+  newer. Older versions won't open it, so they can't lose the extra tracks. Songs with
+  8 or fewer still open in older versions.
+
 ## 1.10 (18 December 2026): Check my mix
 
 - **Check my mix** (File menu, or Ctrl+M): BandSketch listens to your whole song and

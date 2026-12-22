@@ -4,7 +4,7 @@
 
 Key facts:
 
-- Current version: 1.10 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
+- Current version: 1.11 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
 - Licence: GNU AGPLv3. Source code: https://github.com/andrewmucci/BandSketch
 - Download (official, only from GitHub Releases): https://github.com/andrewmucci/BandSketch/releases/latest
 - Windows may show "Windows protected your PC" because the installer isn't code-signed yet: click More info, then Run anyway.
