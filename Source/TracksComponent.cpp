@@ -1022,7 +1022,7 @@ void TracksComponent::addImportedClips (const std::vector<std::pair<juce::String
         while (track >= audioTracks.size() && audioTracks.size() < AudioTrackList::maxTracks)
             addAudioTrack();
         if (track >= audioTracks.size())
-            break; // all 8 tracks are full
+            break; // every track is full
 
         AudioRegion region;
         region.name = name;

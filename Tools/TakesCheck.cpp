@@ -227,6 +227,63 @@ int main()
         check (std::abs (inKey - 440) <= 1, "in A major it still lands on A");
     }
 
+    std::cout << "Every track in use, with every Smart Control turned up:\n";
+    {
+        // The worst case: recordings at another rate (converted as they play), all effects on.
+        constexpr int blockSize = 480; // 10 ms
+        constexpr int numBlocks = 1000;
+        juce::AudioBuffer<float> audio (1, 44100 * 12);
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            audio.setSample (0, i, 0.2f * (float) std::sin (i * 0.03));
+        const auto clip = std::make_shared<const AudioClip> (std::move (audio), 44100.0);
+
+        auto list = std::make_unique<AudioTrackList>(); // (too big for the stack)
+        for (int t = 0; t < AudioTrackList::maxTracks; ++t)
+        {
+            auto& track = (*list)[t];
+            AudioRegion region;
+            region.clip = clip;
+            region.length = clip->getLength();
+            track.setRegions ({ region });
+            track.effects.prepare (testRate, 4096);
+            for (int knob = 0; knob < TrackEffects::numKnobs; ++knob)
+                track.effects.setKnob (knob, 0.8f);
+        }
+        list->count = AudioTrackList::maxTracks;
+
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        double total = 0.0, worst = 0.0;
+        int slowBlocks = 0, worstBlock = 0;
+        bool allPlayed = true;
+        for (int block = 0; block < numBlocks; ++block)
+        {
+            const double start = juce::Time::getMillisecondCounterHiRes();
+            for (int t = 0; t < list->size(); ++t)
+            {
+                buffer.clear();
+                (*list)[t].addPlayback (buffer, 0, blockSize, block * blockSize / spb, spb, testRate);
+                (*list)[t].effects.process (buffer, blockSize, spb);
+                if (block == numBlocks / 2)
+                    allPlayed = allPlayed && buffer.getMagnitude (0, blockSize) > 0.001f;
+            }
+            const double ms = juce::Time::getMillisecondCounterHiRes() - start;
+            total += ms;
+            if (ms > 5.0)
+                ++slowBlocks;
+            if (ms > worst)
+            {
+                worst = ms;
+                worstBlock = block;
+            }
+        }
+        const double average = total / numBlocks;
+        std::cout << "        " << list->size() << " tracks: each 10 ms of sound takes " << average
+                  << " ms to make (slowest " << worst << " ms, block " << worstBlock
+                  << "; " << slowBlocks << " of " << numBlocks << " took over 5 ms)\n";
+        check (allPlayed, "every track plays");
+        check (average < 5.0, "takes less than half the time available");
+    }
+
     std::cout << (failures == 0 ? "All checks passed.\n" : "Some checks FAILED.\n");
     return failures == 0 ? 0 : 1;
 }

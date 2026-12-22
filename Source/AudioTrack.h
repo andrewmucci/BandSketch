@@ -227,7 +227,7 @@ private:
 // a track just means setting it up and then increasing `count`.
 struct AudioTrackList
 {
-    static constexpr int maxTracks = 8;
+    static constexpr int maxTracks = 32; // (memory for all of them is set aside; unused ones take no processing)
 
     int size() const                              { return count.load(); }
     AudioTrack& operator[] (int index)             { return tracks[(size_t) index]; }

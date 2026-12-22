@@ -39,7 +39,14 @@ namespace
         return values;
     }
 
-    constexpr int currentVersion = 2; // 2 = several instrument tracks
+    // 2 = several instrument tracks
+    // 3 = more than 8 audio tracks. BandSketch 1.10 and older had room for 8 and would
+    //     silently drop the rest, so these songs are marked 3, which they refuse to open.
+    //     Smaller songs are still saved as 2, so older versions can open them.
+    constexpr int currentVersion = 3;
+    constexpr int mostAudioTracksInVersion2 = 8;
+
+    int versionFor (const SongState& song) { return (int) song.tracks.size() > mostAudioTracksInVersion2 ? 3 : 2; }
 
     // An instrument track's regions. Split pieces share one list of notes, so we
     // write each list once with an ID number, and the regions point at it by number.
@@ -280,7 +287,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         return juce::Result::fail ("Couldn't create the folder " + songFile.getParentDirectory().getFullPathName());
 
     juce::XmlElement root ("BandSketchSong");
-    root.setAttribute ("version", currentVersion);
+    root.setAttribute ("version", versionFor (song));
     root.setAttribute ("bpm", song.bpm);
     root.setAttribute ("timeSigNumerator", song.timeSigNumerator);
     root.setAttribute ("timeSigDenominator", song.timeSigDenominator);
@@ -409,6 +416,19 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
 
     if (root->getIntAttribute ("version") > currentVersion)
         return juce::Result::fail (songFile.getFileName() + " was made by a newer version of BandSketch.");
+
+    // Too many tracks for this version? Don't open it: saving it again would lose the rest.
+    const auto countTracks = [&root] (const char* tag)
+    {
+        int count = 0;
+        for ([[maybe_unused]] auto* track : root->getChildWithTagNameIterator (tag))
+            ++count;
+        return count;
+    };
+    if (countTracks ("AudioTrack") > AudioTrackList::maxTracks || countTracks ("InstrumentTrack") > maxInstrumentTracks)
+        return juce::Result::fail (songFile.getFileName() + " has more tracks than this version of BandSketch has room for ("
+                                   + juce::String (AudioTrackList::maxTracks) + " audio and "
+                                   + juce::String (maxInstrumentTracks) + " instrument tracks). A newer version may be able to open it.");
 
     song = {};
     song.bpm = root->getDoubleAttribute ("bpm", 120.0);
