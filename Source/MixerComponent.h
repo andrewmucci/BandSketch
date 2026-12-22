@@ -37,7 +37,10 @@ public:
 
     void showStrip (int position); // scrolls the position-th track's strip into view
 
+    void setSelected (int position); // the selected track's strip has an outline in its colour (-1 = none)
+
     std::function<void()> onChanged; // you moved a fader, knob or button
+    std::function<void (int position)> onSelect; // you clicked a strip (its name or background)
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -46,6 +49,7 @@ private:
     class Strip;
     std::vector<std::unique_ptr<Strip>> strips;
     std::unique_ptr<Strip> masterStrip;
+    int selectedPosition = -1;
     juce::String shownSignature; // names and colours of the strips we built
 
     juce::Component stripHolder; // the track strips, side by side...

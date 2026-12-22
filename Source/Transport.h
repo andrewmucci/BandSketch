@@ -41,6 +41,35 @@ struct Transport
     double getQuarterNotesPerClick() const { return 4.0 / timeSigDenominator.load(); }
     double getSamplesPerBeat (double sampleRate) const { return sampleRate * 60.0 / bpm.load(); }
 
+    // Moves the playhead (while it's playing, the audio thread jumps on its next block).
+    void moveTo (double beat)
+    {
+        if (isRecording)
+            return; // never in the middle of a recording
+        beat = beat > 0.0 ? beat : 0.0;
+        startPosition = beat;
+        if (isPlaying)
+            jumpRequest = beat;
+        else
+            currentPosition = beat;
+    }
+
+    // The arrow keys: the start of the next bar, or of this one (or of the bar before,
+    // if you're already at its start; while playing, "at its start" is its first half second).
+    double getNextBar (double beat) const
+    {
+        const double bar = getQuarterNotesPerBar();
+        return (std::floor (beat / bar + 1.0e-6) + 1.0) * bar;
+    }
+    double getPreviousBar (double beat, bool playing) const
+    {
+        const double bar = getQuarterNotesPerBar();
+        const double thisBar = std::floor (beat / bar + 1.0e-6) * bar;
+        const double closeEnough = playing ? std::fmin (bar / 2.0, 0.5 * bpm.load() / 60.0) : 1.0e-3;
+        const double target = beat - thisBar <= closeEnough ? thisBar - bar : thisBar;
+        return target > 0.0 ? target : 0.0;
+    }
+
     // Round a position to the nearest beat (click): quarter notes in x/4, eighth notes in x/8.
     double snapToGrid (double beat) const
     {

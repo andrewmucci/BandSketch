@@ -50,6 +50,8 @@ target_sources(BandSketch PRIVATE
     Source/Metronome.cpp
     Source/SimpleKeysSynth.cpp
     Source/AudioRecorder.cpp
+    Source/SongShape.cpp
+    Source/SongStrip.cpp
     Source/AudioTrack.cpp
     Source/RulerComponent.cpp
     Source/TrackHeaderComponent.cpp
@@ -132,7 +134,7 @@ target_link_libraries(DrummerPreview
 #   cmake --build build --config Release --target TakesCheck
 juce_add_console_app(TakesCheck PRODUCT_NAME "TakesCheck")
 set_target_properties(TakesCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-target_sources(TakesCheck PRIVATE Tools/TakesCheck.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_sources(TakesCheck PRIVATE Tools/TakesCheck.cpp Source/SongShape.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
 target_link_libraries(TakesCheck PRIVATE juce::juce_graphics)
 target_compile_features(TakesCheck PRIVATE cxx_std_20)
 target_compile_definitions(TakesCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)

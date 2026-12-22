@@ -549,7 +549,7 @@ void ShortcutOverlay::paint (juce::Graphics& g)
 
     struct Group { const char* title; std::vector<std::pair<const char*, const char*>> keys; };
     const Group groups[] = {
-        { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" },
+        { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" }, { "Left / Right", "Move a bar" },
                         { "C", "Cycle on / off" } } },
         { "View",     { { "Z", "Zoom to fit the song" }, { "+  /  -", "Zoom in / out" }, { "X", "Mixer" },
                         { "B", "Smart Controls" }, { "T", "Tuner" }, { "Ctrl+  /  Ctrl-", "Interface size" }, { "?", "This list" } } },

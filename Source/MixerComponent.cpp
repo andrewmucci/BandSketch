@@ -126,6 +126,11 @@ public:
         const auto bounds = getLocalBounds().toFloat();
         g.setColour (Theme::raised);
         g.fillRoundedRectangle (bounds, 6.0f);
+        if (selected)
+        {
+            g.setColour (info.colour.withAlpha (0.75f));
+            g.drawRoundedRectangle (bounds.reduced (0.75f), 6.0f, 1.5f);
+        }
 
         // The track's colour along the top, and its name.
         g.setColour (info.colour);
@@ -183,8 +188,21 @@ public:
         fader.setBounds (faderColumn);
     }
 
+    void setSelected (bool shouldBeSelected)
+    {
+        if (selected != shouldBeSelected)
+        {
+            selected = shouldBeSelected;
+            repaint();
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    std::function<void()> onClick;
+
 private:
     StripInfo info;
+    bool selected = false;
     std::function<void()>& onChanged;
 
     juce::Slider panKnob, fader;
@@ -222,6 +240,8 @@ void MixerComponent::setStrips (std::vector<StripInfo> tracks, StripInfo master)
     {
         strips.push_back (std::make_unique<Strip> (std::move (info), onChanged));
         stripHolder.addAndMakeVisible (*strips.back());
+        strips.back()->onClick = [this, position = (int) strips.size() - 1] { if (onSelect) onSelect (position); };
+        strips.back()->setSelected ((int) strips.size() - 1 == selectedPosition);
     }
 
     masterStrip = std::make_unique<Strip> (std::move (master), onChanged);
@@ -235,6 +255,13 @@ void MixerComponent::refresh()
         strip->refresh();
     if (masterStrip != nullptr)
         masterStrip->refresh();
+}
+
+void MixerComponent::setSelected (int position)
+{
+    selectedPosition = position;
+    for (int i = 0; i < (int) strips.size(); ++i)
+        strips[(size_t) i]->setSelected (i == position);
 }
 
 void MixerComponent::showStrip (int position)

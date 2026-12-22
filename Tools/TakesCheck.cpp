@@ -5,6 +5,8 @@
 
 #include "../Source/AudioTrack.h"
 #include "../Source/ClipPreview.h"
+#include "../Source/SongShape.h"
+#include "../Source/Transport.h"
 #include <iostream>
 
 namespace
@@ -226,6 +228,68 @@ int main()
         check (readyBefore && needsAgain, "a new key: the recording is corrected again");
         std::cout << "        in A major: " << inKey << " Hz\n";
         check (std::abs (inKey - 440) <= 1, "in A major it still lands on A");
+    }
+
+    std::cout << "The song strip:\n";
+    {
+        // At 120 bpm: 8 beats (4 s) of recording, quiet and then loud, starting at beat 4,
+        // and a chord in a part from beat 16 to 20.
+        juce::AudioBuffer<float> audio (1, 44100 * 4);
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            audio.setSample (0, i, i < 88200 ? 0.1f : 0.4f);
+        std::vector<SongShape::Track> song (2);
+        AudioRegion recording;
+        recording.clip = std::make_shared<const AudioClip> (std::move (audio), 44100.0);
+        recording.startBeat = 4.0;
+        recording.length = recording.clip->getLength();
+        song[0].recordings = { recording };
+        MidiRegion part;
+        part.startBeat = 16.0;
+        part.length = 4.0;
+        part.notes = std::make_shared<const MidiNotes> (MidiNotes { { 60, 127, 0.0, 4.0 } });
+        song[1].notes = { part };
+
+        check (std::abs (SongShape::getEndBeat (song, 120.0) - 20.0) < 0.001, "ends where the last part ends");
+        const auto shape = SongShape::compute (song, 20.0, 120.0, 40); // (2 slices a beat)
+        check (shape.size() == 40 && shape[4] == 0.0f && shape[26] == 0.0f, "nothing where nothing plays");
+        check (std::abs (shape[20] - 1.0f) < 0.02f && std::abs (shape[12] - std::pow (0.25f, 1.4f)) < 0.02f, "loud and quiet parts are in the right place");
+        check (std::abs (shape[36] - std::pow (0.75f, 1.4f)) < 0.02f, "notes show up too");
+
+        const auto before = SongShape::getFingerprint (song, 20.0, 120.0, 40);
+        check (before == SongShape::getFingerprint (song, 20.0, 120.0, 40), "not worked out again when nothing changed");
+        song[0].muted = true;
+        const auto muted = SongShape::compute (song, 20.0, 120.0, 40);
+        check (muted[20] == 0.0f && muted[36] == 1.0f && before != SongShape::getFingerprint (song, 20.0, 120.0, 40), "muted tracks are left out");
+        check (SongShape::compute ({}, 16.0, 120.0, 10) == std::vector<float> (10, 0.0f), "an empty song is flat");
+
+        // How long does a big song take? (It's redone while you drag a fader.)
+        song.clear();
+        for (int i = 0; i < 32; ++i)
+        {
+            SongShape::Track track;
+            AudioRegion region;
+            juce::AudioBuffer<float> five (1, 44100 * 300);
+            five.clear();
+            region.clip = std::make_shared<const AudioClip> (std::move (five), 44100.0);
+            region.length = region.clip->getLength();
+            track.recordings = { region };
+            song.push_back (track);
+        }
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        SongShape::compute (song, 600.0, 120.0, 600);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - start;
+        check (ms < 50.0, ("quick: 32 five-minute tracks in " + juce::String (ms, 1) + " ms").toRawUTF8());
+    }
+
+    std::cout << "The arrow keys:\n";
+    {
+        Transport t; // (4/4, 120 bpm)
+        check (t.getNextBar (0.0) == 4.0 && t.getNextBar (5.0) == 8.0, "right: the start of the next bar");
+        check (t.getPreviousBar (6.0, false) == 4.0 && t.getPreviousBar (4.0, false) == 0.0, "left: the start of this bar, then the one before");
+        check (t.getPreviousBar (8.5, true) == 4.0 && t.getPreviousBar (10.5, true) == 8.0, "left while playing: just past a bar line goes back a whole bar");
+        check (t.getPreviousBar (0.0, false) == 0.0, "never before the start");
+        t.timeSigNumerator = 6; t.timeSigDenominator = 8;
+        check (t.getNextBar (0.0) == 3.0, "and in 6/8");
     }
 
     std::cout << "Playing one moment of a recording by itself:\n";

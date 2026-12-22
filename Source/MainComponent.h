@@ -24,6 +24,7 @@
 #include "TimelineView.h"
 #include "MidiExport.h"
 #include "MixerComponent.h"
+#include "SongStrip.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
 #include "TransportControls.h"
@@ -347,6 +348,10 @@ private:
 
     // The mixer (X): shown in place of the timeline.
     MixerComponent mixer;
+    SongStrip songStrip { transport }; // the whole song, to drag through (the mixer covers the ruler)
+    int songStripTicks = 0;
+    void updateSongStrip();
+    void movePlayheadTo (double beat); // ...and scrolls the timeline there
     juce::TextButton mixerButton { "Mixer" };
     bool showingMixer = false;
     float shownMasterLevel = 0.0f;

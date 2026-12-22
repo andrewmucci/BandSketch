@@ -196,13 +196,7 @@ void RulerComponent::movePlayheadTo (float x)
     // Snap to the nearest beat, so takes always start neatly on the grid.
     const double beat = juce::jmax (0.0, view.snap (view.xToBeat (x), transport.getQuarterNotesPerClick()));
 
-    transport.startPosition = beat;
-
-    if (transport.isPlaying)
-        transport.jumpRequest = beat;   // the audio thread will jump there on its next block
-    else
-        transport.currentPosition = beat;
-
+    transport.moveTo (beat);
     repaint();
 }
 

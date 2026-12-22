@@ -161,6 +161,16 @@ MainComponent::MainComponent()
         tracksBody.refreshHeaderControls();
         markSongChanged();
     };
+    mixer.onSelect = [this] (int position)
+    {
+        const auto order = tracksBody.getTrackOrder();
+        if (position >= 0 && position < (int) order.size())
+            tracksBody.setRecordTrack (order[(size_t) position]);
+        updateMixerStrips();
+        updateSongStrip();
+    };
+    addChildComponent (songStrip);
+    songStrip.onMove = [this] (double beat) { movePlayheadTo (beat); };
     addAndMakeVisible (mixerButton);
     mixerButton.setWantsKeyboardFocus (false);
     mixerButton.setTooltip ("Switch between the tracks and the mixer (X)");
@@ -1431,6 +1441,15 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress::returnKey
          || key == juce::KeyPress::homeKey)       { goToStart();    return true; }
 
+    // A bar at a time. (While playing, a jump you just asked for may not have happened yet: count from there.)
+    if (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey)
+    {
+        const double asked = transport.jumpRequest;
+        const double from = transport.isPlaying && asked >= 0.0 ? asked : transport.currentPosition.load();
+        movePlayheadTo (key == juce::KeyPress::rightKey ? transport.getNextBar (from) : transport.getPreviousBar (from, transport.isPlaying));
+        return true;
+    }
+
     // Editing the timeline.
     if (key == juce::KeyPress ('t', juce::ModifierKeys::ctrlModifier, 0)
          || key == juce::KeyPress ('s'))          { tracksBody.splitAtPlayhead();      return true; }
@@ -1538,6 +1557,9 @@ void MainComponent::timerCallback()
     {
         updateMixerStrips(); // (only rebuilds if tracks were added, removed or renamed)
         mixer.refresh();
+        if (++songStripTicks % 6 == 0) // (5 times a second)
+            updateSongStrip();
+        songStrip.refresh();
     }
 
     // Last note played.
@@ -2587,9 +2609,10 @@ void MainComponent::updateQuantizeControls()
     const auto region = tracksBody.getSelectedMidiRegion();
 
     // Only shown while an instrument region is selected.
-    regionLabel.setVisible (region.has_value());
-    quantizeMenu.setVisible (region.has_value());
-    strengthMenu.setVisible (region.has_value());
+    const bool show = region.has_value() && ! showingMixer; // (nor in the mixer: there are no regions to see)
+    regionLabel.setVisible (show);
+    quantizeMenu.setVisible (show);
+    strengthMenu.setVisible (show);
     strengthMenu.setEnabled (region.has_value() && region->quantizeGrid > 0.0);
 
     if (! region)
@@ -2719,8 +2742,68 @@ void MainComponent::showMixer (bool shouldShow)
     }
 
     mixer.setVisible (showingMixer);
+    songStrip.setVisible (showingMixer);
+    updateQuantizeControls(); // (they give up their row to the song strip in a small window)
+    if (showingMixer)
+        updateSongStrip();
     for (auto* timelinePart : std::initializer_list<juce::Component*> { &ruler, &tracksViewport, &timelineScrollBar, &zoomFitButton })
         timelinePart->setVisible (! showingMixer);
+}
+
+void MainComponent::updateSongStrip()
+{
+    std::vector<SongShape::Track> tracks;
+    int selected = -1;
+    juce::String name;
+    juce::Colour colour;
+
+    for (const int trackNumber : tracksBody.getTrackOrder())
+    {
+        const bool isSelected = trackNumber == tracksBody.getRecordTrackIndex();
+        if (isSelected)
+            selected = (int) tracks.size();
+
+        SongShape::Track info;
+        const auto describe = [&] (const auto& track)
+        {
+            info.automation = track.volumeAutomation.getPoints();
+            info.volume = track.volume;
+            if (isSelected)
+            {
+                name = track.name;
+                colour = track.colour;
+            }
+        };
+        if (TrackLayout::isInstrumentTrack (trackNumber))
+        {
+            const auto& track = instrumentTracks[TrackLayout::instrumentIndex (trackNumber)];
+            describe (track);
+            info.notes = track.midi.getRegions();
+            info.muted = track.midi.muted;
+        }
+        else
+        {
+            const auto& track = audioTracks[trackNumber];
+            describe (track);
+            info.recordings = track.getRegions();
+            info.muted = track.muted;
+        }
+        tracks.push_back (std::move (info));
+    }
+    songStrip.setSong (tracks, selected, name, colour);
+}
+
+void MainComponent::movePlayheadTo (double beat)
+{
+    transport.moveTo (beat);
+
+    // Zoomed in, and it's out of sight? Bring the timeline along.
+    const double shownBeats = ruler.getWidth() / timelineView.pixelsPerBeat;
+    if (! fitWholeSong && (beat < timelineView.scrollBeat || beat > timelineView.scrollBeat + shownBeats * 0.95))
+        timelineView.scrollBeat = juce::jmax (0.0, beat - shownBeats * 0.1);
+    updateZoom();
+    ruler.repaint();
+    tracksBody.repaint();
 }
 
 void MainComponent::updateMixerStrips()
@@ -2751,6 +2834,10 @@ void MainComponent::updateMixerStrips()
                                        [this] { return shownMasterLevel; }, 2.0, 1.0 };
 
     mixer.setStrips (std::move (strips), std::move (master));
+
+    const auto order = tracksBody.getTrackOrder();
+    const auto selected = std::find (order.begin(), order.end(), tracksBody.getRecordTrackIndex());
+    mixer.setSelected (selected != order.end() ? (int) std::distance (order.begin(), selected) : -1);
 }
 
 void MainComponent::zoomToFit()
@@ -3262,6 +3349,7 @@ void MainComponent::resized()
     regionRow.removeFromRight (16);
 
     // ...and the quantize controls (shown while a region is selected) get what's left.
+    const auto spareRow = regionRow; // (free while the mixer is showing)
     const int menusWidth = 190 + 8 + 150;
     regionLabel.setBounds (regionRow.removeFromLeft (juce::jlimit (0, TrackLayout::laneLeft, regionRow.getWidth() - menusWidth)));
     quantizeMenu.setBounds (regionRow.removeFromLeft (190));
@@ -3274,7 +3362,18 @@ void MainComponent::resized()
         mixCheckPanel.setBounds (area.removeFromRight (panelWidth));
         area.removeFromRight (12);
     }
-    mixer.setBounds (area); // (the mixer takes the whole timeline area when it's showing)
+    // The mixer takes the whole timeline area when it's showing, with the song strip above
+    // it. In a small window the faders need the room, so the strip moves up a row.
+    if (area.getHeight() >= 370)
+    {
+        songStrip.setBounds (area.withHeight (SongStrip::preferredHeight));
+        mixer.setBounds (area.withTrimmedTop (SongStrip::preferredHeight + 8));
+    }
+    else
+    {
+        songStrip.setBounds (spareRow.withSizeKeepingCentre (spareRow.getWidth(), SongStrip::compactHeight));
+        mixer.setBounds (area);
+    }
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)
