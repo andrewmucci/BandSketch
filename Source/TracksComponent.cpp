@@ -1745,6 +1745,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         {
             // Right-click an instrument region: export it as MIDI, or pick a take.
             juce::PopupMenu menu;
+            addRepeatItem (menu, TrackLayout::instrumentTrack (midiHit->index), midiHit->region, midiHit->region.getEndBeat());
             menu.addItem ("Export Region as MIDI...", [this, index = midiHit->index, region = midiHit->region]
             {
                 if (onExportMidiRegion)
@@ -1773,6 +1774,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         {
             // Right-click an audio region: make it an instrument, or pick a take.
             juce::PopupMenu menu;
+            addRepeatItem (menu, hit->track, hit->region,
+                           hit->region.getEndBeat (transport.getSamplesPerBeat (hit->region.clip->sampleRate)));
             menu.addItem ("Make Instrument (Sampler)", [this, region = hit->region] { makeInstrumentFromRegion (region); });
 
             if (hit->region.getNumTakes() > 1)
@@ -2330,37 +2333,61 @@ double TracksComponent::getDraggedRegionEndBeat() const
 
 void TracksComponent::placeLoopRepeats()
 {
-    // The repeats are ordinary copies placed back to back (they share the
-    // original's audio or notes, so they cost nothing). The last one is cut
-    // short where you let go. One Ctrl+Z removes them all.
-    const double length = getDraggedRegionLengthInBeats();
-    if (length <= 0.0)
+    if (getDraggedRegionLengthInBeats() <= 0.0)
         return;
 
     saveUndoState();
+    if (TrackLayout::isInstrumentTrack (draggingTrack))
+        placeRepeats (draggingTrack, midiRegionBeforeDrag, *loopEndBeat);
+    else
+        placeRepeats (draggingTrack, regionBeforeDrag, *loopEndBeat);
+}
 
-    for (double start = getDraggedRegionEndBeat(); start < *loopEndBeat - 1.0e-6; start += length)
+// The repeats are ordinary copies placed back to back (they share the original's
+// audio or notes, so they cost nothing). The last one is cut short at untilBeat.
+void TracksComponent::placeRepeats (int track, const MidiRegion& region, double untilBeat)
+{
+    for (double start = region.getEndBeat(); region.length > 0.0 && start < untilBeat - 1.0e-6; start += region.length)
     {
-        const double thisLength = juce::jmin (length, *loopEndBeat - start);
-
-        if (TrackLayout::isInstrumentTrack (draggingTrack))
-        {
-            auto copy = midiRegionBeforeDrag;
-            copy.id = AudioRegion::makeNewId();
-            copy.startBeat = start;
-            copy.length = thisLength;
-            midiOf (TrackLayout::instrumentIndex (draggingTrack)).addRegionOnTop (copy);
-        }
-        else
-        {
-            auto copy = regionBeforeDrag;
-            copy.id = AudioRegion::makeNewId();
-            copy.startBeat = start;
-            copy.length = juce::jmin (regionBeforeDrag.length,
-                                      (juce::int64) std::llround (thisLength * transport.getSamplesPerBeat (copy.clip->sampleRate)));
-            audioTracks[draggingTrack].addRegionOnTop (copy, transport.bpm);
-        }
+        auto copy = region;
+        copy.id = AudioRegion::makeNewId();
+        copy.startBeat = start;
+        copy.length = juce::jmin (region.length, untilBeat - start);
+        midiOf (TrackLayout::instrumentIndex (track)).addRegionOnTop (copy);
     }
+}
+
+void TracksComponent::placeRepeats (int track, const AudioRegion& region, double untilBeat)
+{
+    const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
+    const double length = (double) region.length / samplesPerBeat;
+    for (double start = region.getEndBeat (samplesPerBeat); length > 0.0 && start < untilBeat - 1.0e-6; start += length)
+    {
+        auto copy = region;
+        copy.id = AudioRegion::makeNewId();
+        copy.startBeat = start;
+        copy.length = juce::jmin (region.length, (juce::int64) std::llround ((untilBeat - start) * samplesPerBeat));
+        audioTracks[track].addRegionOnTop (copy, transport.bpm);
+    }
+}
+
+// Right-click > Repeat to End of Song: the same part, over and over, until the last
+// bar of the song. If nothing comes after it (you're just starting), 8 more times.
+template <typename Region>
+void TracksComponent::addRepeatItem (juce::PopupMenu& menu, int track, const Region& region, double regionEnd)
+{
+    const double bar = transport.getQuarterNotesPerBar();
+    const double songEnd = std::ceil (getSongEndBeat (-1) / bar - 1.0e-6) * bar;
+    const bool toSongEnd = songEnd >= std::ceil (regionEnd / bar - 1.0e-6) * bar + bar - 1.0e-6;
+    const double until = toSongEnd ? songEnd : regionEnd + 8.0 * (regionEnd - region.startBeat);
+    menu.addItem (toSongEnd ? "Repeat to End of Song" : "Repeat 8 More Times", ! transport.isRecording, false,
+                  [this, track, region, until]
+    {
+        saveUndoState();
+        placeRepeats (track, region, until);
+        notifySongChanged();
+        repaint();
+    });
 }
 
 void TracksComponent::mouseMove (const juce::MouseEvent& event)
@@ -2696,12 +2723,18 @@ void TracksComponent::drawMidiRecording (juce::Graphics& g)
         return;
 
     const auto box = juce::Rectangle<float> (left, (float) lane.getY() + 4.0f, right - left, (float) lane.getHeight() - 8.0f);
-    g.setColour (laneColour); // hide what's underneath (it's about to be replaced)
-    g.fillRoundedRectangle (box, 5.0f);
+    if (! transport.layering)
+    {
+        g.setColour (laneColour); // hide what's underneath (it's about to be replaced)
+        g.fillRoundedRectangle (box, 5.0f);
+    }
     g.setColour (recordingColour.withAlpha (0.25f));
     g.fillRoundedRectangle (box, 5.0f);
     g.setColour (recordingColour);
     g.drawRoundedRectangle (box, 5.0f, 1.5f);
+
+    if (transport.layering)
+        return; // (building a beat in layers: the notes are already in the region underneath)
 
     // Show the notes so far, as a temporary region.
     MidiRegion recording;

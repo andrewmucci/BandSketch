@@ -34,8 +34,10 @@ struct Transport
 
     // Loop recording: recording with the cycle on keeps going round the cycle;
     // every pass becomes a take. loopPass counts the passes (0 = the first).
+    // layering: on an instrument track, every pass ADDS to the loop instead (see LayerRecording.h).
     std::atomic<bool> loopRecording { false };
     std::atomic<int> loopPass { 0 };
+    std::atomic<bool> layering { false };
 
     double getQuarterNotesPerBar() const   { return timeSigNumerator.load() * 4.0 / timeSigDenominator.load(); }
     double getQuarterNotesPerClick() const { return 4.0 / timeSigDenominator.load(); }

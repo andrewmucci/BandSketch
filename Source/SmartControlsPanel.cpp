@@ -102,6 +102,11 @@ SmartControlsPanel::SmartControlsPanel()
         }
     };
 
+    addChildComponent (playButton);
+    playButton.setWantsKeyboardFocus (false);
+    playButton.setTooltip ("Play this track with your computer's keys (K)");
+    playButton.onClick = [this] { if (onPlay) onPlay(); };
+
     addAndMakeVisible (resetButton);
     resetButton.setWantsKeyboardFocus (false);
     resetButton.onClick = [this]
@@ -206,6 +211,15 @@ void SmartControlsPanel::showTrack (const juce::String& newTrackName, juce::Colo
     repaint();
 }
 
+void SmartControlsPanel::setPlayButton (const juce::String& text)
+{
+    if (playButton.getButtonText() == text && playButton.isVisible() == text.isNotEmpty())
+        return;
+    playButton.setButtonText (text);
+    playButton.setVisible (text.isNotEmpty());
+    repaint();
+}
+
 void SmartControlsPanel::paint (juce::Graphics& g)
 {
     g.setColour (Theme::surface);
@@ -222,7 +236,10 @@ void SmartControlsPanel::paint (juce::Graphics& g)
     g.drawText ("SMART CONTROLS", title.removeFromTop (18), juce::Justification::centredLeft);
     g.setColour (juce::Colours::white);
     g.setFont (juce::FontOptions (Theme::textLarge, juce::Font::bold));
-    g.drawText (trackName, title.removeFromTop (28), juce::Justification::centredLeft);
+    auto nameArea = title.removeFromTop (28);
+    if (playButton.isVisible())
+        nameArea.setRight (playButton.getX() - 8);
+    g.drawText (trackName, nameArea, juce::Justification::centredLeft);
 
     // A name under each knob.
     g.setColour (juce::Colours::lightgrey);
@@ -250,7 +267,8 @@ void SmartControlsPanel::paint (juce::Graphics& g)
 void SmartControlsPanel::resized()
 {
     auto area = getLocalBounds().reduced (0, 10);
-    area.removeFromLeft (titleWidth);
+    // (The same corner as the Drummer's "Play drums" button.)
+    playButton.setBounds (area.removeFromLeft (titleWidth).reduced (20, 0).withTrimmedTop (10).removeFromTop (34).removeFromRight (104));
     auto buttons = area.removeFromRight (190).reduced (12, 0);
     presetMenu.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).withSizeKeepingCentre (buttons.getWidth(), 28));
     if (drummerButton.isVisible())

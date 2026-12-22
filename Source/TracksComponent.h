@@ -393,6 +393,9 @@ private:
     double getDraggedRegionLengthInBeats() const;
     double getDraggedRegionEndBeat() const;
     void placeLoopRepeats();
+    void placeRepeats (int track, const MidiRegion& region, double untilBeat);  // copies, back to back after it
+    void placeRepeats (int track, const AudioRegion& region, double untilBeat);
+    template <typename Region> void addRepeatItem (juce::PopupMenu& menu, int track, const Region& region, double regionEnd);
 
     // --- Volume automation ---
     static constexpr int noTrack = std::numeric_limits<int>::min();

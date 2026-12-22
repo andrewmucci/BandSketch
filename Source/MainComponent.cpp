@@ -199,6 +199,7 @@ MainComponent::MainComponent()
 
     // --- The Drummer ---
     addChildComponent (drummerPanel);
+    smartControls.onPlay = drummerPanel.onPlay = [this] { showKeyboard (true); };
     drummerPanel.onChange = [this] (DrumGrooveSettings settings, bool fillIfEmpty)
     {
         const int index = getSelectedDrumTrack();
@@ -291,6 +292,16 @@ MainComponent::MainComponent()
 
     addAndMakeVisible (deviceStatus);
     deviceStatus.onClick = [this] { showAudioSettings(); };
+    deviceStatus.onNoMidiClick = [this] { showKeyboard (! keyboardShown); };
+    addChildComponent (keyboardPanel);
+    keyboardPanel.onClose = [this] { showKeyboard (false); };
+    keyboardPanel.onNote = [this] (int note, int velocity)
+    {
+        // Exactly like a MIDI keyboard's notes, stamped with when you pressed the key.
+        auto message = velocity > 0 ? juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity) : juce::MidiMessage::noteOff (1, note);
+        message.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+        handleIncomingMidiMessage (nullptr, message);
+    };
 
     // Smart Controls: shown or tucked away (B), remembered between sessions.
     addAndMakeVisible (smartControlsButton);
@@ -532,7 +543,7 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
                 songPositionInBeats -= transport.getQuarterNotesPerBar();
 
             if (recordingPiano)
-                midiRecorder.startRecording (transport.recordStartPosition);
+                midiRecorder.startRecording (transport.recordStartPosition, transport.recordStartPosition - songPositionInBeats);
             else
                 recorder.startRecording (recordLatencySamples);
         }
@@ -582,15 +593,15 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
 
     // --- 1. RECORD the mic ---
     // Right now the buffer holds the microphone's sound (channel 0), so grab it
-    // before we clear the buffer. Skip any part of the block that's still count-in.
+    // before we clear the buffer. The count-in is recorded too (as the take's lead-in),
+    // so a word sung a moment early isn't lost.
     if (playing && recordingAudio && buffer.getNumChannels() > 0)
     {
         const double beatsUntilRecordStart = transport.recordStartPosition - songPositionInBeats;
         const int countInSamples = juce::jlimit (0, numSamples, (int) std::ceil (beatsUntilRecordStart * samplesPerBeat - 1.0e-6));
 
         const int channel = juce::jlimit (0, buffer.getNumChannels() - 1, recordInputChannel.load());
-        if (countInSamples < numSamples)
-            recorder.recordSamples (buffer.getReadPointer (channel, startSample + countInSamples), numSamples - countInSamples);
+        recorder.recordSamples (buffer.getReadPointer (channel, startSample), numSamples, countInSamples);
     }
 
     // If we left the mic sound in the buffer you'd hear yourself late in the headphones
@@ -617,8 +628,8 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
         {
             const auto message = metadata.getMessage();
             const double beat = songPositionInBeats + passOffset + metadata.samplePosition / samplesPerBeat - latencyBeats;
-            if (beat < transport.recordStartPosition)
-                continue; // still the count-in
+            if (beat < transport.recordStartPosition - midiRecorder.getLeadIn())
+                continue; // before the count-in even started
 
             if (message.isNoteOnOrOff())
                 midiRecorder.addKey (beat, message.getNoteNumber(), message.isNoteOn() ? message.getVelocity() : 0);
@@ -634,7 +645,8 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
 
     mixTracks (buffer, startSample, numSamples, liveMidiBlock, liveInstrument, releasePianoNotes,
                songPositionInBeats, samplesPerBeat, playing,
-               recording ? recordTrack : noTrack, transport.recordStartPosition.load());
+               recording && ! transport.layering ? recordTrack : noTrack, // (in layers: keep hearing what's there)
+               transport.recordStartPosition.load());
 
     if (! playing)
     {
@@ -913,6 +925,17 @@ void MainComponent::toggleRecord()
         loopRecordLength = transport.cycleEnd - transport.cycleStart;
     }
     transport.loopRecording = loop;
+
+    // On an instrument track, each pass adds to the loop instead (see LayerRecording.h).
+    transport.layering = loop && TrackLayout::isInstrumentTrack (recordingTrackIndex);
+    if (transport.layering)
+    {
+        layers.start (instrumentTracks[TrackLayout::instrumentIndex (recordingTrackIndex)].midi.getRegions(),
+                      transport.cycleStart, loopRecordLength, "Take " + juce::String (takeNumber + 1));
+        layersShown = -1;
+    }
+    pianoRoll.setEnabled (! transport.layering); // (no editing the notes while more are being added)
+    stepSequencer.setEnabled (! transport.layering);
     transport.loopPass = 0;
     transport.recordStartPosition = transport.startPosition.load();
 
@@ -983,12 +1006,13 @@ void MainComponent::addFinishedTakeToTimeline()
     region.name = "Take " + juce::String (++takeNumber);
     region.clip = clip;
     region.startBeat = transport.recordStartPosition;
-    region.length = clip->getLength();
+    region.clipOffset = recorder.getLeadInSamples(); // the count-in is in there too: drag the left edge out to hear it
+    region.length = clip->getLength() - region.clipOffset;
 
     if (loop && spacing > 0)
     {
         // One cycle long, showing the LAST pass (usually your best); the others are a right-click away.
-        region.length = juce::jmin (spacing, clip->getLength());
+        region.length = juce::jmin (spacing, region.length);
         for (int pass = 0; pass < passes; ++pass)
             region.takes.push_back ({ clip, pass * spacing });
         region.currentTake = 0;
@@ -1024,17 +1048,19 @@ void MainComponent::addFinishedMidiTakeToTimeline()
     if (! midiRecorder.takeNeedsSaving())
         return;
 
-    auto notes = midiRecorder.getNotes();
-    if (notes.empty())
+    if (transport.layering)
+    {
+        finishLayers();
+        return;
+    }
+
+    auto region = midiRecorder.createRegion();
+    if (region.notes->empty())
         return; // you didn't play anything
 
     // Put the notes on the instrument track you recorded on, as a region from where
     // the recording started to where you stopped. Older regions underneath get trimmed.
-    MidiRegion region;
     region.name = "Take " + juce::String (++takeNumber);
-    region.notes = std::make_shared<const MidiNotes> (std::move (notes));
-    region.startBeat = midiRecorder.getStartBeat();
-    region.length = juce::jmax (0.25, midiRecorder.getEndBeat() - midiRecorder.getStartBeat());
 
     if (transport.loopRecording && loopRecordLength > 0.0)
     {
@@ -1057,6 +1083,62 @@ void MainComponent::addFinishedMidiTakeToTimeline()
 
     tracksBody.saveUndoState();
     instrumentTracks[index].midi.addRegionOnTop (region);
+}
+
+//==============================================================================
+// Building a beat in layers
+
+void MainComponent::updateLayers()
+{
+    const int index = TrackLayout::instrumentIndex (recordingTrackIndex);
+    if (! transport.layering || ! midiRecorder.isRecording() || index < 0 || index >= instrumentTracks.size())
+        return;
+
+    // Only notes you've let go of, and that the song is already past: otherwise it
+    // would play them again right on top of you.
+    const auto notes = midiRecorder.getNotes (false);
+    const double now = getLayersNow() - 0.05;
+    const int count = layers.countNotes (notes, now);
+    if (count == layersShown)
+        return;
+
+    layersShown = count;
+    instrumentTracks[index].midi.setRegions (layers.build (notes, now, midiRecorder.getLeadIn()));
+}
+
+void MainComponent::undoLayer (bool redo)
+{
+    if (redo ? layers.redo() : layers.undo (midiRecorder.getNotes(), getLayersNow()))
+    {
+        layersShown = -1;
+        updateLayers();
+        showStatusMessage (redo ? "Put the layer back" : "Took off the last layer  -  Ctrl+Y puts it back");
+    }
+}
+
+void MainComponent::finishLayers()
+{
+    transport.layering = false;
+    pianoRoll.setEnabled (true);
+    stepSequencer.setEnabled (true);
+
+    const int index = TrackLayout::instrumentIndex (recordingTrackIndex);
+    if (index < 0 || index >= instrumentTracks.size())
+        return;
+
+    auto& midi = instrumentTracks[index].midi;
+    const auto notes = midiRecorder.getNotes();
+    const double now = getLayersNow();
+    const auto passes = layers.getLayers (notes, now);
+
+    midi.setRegions (layers.getOriginal());
+    for (const int pass : passes)
+    {
+        tracksBody.saveUndoState(); // one Ctrl+Z per layer
+        midi.setRegions (layers.build (notes, now, midiRecorder.getLeadIn(), pass));
+    }
+    if (! passes.empty() && ! layers.addsToExisting())
+        ++takeNumber;
 }
 
 //==============================================================================
@@ -1412,6 +1494,14 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (shortcutOverlay.isVisible())              { showShortcuts (false); return true; } // any key closes the list
     if (key.getTextCharacter() == '?' || key == juce::KeyPress::F1Key) { showShortcuts (true); return true; }
 
+    // Playing with the computer keyboard: its letters are notes now, not shortcuts.
+    if (keyboardShown)
+    {
+        if (key == juce::KeyPress::escapeKey)     { showKeyboard (false); return true; }
+        if (keyboardPanel.handleKeyPress (key))   return true;
+    }
+    if (key == juce::KeyPress ('k'))              { showKeyboard (true); return true; }
+
     // Interface size: Ctrl + / Ctrl - step through the sizes, Ctrl 0 goes back to 100%.
     {
         const auto ctrlKey = juce::ModifierKeys::ctrlModifier;
@@ -1466,6 +1556,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     // Undo / redo.
     const auto ctrl = juce::ModifierKeys::ctrlModifier;
     const auto ctrlShift = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
+    if (transport.layering && midiRecorder.isRecording())
+    {
+        // Still recording: take off (or put back) just the last layer.
+        const bool redo = key == juce::KeyPress ('y', ctrl, 0) || key == juce::KeyPress ('z', ctrlShift, 0);
+        if (redo || key == juce::KeyPress ('z', ctrl, 0)) { undoLayer (redo); return true; }
+    }
     if (key == juce::KeyPress ('z', ctrl, 0))     { tracksBody.undo(); return true; }
 
     // Select everything (only where you can see it).
@@ -1494,6 +1590,45 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
+bool MainComponent::keyStateChanged (bool)
+{
+    return keyboardShown && keyboardPanel.updateKeys();
+}
+
+void MainComponent::showKeyboard (bool shouldShow)
+{
+    if (shouldShow && tunerShown)
+        showTuner (false); // (they share the bottom of the window)
+    keyboardPanel.releaseAll();
+    keyboardShown = shouldShow;
+    updateKeyboardPanel();
+    resized();
+    grabKeyboardFocus();
+}
+
+void MainComponent::updateKeyboardPanel()
+{
+    if (! keyboardShown)
+        return;
+    if (! hasKeyboardFocus (true))
+        keyboardPanel.releaseAll(); // (another window is in front: we won't hear you let go)
+
+    const int index = tracksBody.getLiveInstrumentIndex();
+    if (index < 0 || index >= instrumentTracks.size())
+        keyboardPanel.setTrack (KeyboardPanel::Sound::none, {});
+    else
+    {
+        const auto& kit = instrumentTracks[index].instrumentChoice;
+        const auto drums = kit == InstrumentTrack::builtInAcousticKit              ? KeyboardPanel::Sound::acousticKit
+                         : kit.startsWith (InstrumentTrack::userDrumKitPrefix)     ? KeyboardPanel::Sound::otherKit
+                                                                                   : KeyboardPanel::Sound::drums;
+        keyboardPanel.setTrack (tracksBody.isDrumTrack (index) ? drums
+                                : instrumentTracks[index].builtIn.load() == InstrumentTrack::bass808Sound ? KeyboardPanel::Sound::bass
+                                                                                                          : KeyboardPanel::Sound::keys,
+                                instrumentTracks[index].name);
+    }
+}
+
 //==============================================================================
 // Timer: refresh the screen ~30 times a second
 
@@ -1514,6 +1649,8 @@ void MainComponent::timerCallback()
     // The audio thread finished a take? Put it on the timeline and save it.
     addFinishedTakeToTimeline();
     addFinishedMidiTakeToTimeline();
+    updateLayers();
+    updateKeyboardPanel();
     for (auto& track : instrumentTracks.tracks)
         track.sfz.collectGarbage();
     tracksBody.updateInstrumentHeaders();
@@ -1539,7 +1676,12 @@ void MainComponent::timerCallback()
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
     if (stepSequencer.isVisible())
+    {
+        for (int index = 0; index < instrumentTracks.size(); ++index)
+            if (&instrumentTracks[index].midi == stepSequencer.getShownTrack())
+                stepSequencer.setAcousticKit (instrumentTracks[index].instrumentChoice == InstrumentTrack::builtInAcousticKit);
         stepSequencer.repaint();
+    }
 
     // Redraw the timeline (zoom, playhead, live waveform).
     updateZoom();
@@ -2556,6 +2698,7 @@ void MainComponent::updateSmartControls()
     const int track = tracksBody.getRecordTrackIndex();
     const bool isDrums = getSelectedDrumTrack() >= 0;
     const bool wantDrummer = isDrums && ! drumsShowSound;
+    smartControls.setPlayButton (! TrackLayout::isInstrumentTrack (track) ? "" : isDrums ? "Play drums" : "Play keys");
     if (track == shownSmartControlsTrack && wantDrummer == drummerShown)
         return;
 
@@ -2989,7 +3132,7 @@ void MainComponent::updateStatusText()
             listening.add (device.name);
 
     if (listening.isEmpty())
-        deviceStatus.setMidi (false, "No MIDI keyboard");
+        deviceStatus.setMidi (false, "No MIDI keyboard  -  press K to use your computer's keys");
     else
         deviceStatus.setMidi (true, listening[0] + (lastNoteText.isNotEmpty() ? "  -  " + lastNoteText : juce::String()));
 
@@ -3157,6 +3300,9 @@ void MainComponent::showSmartControlsPanel (bool shouldShow)
 
 void MainComponent::showTuner (bool shouldShow)
 {
+    if (shouldShow && keyboardShown)
+        showKeyboard (false);
+
     // The tuner takes the bottom of the window, so an open editor closes.
     if (shouldShow && (pianoRoll.isVisible() || stepSequencer.isVisible()))
         closePianoRoll();
@@ -3335,9 +3481,17 @@ void MainComponent::resized()
     // (or the Piano Roll in their place, taller, while it's open).
     // (Smart Controls can be tucked away with B; an open editor always shows.)
     // (The tuner, while it's showing, takes their place.)
+    // (So does the computer keyboard, but an open editor stays, just above it.)
     const bool editorOpen = pianoRoll.isVisible() || stepSequencer.isVisible();
-    smartControls.setVisible (smartControlsShown && ! editorOpen && ! drummerShown && ! tunerShown);
-    drummerPanel.setVisible (smartControlsShown && ! editorOpen && drummerShown && ! tunerShown);
+    const bool controlsShown = smartControlsShown && ! editorOpen && ! tunerShown && ! keyboardShown;
+    smartControls.setVisible (controlsShown && ! drummerShown);
+    drummerPanel.setVisible (controlsShown && drummerShown);
+    keyboardPanel.setVisible (keyboardShown);
+    if (keyboardShown)
+    {
+        keyboardPanel.setBounds (area.removeFromBottom (KeyboardPanel::preferredHeight));
+        area.removeFromBottom (12);
+    }
     tunerPanel.setVisible (tunerShown);
     tunerPanel.setBounds (area.withTop (area.getBottom() - TunerPanel::preferredHeight));
     pianoRoll.setBounds (area.withTop (area.getBottom() - juce::jmin (320, area.getHeight() / 2)));
@@ -3348,7 +3502,7 @@ void MainComponent::resized()
         area.removeFromBottom (tunerPanel.getHeight() + 12);
     else if (editorOpen)
         area.removeFromBottom (pianoRoll.getHeight() + 12);
-    else if (smartControlsShown)
+    else if (controlsShown)
         area.removeFromBottom ((drummerShown ? drummerPanel.getHeight() : smartControls.getHeight()) + 12);
 
     // Timeline: the ruler on top (lined up with the lanes), the scrolling tracks below.

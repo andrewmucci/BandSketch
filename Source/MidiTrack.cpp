@@ -146,11 +146,12 @@ std::vector<MidiRegion> MidiTrack::placeOnTop (const std::vector<MidiRegion>& ex
 //==============================================================================
 // MidiRecorder
 
-void MidiRecorder::startRecording (double beat)
+void MidiRecorder::startRecording (double beat, double leadIn)
 {
     numEvents = 0;
     startBeat = beat;
     endBeat = beat;
+    leadInBeats = leadIn;
     recording = true;
 }
 
@@ -170,7 +171,7 @@ void MidiRecorder::finishRecording()
         needsSaving = true;
 }
 
-MidiNotes MidiRecorder::getNotes() const
+MidiNotes MidiRecorder::getNotes (bool includeHeldKeys) const
 {
     // The recorder stores separate "key down" and "key up" events. Here we pair
     // them up into notes with a start and a length.
@@ -203,10 +204,50 @@ MidiNotes MidiRecorder::getNotes() const
         }
     }
 
+    if (! includeHeldKeys)
+    {
+        MidiNotes finished;
+        for (int i = 0; i < (int) notes.size(); ++i)
+            if (noteStillDown[(size_t) notes[(size_t) i].noteNumber] != i)
+                finished.push_back (notes[(size_t) i]);
+        return finished;
+    }
+
     // Keys still held: they last until now.
     for (int key = 0; key < MidiNote::numKeys; ++key)
         if (noteStillDown[(size_t) key] >= 0)
             release (key, endBeat);
 
     return notes; // already in start order, because that's the order you played them
+}
+
+MidiRegion MidiRecorder::createRegion() const
+{
+    const double leadIn = leadInBeats;
+
+    auto notes = getNotes();
+    bool playedSomething = false;
+    for (auto& note : notes)
+    {
+        const double end = note.startBeat + note.lengthInBeats;
+        const bool pedalHeldOver = note.isPedal() && end > 0.0; // pressed in the count-in, still down on beat 1
+        if (note.startBeat < 0.0 && (note.startBeat >= -aHairEarly || pedalHeldOver))
+        {
+            if (end > 0.0)
+                note.lengthInBeats = end;
+            note.startBeat = 0.0;
+        }
+        playedSomething = playedSomething || note.startBeat >= 0.0;
+        note.startBeat += leadIn; // (counted from the start of the count-in from now on)
+    }
+
+    MidiRegion region;
+    region.startBeat = startBeat;
+    region.contentOffset = leadIn;
+    region.length = juce::jmax (0.25, endBeat - startBeat);
+    if (! playedSomething)
+        notes.clear();
+    std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b) { return a.startBeat < b.startBeat; });
+    region.notes = std::make_shared<const MidiNotes> (std::move (notes));
+    return region;
 }

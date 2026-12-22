@@ -104,13 +104,21 @@ public:
     void setAudio (bool ok, const juce::String& text) { audioOk = ok; audioText = text; repaint(); }
     void setMidi (bool ok, const juce::String& text)  { midiOk = ok; midiText = text; repaint(); }
     std::function<void()> onClick;
+    std::function<void()> onNoMidiClick; // the "No MIDI keyboard" part, while there isn't one
 
     void paint (juce::Graphics&) override;
-    void mouseUp (const juce::MouseEvent& e) override { if (e.mouseWasClicked() && onClick) onClick(); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! e.mouseWasClicked())
+            return;
+        if (! midiOk && onNoMidiClick && e.x >= midiX) onNoMidiClick();
+        else if (onClick)                              onClick();
+    }
 
 private:
     bool audioOk = false, midiOk = false;
     juce::String audioText, midiText;
+    int midiX = 0; // where the MIDI part starts
 };
 
 //==============================================================================

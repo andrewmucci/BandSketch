@@ -4,7 +4,7 @@
 
 Key facts:
 
-- Current version: 1.14 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
+- Current version: 1.15 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
 - Licence: GNU AGPLv3. Source code: https://github.com/andrewmucci/BandSketch
 - Download (official, only from GitHub Releases): https://github.com/andrewmucci/BandSketch/releases/latest
 - Windows may show "Windows protected your PC" because the installer isn't code-signed yet: click More info, then Run anyway.
@@ -16,7 +16,7 @@ Main features:
 
 - Recording from a USB mic or audio interface, with count-in, loop recording and takes. ASIO is used when installed, and recording delay is measured and fixed automatically.
 - Drummer: styles (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle) and famous beats, with Simple/Busy and Soft/Loud, hi-hat choices, plus fills and crashes. It plays a recorded acoustic kit.
-- Instruments for a MIDI keyboard: recorded piano, Simple Keys, 808 bass, 808/Dance/Trap kits and a sampler. Piano Roll and Step Sequencer.
+- Instruments for a MIDI keyboard or the computer's own keys (Play drums / Play keys, or K): recorded piano, Simple Keys, 808 bass, 808/Dance/Trap kits and a sampler. Piano Roll and Step Sequencer. With the loop on, each pass adds a layer to drums and keys, and Repeat to End of Song copies the result along the track.
 - Pitch Correction knob, from natural to robotic "auto-tune", that can follow the song's key (or let BandSketch suggest the key).
 - Built-in tuner, Smart Controls (Warmth, Brightness, Punch, Drive, Echo, Space) with presets, a Mixer (with a strip showing the whole song, to drag through while mixing) and volume automation.
 - Check my mix (Ctrl+M): lists in plain words what to fix, such as clipped recordings, quiet or muted tracks, a missing song key, loudness and bass/treble balance. The list stays open beside the tracks: turn tracks up or unmute them right there, hear distorted moments, and put away tips that are on purpose. Offline measurements, not AI; nothing changes unless you change it.

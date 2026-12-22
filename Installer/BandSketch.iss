@@ -13,7 +13,7 @@
 ;   - Adds an uninstaller (Settings > Apps, or the Start Menu).
 
 #define AppName      "BandSketch"
-#define AppVersion   "1.14.0"
+#define AppVersion   "1.15.0"
 #define AppExe       "BandSketch.exe"
 
 ; These two are passed in by build-installer.ps1:

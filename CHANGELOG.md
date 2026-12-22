@@ -3,6 +3,26 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.15 (22 December 2026): Play drums and keys with your computer
+
+- **Play with your computer's keyboard:** no MIDI keyboard needed. Click **Play drums** or
+  **Play keys** at the bottom of the window (or press K) and your letter keys become drum
+  pads or piano keys. Z and X change the octave, or switch to more drums on the Acoustic Kit.
+- **Drum pictures:** every drum has its own little picture, on the pads and in the Step
+  Sequencer, so you can find the kick or the crash at a glance.
+- **Build a beat in layers:** turn the loop on and record a drum or keyboard track. Each
+  time around adds to what you've played instead of replacing it: hats first, then the
+  kick, then the snare. Ctrl+Z takes off the last layer. (Vocals and other recorded tracks
+  still keep each time around as a separate take.)
+- **Repeat to End of Song:** right-click a region to copy it all the way to the end of
+  your song. It replaces what was on that track after it.
+- **Never lose the first word:** with Count-in on, BandSketch also records during the
+  count. If you came in early, drag the region's left edge out and it's there. Drums and
+  keys played a hair early land on the first beat.
+- **Fixed:** in a smaller window, the Drummer's Soft/Loud slider was hidden behind the
+  Hi-hat menu.
+- **Fixed:** the Step Sequencer called the Acoustic Kit's second snare "Clap".
+
 ## 1.14 (22 December 2026): Slide your whole song
 
 - **Select everything and slide it:** press Ctrl+A, then drag any region. Every track moves

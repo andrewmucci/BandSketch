@@ -27,6 +27,10 @@ public:
     void setDrummerButtonVisible (bool shouldShow);
     std::function<void()> onShowDrummer;
 
+    // "Play keys" or "Play drums": play this track with the computer's keys. ({} = no button.)
+    void setPlayButton (const juce::String& text);
+    std::function<void()> onPlay;
+
     void paint (juce::Graphics& g) override;
     void resized() override;
 
@@ -40,6 +44,7 @@ private:
     juce::Rectangle<int> keyNoteArea; // under the switch: "Song key: C# minor"
     juce::TextButton resetButton { "Reset" };
     juce::TextButton drummerButton { "Drummer" };
+    juce::TextButton playButton;
     juce::ComboBox presetMenu;
     void setAllKnobs (const TrackEffects::KnobValues& values); // turns the knobs (the track's effects follow)
 

@@ -20,17 +20,17 @@ namespace
 // Top to bottom, like most drum machines: cymbals and hats up top, kick at the bottom.
 // (The keys are the General MIDI drum keys the 808 Drum Machine plays.)
 const std::array<StepSequencerComponent::Row, 11> StepSequencerComponent::rows {{
-    { "Cymbal",     49 },
-    { "Open Hat",   46 },
-    { "Closed Hat", 42 },
-    { "Cowbell",    56 },
-    { "High Tom",   50 },
-    { "Mid Tom",    47 },
-    { "Low Tom",    43 },
-    { "Rim Shot",   37 },
-    { "Clap",       39 },
-    { "Snare",      38 },
-    { "Kick",       36 },
+    { "Cymbal",     49, DrumPicture::crash },
+    { "Open Hat",   46, DrumPicture::openHat },
+    { "Closed Hat", 42, DrumPicture::closedHat },
+    { "Cowbell",    56, DrumPicture::cowbell },
+    { "High Tom",   50, DrumPicture::highTom },
+    { "Mid Tom",    47, DrumPicture::midTom },
+    { "Low Tom",    43, DrumPicture::lowTom },
+    { "Rim Shot",   37, DrumPicture::rimShot },
+    { "Clap",       39, DrumPicture::clap },
+    { "Snare",      38, DrumPicture::snare },
+    { "Kick",       36, DrumPicture::kick },
 }};
 
 StepSequencerComponent::StepSequencerComponent (Transport& transportToUse) : transport (transportToUse)
@@ -309,9 +309,12 @@ void StepSequencerComponent::paint (juce::Graphics& g)
     for (size_t row = 0; row < rows.size(); ++row)
     {
         const auto cell = getCellBounds ((int) row, 0, numSteps);
+        const bool isSnare2 = acousticKit && rows[row].picture == DrumPicture::clap;
+        auto label = juce::Rectangle<float> (8.0f, cell.getY(), (float) nameWidth - 14.0f, cell.getHeight());
+        drawDrumPicture (g, isSnare2 ? DrumPicture::snare2 : rows[row].picture, label.removeFromLeft (30.0f).reduced (0.0f, 1.0f));
+        label.removeFromLeft (8.0f);
         g.setColour (juce::Colours::lightgrey);
-        g.drawText (rows[row].name, juce::Rectangle<float> (8.0f, cell.getY(), (float) nameWidth - 14.0f, cell.getHeight()),
-                    juce::Justification::centredLeft);
+        g.drawText (isSnare2 ? "Snare 2" : rows[row].name, label, juce::Justification::centredLeft);
     }
 
     // --- The squares ---

@@ -537,6 +537,7 @@ void DeviceStatus::paint (juce::Graphics& g)
     };
 
     item (audioOk, audioText, Theme::record);   // no audio device: red (nothing will work)
+    midiX = area.getX();
     item (midiOk, midiText, Theme::textFaint);  // no keyboard: just grey (that's fine)
 }
 
@@ -550,7 +551,7 @@ void ShortcutOverlay::paint (juce::Graphics& g)
     struct Group { const char* title; std::vector<std::pair<const char*, const char*>> keys; };
     const Group groups[] = {
         { "Playing",  { { "Space", "Play / Stop" }, { "R", "Record" }, { "Enter", "Go to the start" }, { "Left / Right", "Move a bar" },
-                        { "C", "Cycle on / off" } } },
+                        { "C", "Cycle on / off" }, { "K", "Play with these keys" } } },
         { "View",     { { "Z", "Zoom to fit the song" }, { "+  /  -", "Zoom in / out" }, { "X", "Mixer" },
                         { "B", "Smart Controls" }, { "T", "Tuner" }, { "Ctrl+  /  Ctrl-", "Interface size" }, { "?", "This list" } } },
         { "Editing",  { { "S  or  Ctrl+T", "Split at the playhead" }, { "Delete", "Delete the region" },

@@ -5,6 +5,7 @@ namespace
 {
     constexpr int titleWidth = 300; // lines up with the track headers above
     constexpr int cardGap = 8, cardHeight = 70, sliderLabelWidth = 58;
+    constexpr int controlGap = 8, sliderGap = 24, minimumSliderWidth = 60;
 }
 
 DrummerPanel::DrummerPanel()
@@ -85,6 +86,11 @@ DrummerPanel::DrummerPanel()
     soundButton.setWantsKeyboardFocus (false);
     soundButton.setTooltip ("Show this track's Smart Controls (its sound) instead");
     soundButton.onClick = [this] { if (onShowSmartControls) onShowSmartControls(); };
+
+    addAndMakeVisible (playButton);
+    playButton.setWantsKeyboardFocus (false);
+    playButton.setTooltip ("Play the drums yourself with your computer's keys (K)");
+    playButton.onClick = [this] { if (onPlay) onPlay(); };
 
     updateButtons();
 }
@@ -195,7 +201,7 @@ void DrummerPanel::paint (juce::Graphics& g)
     g.drawText ("DRUMMER", title.removeFromTop (18), juce::Justification::centredLeft);
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (Theme::textLarge, juce::Font::bold));
-    g.drawText (trackName, title.removeFromTop (28), juce::Justification::centredLeft);
+    g.drawText (trackName, title.removeFromTop (28).withRight (playButton.getX() - 8), juce::Justification::centredLeft);
 
     // The style cards.
     for (int style = 0; style < DrumGrooveSettings::numStyles; ++style)
@@ -239,7 +245,7 @@ void DrummerPanel::resized()
 
     // Left: the buttons under the title.
     auto left = area.removeFromLeft (titleWidth).reduced (20, 0);
-    left.removeFromTop (58);
+    playButton.setBounds (left.removeFromTop (58).withTrimmedTop (6).removeFromTop (34).removeFromRight (104));
     fillButton.setBounds (left.removeFromTop (34));
     left.removeFromTop (8);
     auto row = left.removeFromTop (30);
@@ -250,24 +256,53 @@ void DrummerPanel::resized()
     row.removeFromLeft (8);
     soundButton.setBounds (row);
 
-    // Right of that: style cards on top, sliders and the Fills menu below.
+    // Right of that: style cards on top, sliders and the menus below.
     area.removeFromRight (16);
-    cardsArea = area.removeFromTop (cardHeight);
-    area.removeFromTop (14);
-    auto controls = area.removeFromTop (32);
-    grooveButton.setBounds (controls.removeFromLeft (juce::jlimit (150, 210, controls.getWidth() / 6)));
-    controls.removeFromLeft (8);
-    variationButton.setBounds (controls.removeFromLeft (120));
-    controls.removeFromLeft (8);
-    fillsMenu.setBounds (controls.removeFromRight (juce::jlimit (130, 170, controls.getWidth() / 7)));
-    controls.removeFromRight (8);
-    hiHatMenu.setBounds (controls.removeFromRight (juce::jlimit (130, 170, controls.getWidth() / 6)));
-    controls.removeFromRight (12);
-    const int sliderWidth = juce::jmax (60, (controls.getWidth() - 4 * sliderLabelWidth - 24) / 2);
-    controls.removeFromLeft (sliderLabelWidth);
-    busySlider.setBounds (controls.removeFromLeft (sliderWidth));
-    controls.removeFromLeft (2 * sliderLabelWidth + 24);
-    loudSlider.setBounds (controls.removeFromLeft (sliderWidth));
+
+    // One row if the sliders fit between the buttons and the menus...
+    const int rowWidth = area.getWidth();
+    const int grooveWidth = juce::jlimit (150, 210, rowWidth / 6), variationWidth = 120;
+    const int menuWidth = juce::jlimit (130, 170, rowWidth / 7);
+    const int slidersWidth = rowWidth - grooveWidth - variationWidth - 2 * menuWidth - 3 * controlGap - sliderGap / 2;
+    const auto placeSliders = [this] (juce::Rectangle<int> row)
+    {
+        const int width = (row.getWidth() - 4 * sliderLabelWidth - sliderGap) / 2;
+        row.removeFromLeft (sliderLabelWidth);
+        busySlider.setBounds (row.removeFromLeft (width));
+        row.removeFromLeft (2 * sliderLabelWidth + sliderGap);
+        loudSlider.setBounds (row.removeFromLeft (width));
+    };
+
+    if (slidersWidth >= 4 * sliderLabelWidth + sliderGap + 2 * minimumSliderWidth)
+    {
+        cardsArea = area.removeFromTop (cardHeight);
+        area.removeFromTop (14);
+        auto controls = area.removeFromTop (32);
+        grooveButton.setBounds (controls.removeFromLeft (grooveWidth));
+        controls.removeFromLeft (controlGap);
+        variationButton.setBounds (controls.removeFromLeft (variationWidth));
+        controls.removeFromLeft (controlGap);
+        fillsMenu.setBounds (controls.removeFromRight (menuWidth));
+        controls.removeFromRight (controlGap);
+        hiHatMenu.setBounds (controls.removeFromRight (menuWidth));
+        controls.removeFromRight (sliderGap / 2);
+        placeSliders (controls);
+        return;
+    }
+
+    // ...or, in a smaller window, the sliders get a row of their own.
+    cardsArea = area.removeFromTop (66);
+    area.removeFromTop (8);
+    auto controls = area.removeFromTop (30);
+    const int width = (rowWidth - 3 * controlGap) / 4;
+    for (auto* c : { (juce::Component*) &grooveButton, (juce::Component*) &variationButton,
+                     (juce::Component*) &hiHatMenu, (juce::Component*) &fillsMenu })
+    {
+        c->setBounds (controls.removeFromLeft (width));
+        controls.removeFromLeft (controlGap);
+    }
+    area.removeFromTop (6);
+    placeSliders (area.removeFromTop (30));
 }
 
 void DrummerPanel::mouseMove (const juce::MouseEvent& e)

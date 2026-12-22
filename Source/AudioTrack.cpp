@@ -273,6 +273,10 @@ AudioRegion AudioTrack::keepOverlapsAsTakes (const std::vector<AudioRegion>& exi
     const auto base = recording.takes.empty() ? recording.clipOffset
                                               : recording.clipOffset - recording.takes[(size_t) recording.currentTake].shift;
 
+    // The recording may have a lead-in (its count-in) before that. The older takes get
+    // the same room, so they stay lined up if you drag the left edge out over it.
+    const auto room = juce::jmax ((juce::int64) 0, base);
+
     std::vector<AudioRegion::Take> earlier;
     for (const auto& old : existing)
     {
@@ -289,10 +293,10 @@ AudioRegion AudioTrack::keepOverlapsAsTakes (const std::vector<AudioRegion>& exi
             const auto offset = old.getTakeOffset (t) + (juce::int64) std::llround ((newStart - old.startBeat) * samplesPerBeat);
 
             // Old regions only play from their start to their end: outside that, it was silent.
-            const auto playsFrom = (juce::int64) std::llround ((overlapStart - newStart) * samplesPerBeat);
+            const auto playsFrom = juce::jmax (-room, (juce::int64) std::llround ((old.startBeat - newStart) * samplesPerBeat));
             const auto playsTo   = juce::jmin (recording.length, (juce::int64) std::llround ((overlapEnd - newStart) * samplesPerBeat));
-            const bool fullyCovered = playsFrom == 0 && playsTo >= recording.length
-                                   && offset >= 0 && offset + recording.length <= clip->getLength();
+            const bool fullyCovered = overlapStart == newStart && playsTo >= recording.length
+                                   && offset >= room && offset + recording.length <= clip->getLength();
 
             if (fullyCovered)
             {
@@ -300,9 +304,9 @@ AudioRegion AudioTrack::keepOverlapsAsTakes (const std::vector<AudioRegion>& exi
                 continue;
             }
 
-            // Only partly underneath: a new clip just as long as the recording, with the
-            // old audio where it was and silence around it.
-            juce::AudioBuffer<float> audio (clip->audio.getNumChannels(), (int) recording.length);
+            // Only partly underneath: a new clip just as long as the recording (and its
+            // lead-in), with the old audio where it was and silence around it.
+            juce::AudioBuffer<float> audio (clip->audio.getNumChannels(), (int) (room + recording.length));
             audio.clear();
             for (auto i = playsFrom; i < playsTo; )
             {
@@ -312,10 +316,10 @@ AudioRegion AudioTrack::keepOverlapsAsTakes (const std::vector<AudioRegion>& exi
                 if (count <= 0)
                     break;
                 for (int ch = 0; ch < audio.getNumChannels(); ++ch)
-                    audio.copyFrom (ch, (int) i, clip->audio, ch, (int) source, count);
+                    audio.copyFrom (ch, (int) (room + i), clip->audio, ch, (int) source, count);
                 i += count;
             }
-            earlier.push_back ({ std::make_shared<const AudioClip> (std::move (audio), clip->sampleRate), 0 - base });
+            earlier.push_back ({ std::make_shared<const AudioClip> (std::move (audio), clip->sampleRate), room - base });
         }
     }
 

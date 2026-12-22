@@ -18,7 +18,7 @@ if (BANDSKETCH_ASAN)
     add_link_options(/INCREMENTAL:NO /DEBUG)
 endif()
 
-project(BandSketch VERSION 1.14.0 LANGUAGES C CXX)
+project(BandSketch VERSION 1.15.0 LANGUAGES C CXX)
 
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
@@ -78,6 +78,8 @@ target_sources(BandSketch PRIVATE
     Source/PitchCorrector.cpp
     Source/KeyFinder.cpp
     Source/TunerPanel.cpp
+    Source/KeyboardPanel.cpp
+    Source/DrumPictures.cpp
     Source/LatencyMeasurer.cpp
     Source/RecordingDelayPanel.cpp
     Source/Loudness.cpp
@@ -134,7 +136,7 @@ target_link_libraries(DrummerPreview
 #   cmake --build build --config Release --target TakesCheck
 juce_add_console_app(TakesCheck PRODUCT_NAME "TakesCheck")
 set_target_properties(TakesCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
-target_sources(TakesCheck PRIVATE Tools/TakesCheck.cpp Source/SongShape.cpp Source/MidiTrack.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
+target_sources(TakesCheck PRIVATE Tools/TakesCheck.cpp Source/AudioRecorder.cpp Source/SongShape.cpp Source/MidiTrack.cpp Source/AudioTrack.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp)
 target_link_libraries(TakesCheck PRIVATE juce::juce_graphics)
 target_compile_features(TakesCheck PRIVATE cxx_std_20)
 target_compile_definitions(TakesCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)

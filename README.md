@@ -20,12 +20,16 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 ## What it does
 
 - **Record audio:** vocals, guitar, anything from your microphone or audio interface,
-  with a count-in and loop recording. **Takes:** record over a part and the old one is
+  with a count-in (come in early and your first word is still there) and loop recording. **Takes:** record over a part and the old one is
   kept; pick the best take from the right-click menu.
 - **Built-in tuner:** click **Tuner** (or press T), pluck a string, and it turns green
   when you're in tune.
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
   Simple Keys or an 808 bass, then fix the notes in the **Piano Roll**.
+- **No MIDI keyboard?** Click **Play drums** or **Play keys** (or press K) and use your
+  computer's letter keys. Every drum has its own little picture.
+- **Build a beat in layers:** turn the loop on, and each time around adds to your drums or
+  keys instead of replacing them. Then right-click and **Repeat to End of Song**.
 - **The Drummer:** pick a style (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle)
   and a famous beat (Boom Bap, Funky Drummer, the "Amen" break, Billie Jean...), slide Simple/Busy and Soft/Loud, then fill your whole song or
   add 4 or 8 bars at a time. Clean 4-bar blocks with a fill at the end of each, and an

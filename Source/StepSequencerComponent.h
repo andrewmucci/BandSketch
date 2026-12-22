@@ -17,6 +17,7 @@
 
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "DrumPictures.h"
 #include "MidiTrack.h"
 #include "Transport.h"
 
@@ -30,6 +31,9 @@ public:
     MidiTrack* getShownTrack() const { return midiTrack; }
     int getShownRegionId() const { return shownRegionId; }
     const juce::String& getTrackName() const { return trackName; }
+
+    // The recorded Acoustic Kit has a second snare where the electronic kits have a clap.
+    void setAcousticKit (bool isAcoustic) { acousticKit = isAcoustic; }
 
     std::function<void()> onCloseClicked;
     std::function<void()> onSwitchToPianoRoll;
@@ -46,11 +50,11 @@ public:
     static constexpr double stepLength = 0.25; // a 1/16 note, in beats
 
 private:
-    struct Row { const char* name; int noteNumber; };
+    struct Row { const char* name; int noteNumber; DrumPicture picture; };
     static const std::array<Row, 11> rows;
 
     static constexpr int headerHeight = 30;
-    static constexpr int nameWidth = 110; // the drum names down the left
+    static constexpr int nameWidth = 140; // the drum names down the left
 
     std::optional<MidiRegion> findRegion() const;
     juce::Rectangle<int> getGridArea() const;
@@ -68,6 +72,7 @@ private:
     MidiTrack* midiTrack = nullptr;
     int shownRegionId = 0;
     juce::String trackName;
+    bool acousticKit = false;
 
     // Painting: the first click decides whether the drag turns steps on or off.
     bool paintingOn = true;

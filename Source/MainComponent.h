@@ -18,6 +18,8 @@
 #include "SmartControlsPanel.h"
 #include "DrummerPanel.h"
 #include "TunerPanel.h"
+#include "KeyboardPanel.h"
+#include "LayerRecording.h"
 #include "LatencyMeasurer.h"
 #include "RecordingDelayPanel.h"
 #include "KnownInterfaces.h"
@@ -66,6 +68,7 @@ public:
     // Ctrl+Z = undo, Ctrl+Y or Ctrl+Shift+Z = redo,
     // Ctrl+N = new, Ctrl+O = open, Ctrl+S = save, Ctrl+Shift+S = save as
     bool keyPressed (const juce::KeyPress& key) override;
+    bool keyStateChanged (bool isKeyDown) override; // (for playing notes with the computer keyboard)
 
     // If the song has unsaved changes, asks "Save changes?" first. Then runs
     // `continueWith`, unless you pressed Cancel. (Used by New, Open and quitting.)
@@ -334,6 +337,20 @@ private:
     bool tunerShown = false;
     std::atomic<bool> tunerListening { false }; // (read by the audio thread)
     void showTuner (bool shouldShow);
+
+    // --- Playing with the computer keyboard (K) ---
+    KeyboardPanel keyboardPanel;
+    bool keyboardShown = false;
+    void showKeyboard (bool shouldShow);
+    void updateKeyboardPanel(); // follows the track you're playing (called by the timer)
+
+    // --- Building a beat in layers (recording drums or keys with the cycle on) ---
+    LayerRecording layers;
+    int layersShown = -1;           // how many recorded notes are on the track already (-1 = refresh it)
+    void updateLayers();            // puts what you just played on the track, so you hear it next time round
+    void finishLayers();            // recording stopped: each layer becomes an undo step
+    void undoLayer (bool redo);     // Ctrl+Z / Ctrl+Y while still recording
+    double getLayersNow() const { return midiRecorder.getEndBeat() - midiRecorder.getStartBeat(); }
     std::array<float, InstrumentTrackList::maxTracks> shownInstrumentLevels {};
     std::array<float, AudioTrackList::maxTracks> shownTrackLevels {};
     int takeNumber = 0;                          // "Take 1", "Take 2"...

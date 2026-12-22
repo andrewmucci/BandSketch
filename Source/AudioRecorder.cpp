@@ -19,21 +19,23 @@ void AudioRecorder::startRecording (int latencySamples)
 {
     latencyOffset = latencySamples;
     recordedSamples = 0;
+    leadIn = 0;
     runningPeak = 0.0f;
     recording = true;
 }
 
-void AudioRecorder::recordSamples (const float* input, int numSamples)
+void AudioRecorder::recordSamples (const float* input, int numSamples, int leadInSamples)
 {
     if (! recording || samples.empty())
         return;
 
+    leadIn = leadIn + leadInSamples; // (before the new length, so the take never looks too long)
     auto position = recordedSamples.load();
 
     for (int i = 0; i < numSamples; ++i, ++position)
     {
         if (position >= (juce::int64) samples.size())
-            break; // memory full (5 minutes)
+            break; // memory full (over 5 minutes)
 
         samples[(size_t) position] = input[i];
 
@@ -64,12 +66,12 @@ void AudioRecorder::finishRecording()
 
 juce::int64 AudioRecorder::getLengthInSamples() const
 {
-    return juce::jmax ((juce::int64) 0, recordedSamples.load() - latencyOffset.load());
+    return juce::jmax ((juce::int64) 0, recordedSamples.load() - latencyOffset.load() - leadIn.load());
 }
 
 float AudioRecorder::getPeakBetween (juce::int64 startSample, juce::int64 endSample) const
 {
-    const auto offset = latencyOffset.load();
+    const auto offset = latencyOffset.load() + leadIn.load();
     const auto firstPeak = juce::jmax ((juce::int64) 0, (startSample + offset) / samplesPerPeak);
     const auto lastPeak = juce::jmin (juce::jmax (firstPeak + 1, (endSample + offset) / samplesPerPeak),
                                       recordedSamples.load() / samplesPerPeak); // only finished chunks
@@ -87,10 +89,11 @@ std::shared_ptr<const AudioClip> AudioRecorder::createClip (juce::int64 padToLen
     if (length <= 0)
         return {};
 
-    // Copy the take, skipping the latency at the start (and add any padding as silence).
-    juce::AudioBuffer<float> audio (1, (int) juce::jmax (length, padToLength));
+    // Copy the lead-in and the take, skipping the latency at the start (and add any padding as silence).
+    const auto before = leadIn.load();
+    juce::AudioBuffer<float> audio (1, (int) (before + juce::jmax (length, padToLength)));
     audio.clear();
-    audio.copyFrom (0, 0, samples.data() + latencyOffset.load(), (int) length);
+    audio.copyFrom (0, 0, samples.data() + latencyOffset.load(), (int) (before + length));
 
     return std::make_shared<AudioClip> (std::move (audio), sampleRate);
 }

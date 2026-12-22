@@ -140,7 +140,8 @@ public:
     MidiRecorder() { events.resize (maxEvents); } // reserve the memory up front (no allocating on the audio thread)
 
     // --- Audio thread ---
-    void startRecording (double startBeat);
+    // leadIn: the count-in before startBeat, in beats. Keys you play in it are kept too.
+    void startRecording (double startBeat, double leadIn = 0.0);
     void addKey (double beat, int noteNumber, int velocity); // velocity 0 = key released
     void setCurrentBeat (double beat) { endBeat = beat; }
     void finishRecording();
@@ -150,10 +151,21 @@ public:
     bool takeNeedsSaving()      { return needsSaving.exchange (false); }
     double getStartBeat() const { return startBeat; }
     double getEndBeat() const   { return endBeat; }
+    double getLeadIn() const    { return leadInBeats; }
 
     // The notes recorded so far, with start times counted from getStartBeat().
-    // Keys still held down last until the current position.
-    MidiNotes getNotes() const;
+    // Keys still held down last until the current position. Notes from the count-in
+    // start before 0.
+    MidiNotes getNotes (bool includeHeldKeys = true) const;
+
+    // The finished take as a region, from where the recording started. What you played in
+    // the count-in is in there too, just before the region: drag its left edge to the left
+    // to bring it back. A key pressed only a hair early was meant for the first beat, so it
+    // moves onto it. No notes = you didn't play anything after the count-in.
+    MidiRegion createRegion() const;
+
+    // Half a 16th note: a key pressed closer than this to the first beat was aiming for it.
+    static constexpr double aHairEarly = 0.125;
 
 private:
     struct KeyEvent
@@ -167,5 +179,5 @@ private:
     std::vector<KeyEvent> events;
     std::atomic<int> numEvents { 0 };
     std::atomic<bool> recording { false }, needsSaving { false };
-    std::atomic<double> startBeat { 0.0 }, endBeat { 0.0 };
+    std::atomic<double> startBeat { 0.0 }, endBeat { 0.0 }, leadInBeats { 0.0 };
 };

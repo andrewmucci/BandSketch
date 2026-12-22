@@ -3,8 +3,10 @@
 //
 //   TakesCheck.exe     (prints each check; exits 1 if any fails)
 
+#include "../Source/AudioRecorder.h"
 #include "../Source/AudioTrack.h"
 #include "../Source/ClipPreview.h"
+#include "../Source/LayerRecording.h"
 #include "../Source/RegionGroup.h"
 #include "../Source/SongShape.h"
 #include "../Source/Transport.h"
@@ -69,6 +71,164 @@ int main()
         juce::AudioBuffer<float> out (2, 512); out.clear();
         track.addPlayback (out, 0, 512, 2.0, spb, testRate);
         check (std::abs (out.getSample (0, 10) - expected (5000000, 10)) < 1.0e-6f, "playback at beat 2 plays the new take");
+    }
+
+    std::cout << "The count-in is kept in front of a recording:\n";
+    {
+        // Like the app: blocks of 480 samples, 1000 samples of delay, a 4-beat count-in, then 2 loops of 4 beats.
+        // Every sample of the "mic" says where it is.
+        AudioRecorder recorder;
+        recorder.prepare (testRate, 20);
+        recorder.startRecording (1000);
+        const auto countIn = (int) (4 * spb), total = countIn + (int) (8 * spb) + 1000;
+        std::vector<float> block (480);
+        for (int at = 0; at < total; at += 480)
+        {
+            for (int i = 0; i < 480; ++i)
+                block[(size_t) i] = expected (0, at + i);
+            recorder.recordSamples (block.data(), juce::jmin (480, total - at), juce::jlimit (0, 480, countIn - at));
+        }
+        recorder.finishRecording();
+        const auto beats = [] (double b) { return (juce::int64) (b * spb); };
+        check (recorder.getLeadInSamples() == countIn && recorder.getLengthInSamples() == beats (8), "the take's length leaves out the count-in");
+
+        const auto clip = recorder.createClip();
+        AudioRegion rec; rec.clip = clip; rec.startBeat = 4.0; rec.clipOffset = countIn; rec.length = beats (4);
+        rec.takes = { { clip, 0 }, { clip, beats (4) } };
+        check (sampleAt (rec, 0) == expected (1000, countIn), "it starts exactly on the beat, as before");
+        rec.chooseTake (1);
+        check (sampleAt (rec, 0) == expected (1000, countIn + beats (4)), "so does the second loop");
+        check (clip->audio.getSample (0, 0) == expected (1000, 0), "the whole count-in is in front of it");
+
+        // Record over beats 0-10 (which has nothing before its first sample), then drag the left edge out by 3 beats.
+        AudioRegion single = rec; single.takes.clear(); single.currentTake = 0; single.clipOffset = countIn;
+        for (const double start : { 4.0, 1.0 })
+        {
+            single.startBeat = start;
+            auto kept = AudioTrack::keepOverlapsAsTakes ({ old }, single, bpm);
+            const double out = juce::jmin (3.0, start);
+            check (kept.getNumTakes() == 2 && sampleAt (kept, 0) == expected (1000, countIn), "recorded over a region: starts on the beat");
+            kept.startBeat -= out; kept.clipOffset -= beats (out); kept.length += beats (out);
+            check (sampleAt (kept, 0) == expected (1000, countIn - beats (out)), "dragged out: the count-in is there");
+            kept.chooseTake (0);
+            check (sampleAt (kept, 5) == expected (0, beats (start - out) + 5) && sampleAt (kept, beats (out)) == expected (0, beats (start)),
+                   "and the older take still lines up");
+            kept.chooseTake (1);
+            check (sampleAt (kept, 0) == expected (1000, countIn - beats (out)) && kept.length == beats (4 + out), "and back again");
+        }
+
+        recorder.startRecording (1000);
+        recorder.recordSamples (block.data(), 480, 480);
+        recorder.finishRecording();
+        check (recorder.createClip() == nullptr, "stopping during the count-in makes no region");
+    }
+
+    std::cout << "Keys played in the count-in:\n";
+    {
+        MidiRecorder recorder;
+        const auto play = [&] (double beat, int key, double length) { recorder.addKey (beat, key, 100); recorder.addKey (beat + length, key, 0); };
+        recorder.startRecording (8.0, 4.0);
+        recorder.addKey (5.0, MidiNote::sustainPedal, 127); // pedal down in the count-in, up in the song
+        play (6.0, 60, 0.5);                                // a pickup note
+        play (7.95, 36, 0.02);                              // a hair early: meant for beat 1
+        play (9.0, 38, 0.5);
+        recorder.addKey (10.0, MidiNote::sustainPedal, 0);
+        recorder.setCurrentBeat (12.0);
+        recorder.finishRecording();
+        auto region = recorder.createRegion();
+        const auto startOf = [&region] (int key) { for (const auto& n : *region.notes) if (n.noteNumber == key) return region.getNoteStart (n); return -1.0; };
+        check (region.startBeat == 8.0 && region.length == 4.0, "the region starts and ends where the recording did");
+        check (startOf (36) == 8.0, "a hit a hair early lands on the first beat");
+        check (startOf (38) == 9.0, "the rest keep their timing");
+        check (startOf (MidiNote::sustainPedal) == 8.0, "a pedal held over the start still counts");
+        region.moveLeftEdge (-4.0);
+        check (region.startBeat == 4.0 && region.contentOffset == 0.0 && startOf (60) == 6.0 && startOf (38) == 9.0, "dragged out: the pickup note is back, in time");
+
+        recorder.startRecording (8.0, 4.0);
+        play (5.0, 60, 0.5);
+        recorder.setCurrentBeat (10.0);
+        recorder.finishRecording();
+        check (recorder.createRegion().notes->empty(), "playing only in the count-in makes no region");
+    }
+
+    std::cout << "Building a beat in layers (a 4-beat loop at beat 8):\n";
+    {
+        constexpr int hat = 42, kick = 36, snare = 38;
+        MidiRecorder recorder;
+        const auto hit = [&] (double beat, int key) { recorder.addKey (beat, key, 100); recorder.addKey (beat + 0.1, key, 0); };
+        const auto text = [] (const std::vector<MidiRegion>& regions) // e.g. "8-12: 42@8 36@9 "
+        {
+            juce::String s;
+            for (const auto& r : regions)
+            {
+                s << r.startBeat << "-" << r.getEndBeat() << ": ";
+                for (const auto& n : *r.notes)
+                    if (n.startBeat >= r.contentOffset && n.startBeat < r.contentOffset + r.length)
+                        s << n.noteNumber << "@" << juce::roundToInt (r.getNoteStart (n) * 100.0) / 100.0 << " ";
+            }
+            return s;
+        };
+        const auto same = [&] (const std::vector<MidiRegion>& regions, const char* wanted, const char* what)
+        {
+            const bool ok = text (regions) == juce::String (wanted);
+            check (ok, what);
+            if (! ok) std::cout << "        got  " << text (regions) << "\n        want " << wanted << "\n";
+        };
+
+        LayerRecording layers;
+        layers.start ({}, 8.0, 4.0, "Take 1");
+        recorder.startRecording (8.0, 4.0);
+        hit (8.0, hat); hit (10.0, hat);        // first time round
+        hit (11.95, kick); hit (13.0, kick);    // second (the first one a hair early)
+        hit (17.0, snare);                      // third
+        recorder.setCurrentBeat (18.0);
+        const auto notes = [&] { return recorder.getNotes(); };
+        same (layers.build (notes(), 10.0, 4.0), "8-12: 42@8 36@8 36@9 38@9 42@10 ", "all the layers together, on one loop");
+        check (layers.getLayers (notes(), 10.0) == std::vector<int> { 0, 1, 2 }, "three passes, three layers");
+        check (layers.getLayers (notes(), 3.98) == std::vector<int> { 0 }, "a note a hair early waits for its own pass (so you don't hear it twice)");
+        same (layers.build (notes(), 10.0, 4.0, 0), "8-12: 42@8 42@10 ", "one layer on its own");
+        check (layers.undo (notes(), 10.0), "undo while recording...");
+        same (layers.build (notes(), 10.0, 4.0), "8-12: 42@8 36@8 36@9 42@10 ", "...takes off just the snare");
+        hit (18.5, snare); recorder.setCurrentBeat (19.0);
+        same (layers.build (notes(), 11.0, 4.0), "8-12: 42@8 36@8 36@9 42@10 38@10.5 ", "and you can play it again in the same pass");
+        check (layers.undo (notes(), 11.0) && layers.undo (notes(), 11.0) && layers.undo (notes(), 11.0) && ! layers.undo (notes(), 11.0),
+               "undo goes back one layer at a time");
+        check (layers.build (notes(), 11.0, 4.0).empty(), "until the track is as it was");
+        check (layers.redo(), "redo...");
+        same (layers.build (notes(), 11.0, 4.0), "8-12: 42@8 42@10 ", "...puts a layer back");
+
+        // A key still held isn't added yet; let go in the next pass, it stops at the loop's end.
+        recorder.startRecording (8.0, 0.0);
+        recorder.addKey (11.0, 60, 100);
+        recorder.setCurrentBeat (12.5);
+        check (recorder.getNotes (false).empty() && recorder.getNotes().size() == 1, "a key you're still holding waits");
+        recorder.addKey (13.0, 60, 0);
+        layers.start ({}, 8.0, 4.0, "Take 1");
+        const auto held = layers.build (recorder.getNotes (false), 5.0, 0.0);
+        check (held.size() == 1 && (*held[0].notes)[0].lengthInBeats == 1.0, "and never lasts past the end of the loop");
+
+        // On top of an 8-beat region that starts before the loop and is quantized to 1/8 notes.
+        MidiRegion there; there.name = "Beat"; there.startBeat = 6.0; there.length = 8.0; there.quantizeGrid = 0.5;
+        there.notes = std::make_shared<const MidiNotes> (MidiNotes { { hat, 100, 0.0, 0.1 }, { hat, 100, 3.1, 0.1 }, { hat, 100, 7.0, 0.1 } });
+        layers.start ({ there }, 8.0, 4.0, "Take 2");
+        recorder.startRecording (8.0, 4.0);
+        recorder.setCurrentBeat (9.0);
+        same (layers.build (notes(), 1.0, 4.0), "6-14: 42@6 42@9 42@13 ", "playing nothing leaves the track alone");
+        hit (10.05, kick); recorder.setCurrentBeat (11.0);
+        const auto added = layers.build (notes(), 3.0, 4.0);
+        same (added, "6-8: 42@6 12-14: 42@13 8-12: 42@9 36@10 ", "adds to what's there, keeps the rest, quantized the same");
+        check (added.back().name == "Beat" && layers.addsToExisting(), "and keeps its name");
+
+        // Playing it back: the count-in's extra notes stay silent, every layer sounds once.
+        MidiTrack track; track.setRegions (added);
+        juce::MidiBuffer out; int noteOns = 0;
+        for (int block = 0; block < 400; ++block)
+        {
+            out.clear();
+            track.addPlayback (out, 480, 8.0 + block * 480 / spb, spb);
+            for (const auto m : out) noteOns += m.getMessage().isNoteOn() ? 1 : 0;
+        }
+        check (noteOns == 3, "each note plays once");
     }
 
     std::cout << "Recording that only partly overlaps (beats 8-12 over 0-10):\n";
