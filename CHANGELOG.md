@@ -3,6 +3,19 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.12 (21 December 2026): Fix your mix as you go
+
+- **Check my mix is now a side panel:** the list stays open beside your tracks, so you
+  can play, mute and mix while you work through it. Things you change are ticked off as
+  you go, and "Check again" listens to the whole song afresh.
+- **Fix it right in the list:** a volume slider for tracks that are turned down, plus
+  Unmute, Turn Solo off and Suggest a key buttons.
+- **Play it:** hear the exact moment a recording distorted. The playhead jumps there too.
+- **It's on purpose:** put a tip away and your song remembers it. You can bring it back
+  any time.
+- **Silence before the song:** the Export window can add 1 to 10 seconds of silence
+  before your song starts. Nothing in your song moves, and each song remembers its choice.
+
 ## 1.11 (21 December 2026): Room for 32 recorded tracks
 
 - **32 recorded tracks:** a song can now have up to 32 recorded tracks (it was 8), plus

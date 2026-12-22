@@ -279,7 +279,8 @@ private:
     void chooseMidiFileToImport();
     // Export: as MP3 (small, for sharing) or WAV (full quality), and optionally
     // "Make it louder" (up to -14 LUFS, like released songs; see Loudness.h).
-    struct ExportOptions { bool mp3 = true; bool louder = true; };
+    struct ExportOptions { bool mp3 = true; bool louder = true; int silenceBefore = 0; };
+    int exportSilenceBefore = 0; // seconds, saved with the song (see LeadIn.h)
     void startExport (const juce::File& file, ExportOptions options);
     struct ExportResult
     {

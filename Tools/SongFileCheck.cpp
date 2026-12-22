@@ -38,6 +38,7 @@ namespace
         }
         song.trackOrder.push_back (-1);
         song.mixCheckOnPurpose = { "quietMix" };
+        song.exportSilenceBefore = 5;
         song.instrumentTracks[0].mixCheckOnPurpose = { "muted" };
         return song;
     }
@@ -73,6 +74,7 @@ int main()
                    && back.mixCheckOnPurpose == song.mixCheckOnPurpose
                    && back.instrumentTracks[0].mixCheckOnPurpose == song.instrumentTracks[0].mixCheckOnPurpose,
                "\"It's on purpose\" choices are remembered");
+        check (back.exportSilenceBefore == 5, "the silence before exports is remembered");
         check (versionOf (file) == 3, "is marked so BandSketch 1.10 and older won't open it (and lose tracks)");
     }
 

@@ -66,6 +66,7 @@ struct SongState
     bool cycleEnabled = false;
     double cycleStart = 0.0, cycleEnd = 0.0; // in beats (end <= start = no cycle)
     float masterVolume = 1.0f; // the mixer's Master fader
+    int exportSilenceBefore = 0; // seconds of silence before the song, in exports only (see LeadIn.h)
     juce::StringArray mixCheckOnPurpose; // ...and the findings about the whole song
 };
 

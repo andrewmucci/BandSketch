@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "Theme.h"
 #include "MidiExport.h"
+#include "LeadIn.h"
 #include "Loudness.h"
 #include "MixCheck.h"
 #include <optional>
@@ -1168,6 +1169,7 @@ void MainComponent::applySong (const SongState& song)
     tracksBody.setSongTracks (song); // every track, with its regions, knobs, instrument, mute and solo
 
     clipPreview.stop();
+    exportSilenceBefore = song.exportSilenceBefore;
     mixCheckOnPurpose.clear();
     mixCheckOnPurpose[-1] = song.mixCheckOnPurpose;
     for (int i = 0; i < juce::jmin (audioTracks.size(), (int) song.tracks.size()); ++i)
@@ -1314,6 +1316,7 @@ SongState MainComponent::makeSongState() const
     song.trackOrder = tracksBody.getTrackOrder();
     song.cycleEnabled = transport.cycleEnabled;
     song.masterVolume = masterVolume.load();
+    song.exportSilenceBefore = exportSilenceBefore;
     song.cycleStart = transport.cycleStart;
     song.cycleEnd = transport.cycleEnd;
 
@@ -1579,8 +1582,9 @@ void MainComponent::exportSong()
     if (transport.isPlaying)
         togglePlay(); // stop first
 
-    // First, a small window: which kind of file, and "Make it louder"?
+    // First, a small window: which kind of file, some silence first, and "Make it louder"?
     //   Format: [MP3: small, for sharing   v]
+    //   Silence before the song: [None     v]
     //   [x] Make it louder
     const bool mp3Available = Mp3Writer::isAvailable();
     auto* window = new juce::AlertWindow ("Export Song", "Save the whole song as one audio file.", juce::MessageBoxIconType::NoIcon, this);
@@ -1591,7 +1595,15 @@ void MainComponent::exportSong()
     format->setItemEnabled (1, mp3Available);
     format->setSelectedId (mp3Available && appSettings->getBoolValue ("exportMp3", true) ? 1 : 2, juce::dontSendNotification);
 
+    // For songs that start right away. Remembered per song, not for every song.
+    window->addComboBox ("silence", {}, "Silence before the song");
+    auto* silence = window->getComboBoxComponent ("silence");
+    for (const int seconds : LeadIn::choices)
+        silence->addItem (seconds == 0 ? juce::String ("None") : juce::String (seconds) + (seconds == 1 ? " second" : " seconds"), seconds + 1);
+    silence->setSelectedId (exportSilenceBefore + 1, juce::dontSendNotification);
+
     auto louder = std::make_shared<juce::ToggleButton> ("Make it louder: as loud as songs on Spotify, without distortion");
+    louder->setName ({}); // (or the window shows its text a second time, as a heading)
     louder->setSize (560, 30);
     louder->setToggleState (appSettings->getBoolValue ("exportLouder", true), juce::dontSendNotification);
     window->addCustomComponent (louder.get());
@@ -1608,6 +1620,14 @@ void MainComponent::exportSong()
         ExportOptions options;
         options.mp3 = window->getComboBoxComponent ("format")->getSelectedId() == 1;
         options.louder = louder->getToggleState();
+        options.silenceBefore = juce::jmax (0, window->getComboBoxComponent ("silence")->getSelectedId() - 1);
+        if (options.silenceBefore != exportSilenceBefore)
+        {
+            exportSilenceBefore = options.silenceBefore;
+            const bool changedBefore = changedSinceMixCheck; // (the song itself sounds the same)
+            markSongChanged();
+            changedSinceMixCheck = changedBefore;
+        }
         appSettings->setValue ("exportMp3", options.mp3);
         appSettings->setValue ("exportLouder", options.louder);
         appSettings->saveIfNeeded();
@@ -1963,10 +1983,10 @@ void MainComponent::startExport (const juce::File& wavFile, ExportOptions option
 
     backgroundJob = std::make_unique<BackgroundJob> ("Exporting \"" + wavFile.getFileName() + "\"...",
         [this, wavFile, options, result] (BackgroundJob& job) { *result = renderSongToFile (wavFile, options, job); },
-        [safeThis, wavFile, result] (bool cancelled)
+        [safeThis, wavFile, options, result] (bool cancelled)
         {
             // We can't delete the job from inside its own callback, so do it a moment later.
-            juce::MessageManager::callAsync ([safeThis, wavFile, result, cancelled]
+            juce::MessageManager::callAsync ([safeThis, wavFile, options, result, cancelled]
             {
                 if (safeThis == nullptr)
                     return;
@@ -1985,7 +2005,10 @@ void MainComponent::startExport (const juce::File& wavFile, ExportOptions option
                 }
 
                 // Louder than full scale = the loudest moments were clipped (flattened) in the file.
-                auto message = "Saved " + wavFile.getFileName() + ".";
+                auto message = "Saved " + wavFile.getFileName();
+                if (options.silenceBefore > 0)
+                    message << ", with " << options.silenceBefore << (options.silenceBefore == 1 ? " second" : " seconds") << " of silence before the song";
+                message << ".";
                 if (result->madeLouder)
                 {
                     if (result->gainDb > 0.05)
@@ -2125,6 +2148,14 @@ MainComponent::ExportResult MainComponent::renderSongToFile (const juce::File& w
         result.lufsBefore = loud.lufsBefore;
         result.lufsAfter = loud.lufsAfter;
         result.gainDb = loud.gainDb;
+    }
+
+    // "Silence before the song"
+    try { LeadIn::add (song, sampleRate, options.silenceBefore); }
+    catch (const std::bad_alloc&)
+    {
+        result.error = "The song is too long to export in one go (not enough memory).";
+        return result;
     }
     job.setProgress (0.8);
 

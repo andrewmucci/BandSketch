@@ -4,7 +4,7 @@
 
 Key facts:
 
-- Current version: 1.11 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
+- Current version: 1.12 (December 2026). Windows only (no Mac or Linux). Installs per user, so no admin password is needed.
 - Licence: GNU AGPLv3. Source code: https://github.com/andrewmucci/BandSketch
 - Download (official, only from GitHub Releases): https://github.com/andrewmucci/BandSketch/releases/latest
 - Windows may show "Windows protected your PC" because the installer isn't code-signed yet: click More info, then Run anyway.
@@ -19,8 +19,8 @@ Main features:
 - Instruments for a MIDI keyboard: recorded piano, Simple Keys, 808 bass, 808/Dance/Trap kits and a sampler. Piano Roll and Step Sequencer.
 - Pitch Correction knob, from natural to robotic "auto-tune", that can follow the song's key (or let BandSketch suggest the key).
 - Built-in tuner, Smart Controls (Warmth, Brightness, Punch, Drive, Echo, Space) with presets, a Mixer and volume automation.
-- Check my mix (Ctrl+M): lists in plain words what to fix, such as clipped recordings, quiet or muted tracks, a missing song key, loudness and bass/treble balance. Offline measurements, not AI; nothing is changed.
-- Export MP3 or WAV, with "Make it louder" for streaming loudness, or export MIDI. Import MIDI files (each instrument on its own track). Autosave keeps a recovery copy.
+- Check my mix (Ctrl+M): lists in plain words what to fix, such as clipped recordings, quiet or muted tracks, a missing song key, loudness and bass/treble balance. The list stays open beside the tracks: turn tracks up or unmute them right there, hear distorted moments, and put away tips that are on purpose. Offline measurements, not AI; nothing changes unless you change it.
+- Export MP3 or WAV, with "Make it louder" for streaming loudness and optional silence before the song (1 to 10 seconds), or export MIDI. Import MIDI files (each instrument on its own track). Autosave keeps a recovery copy.
 
 ## Guides
 

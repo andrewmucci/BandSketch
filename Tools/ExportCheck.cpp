@@ -1,9 +1,10 @@
 // ExportCheck - a small developer tool (not part of the app): checks the
-// loudness meter, "Make it louder", and MP3 writing.
+// loudness meter, "Make it louder", "Silence before the song", and MP3 writing.
 //
 //   ExportCheck.exe <folder for a test MP3>     (exits 1 if any check fails)
 
 #include "../Source/Loudness.h"
+#include "../Source/LeadIn.h"
 #include "../Source/Mp3Writer.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <iostream>
@@ -88,6 +89,23 @@ int main (int argc, char* argv[])
         const auto r = Loudness::makeLouder (b, 48000.0);
         check (r.gainDb == 0.0 && b.getMagnitude (0, b.getNumSamples()) <= juce::Decibels::decibelsToGain (-1.0f) + 1.0e-6f,
                "an already-loud song isn't turned up, and no longer clips");
+    }
+
+    std::cout << "Silence before the song:\n";
+    for (double rate : { 44100.0, 48000.0 })
+    {
+        const auto original = demo (rate, 4.0);
+        auto b = original;
+        LeadIn::add (b, rate, 3);
+        const int silence = (int) rate * 3, length = original.getNumSamples();
+        bool same = b.getNumSamples() == silence + length;
+        for (int ch = 0; same && ch < 2; ++ch)
+            for (int i = 0; same && i < length; ++i)
+                same = b.getSample (ch, silence + i) == original.getSample (ch, i);
+        check (same, "3 seconds longer, and the song itself is untouched (" + juce::String (rate) + " Hz)");
+        check (b.getMagnitude (0, silence) == 0.0f, "...completely silent before it");
+        LeadIn::add (b, rate, 0);
+        check (b.getNumSamples() == silence + length, "...and None adds nothing");
     }
 
     std::cout << "MP3:\n";

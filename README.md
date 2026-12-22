@@ -40,8 +40,11 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
   robotic "auto-tune" sound. Your recording itself is never changed.
 - **Song key:** set the key in the top bar (or let BandSketch suggest one by listening
   to your song) and Pitch Correction only uses notes that belong in that key.
+- **Check my mix** (Ctrl+M): BandSketch listens to your song and lists what to fix, in
+  plain words. The list stays open beside your tracks, so you can fix things right there,
+  hear the moments that distorted, and put away what's on purpose.
 - **Export as MP3 or WAV**, with **"Make it louder"**: brings your song up to the
-  loudness of songs on streaming services (-14 LUFS), without distortion.
+  loudness of songs on streaming services (-14 LUFS), without distortion. It can also add a few seconds of silence before the song.
 - **Autosave:** if BandSketch or Windows crashes, it offers to bring your work back.
 - **Plug and play:** plug in an audio interface or USB mic and BandSketch switches to
   it by itself. If your interface's own ASIO driver is installed, it uses that.

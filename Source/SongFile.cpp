@@ -1,4 +1,5 @@
 #include "SongFile.h"
+#include "LeadIn.h"
 #include "KeyFinder.h"
 #include "TrackColours.h"
 #include <map>
@@ -315,6 +316,7 @@ juce::Result SongFile::save (const SongState& song, const juce::File& songFile, 
         root.setAttribute ("trackOrder", order.joinIntoString (" "));
     }
     if (song.masterVolume != 1.0f) root.setAttribute ("masterVolume", song.masterVolume);
+    if (song.exportSilenceBefore > 0) root.setAttribute ("exportSilenceBefore", song.exportSilenceBefore);
     writeOnPurpose (root, song.mixCheckOnPurpose);
     root.setAttribute ("cycleStart", song.cycleStart);
     root.setAttribute ("cycleEnd", song.cycleEnd);
@@ -458,6 +460,7 @@ juce::Result SongFile::load (const juce::File& songFile, SongState& song, juce::
             song.trackOrder.push_back (track.getIntValue());
     song.masterVolume = juce::jlimit (0.0f, 2.0f, (float) root->getDoubleAttribute ("masterVolume", 1.0));
     song.mixCheckOnPurpose = readOnPurpose (*root);
+    song.exportSilenceBefore = juce::jlimit (0, LeadIn::maxSeconds, root->getIntAttribute ("exportSilenceBefore"));
     song.cycleStart = root->getDoubleAttribute ("cycleStart");
     song.cycleEnd = root->getDoubleAttribute ("cycleEnd");
 
