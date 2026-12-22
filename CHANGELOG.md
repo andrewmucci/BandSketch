@@ -3,6 +3,15 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.13 (21 December 2026): Move through your song while you mix
+
+- **Song strip in the Mixer:** your whole song in one slim strip above the faders. Click
+  or drag along it to move through the song, even while it's playing. It shows where the
+  song is loud and quiet, so choruses are easy to find, and your loop shows in yellow.
+- **See where a track plays:** click a track's name in the Mixer to select it, and a line
+  in its colour shows its parts on the strip.
+- **Left and right arrow keys** move one bar at a time, in the Mixer and on your tracks.
+
 ## 1.12 (21 December 2026): Fix your mix as you go
 
 - **Check my mix is now a side panel:** the list stays open beside your tracks, so you
