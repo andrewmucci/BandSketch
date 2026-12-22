@@ -194,7 +194,7 @@ void TracksComponent::deleteAudioTrack (int trackIndex)
         setRecordTrack (juce::jmax (0, recordTrackIndex));
     }
 
-    selectedRegionId = 0;
+    selectOnly (0);
     refreshTrackHeaders();
     repaint();
 }
@@ -244,7 +244,7 @@ void TracksComponent::deleteInstrumentTrack (int index)
     }
 
     liveInstrumentIndex = juce::jlimit (0, instrumentTracks.size() - 1, liveInstrumentIndex);
-    selectedRegionId = 0;
+    selectOnly (0);
     refreshTrackHeaders();
     repaint();
 }
@@ -823,7 +823,7 @@ void TracksComponent::setSongTracks (const SongState& song)
     // A different song: the old undo history doesn't apply to it any more.
     undoStack.clear();
     redoStack.clear();
-    selectedRegionId = 0;
+    selectOnly (0);
     liveInstrumentIndex = 0;
     setRecordTrack (TrackLayout::instrumentTrack (0)); // start on the first instrument track
     refreshTrackHeaders();
@@ -1060,7 +1060,7 @@ TracksComponent::Snapshot TracksComponent::takeSnapshot() const
 
 void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
 {
-    // Undo is for EDITS: regions, and adding or deleting tracks. Knobs, volume,
+    // Undo is for EDITS: regions, volume automation, and adding or deleting tracks. Knobs, volume,
     // mute and solo aren't undo steps, so a track that still exists keeps its
     // current settings. Only a track that comes BACK (undoing a delete) gets the
     // settings it had in the snapshot.
@@ -1072,8 +1072,10 @@ void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
                 if (now.id == track.id)
                 {
                     auto regions = std::move (track.regions);
+                    auto curve = std::move (track.volumeAutomation);
                     track = now;
                     track.regions = std::move (regions);
+                    track.volumeAutomation = std::move (curve);
                 }
     };
 
@@ -1086,7 +1088,7 @@ void TracksComponent::restoreSnapshot (const Snapshot& snapshot)
     setAllInstrumentTracks (instruments);
 
     rowOrder = snapshot.rowOrder; // (refreshTrackHeaders tidies it up)
-    selectedRegionId = 0;
+    selectOnly (0);
     refreshTrackHeaders();
     repaint();
 }
@@ -1606,7 +1608,7 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
     const auto box = getRegionBounds (track, region);
     const float left = box.getX();
     const float right = box.getRight();
-    const bool selected = region.id == selectedRegionId;
+    const bool selected = isSelected (region.id);
 
     // The box: a translucent fill with a solid outline, like GarageBand.
     // The selected region is brighter, with a white outline.
@@ -1652,7 +1654,7 @@ void TracksComponent::drawAudioRegion (juce::Graphics& g, int track, const Audio
 
     // The fade handles, while the mouse is over the region (or it's selected).
     // Not while the track shows its automation: then clicks edit the curve instead.
-    if ((region.id == hoveredAudioRegionId || selected) && box.getWidth() >= 40.0f && ! audioTracks[track].showAutomation)
+    if ((region.id == hoveredAudioRegionId || selected) && ! isInGroup (region.id) && box.getWidth() >= 40.0f && ! audioTracks[track].showAutomation)
     {
         for (const bool fadeIn : { true, false })
         {
@@ -1711,6 +1713,9 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 {
     if (transport.isRecording)
         return; // no editing in the middle of a recording
+
+    if (groupMouseDown (event))
+        return; // (Shift+click, or a click on one of several selected regions)
 
     if (automationMouseDown (event))
         return; // (a lane showing automation: clicks edit the curve, not the regions)
@@ -1775,7 +1780,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     if (const auto midiHit = findMidiRegionAt (event.getPosition()))
     {
         // Clicked an instrument region: select it, and get ready to move or trim it.
-        selectedRegionId = midiHit->region.id;
+        selectOnly (midiHit->region.id);
         isDraggingRegion = true;
         draggingTrack = TrackLayout::instrumentTrack (midiHit->index);
         draggingRegionId = midiHit->region.id;
@@ -1788,7 +1793,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     else if (const auto hit = findRegionAt (event.getPosition()))
     {
         // Clicked an audio region: the same.
-        selectedRegionId = hit->region.id;
+        selectOnly (hit->region.id);
         isDraggingRegion = true;
         draggingTrack = hit->track;
         draggingRegionId = hit->region.id;
@@ -1803,7 +1808,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     {
         // Clicked an empty spot: clear the selection. Clicking a lane also
         // makes that track the record track.
-        selectedRegionId = 0;
+        selectOnly (0);
 
         if (const int track = getAudioTrackAt (event.y); track >= 0)
             setRecordTrack (track);
@@ -1830,7 +1835,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
 
                     saveUndoState();
                     midiOf (index).addRegionOnTop (pattern);
-                    selectedRegionId = pattern.id;
+                    selectOnly (pattern.id);
                     notifySongChanged();
                     repaint();
 
@@ -1855,6 +1860,12 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
 
     if (! isDraggingRegion)
         return;
+
+    if (isDraggingGroup)
+    {
+        dragGroup (event);
+        return;
+    }
 
     if (dragMode == DragMode::loop)
     {
@@ -2001,8 +2012,14 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
     repaint();
 }
 
-void TracksComponent::mouseUp (const juce::MouseEvent&)
+void TracksComponent::mouseUp (const juce::MouseEvent& event)
 {
+    if (isDraggingGroup)
+    {
+        endGroupDrag (event);
+        return;
+    }
+
     if (isDraggingAutomation)
     {
         if (dragChangedSomething)
@@ -2055,6 +2072,224 @@ void TracksComponent::mouseUp (const juce::MouseEvent&)
     dragMode = DragMode::none;
     dragChangedSomething = false;
     repaint();
+}
+
+//==============================================================================
+// Several regions at once: Ctrl+A or Shift+click selects them, and dragging any
+// one of them slides them all (see RegionGroup.h for the sums).
+
+void TracksComponent::selectOnly (int regionId)
+{
+    selectedRegionId = regionId;
+    selectedGroup.clear();
+}
+
+void TracksComponent::selectGroup (RegionGroup::Ids ids)
+{
+    if (ids.size() < 2) // one region is just an ordinary selection
+    {
+        selectOnly (ids.empty() ? 0 : *ids.begin());
+    }
+    else
+    {
+        if (ids.count (selectedRegionId) == 0)
+            selectedRegionId = *ids.begin();
+        selectedGroup = std::move (ids);
+    }
+    repaint();
+}
+
+void TracksComponent::selectAllRegions()
+{
+    if (transport.isRecording || isDraggingRegion)
+        return;
+
+    RegionGroup::Ids ids;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : midiOf (index).getRegions())
+            ids.insert (region.id);
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            ids.insert (region.id);
+
+    selectGroup (std::move (ids));
+}
+
+void TracksComponent::clearGroup()
+{
+    if (hasGroup() && ! isDraggingRegion)
+    {
+        selectOnly (0);
+        repaint();
+    }
+}
+
+int TracksComponent::getRegionIdAt (juce::Point<int> position) const
+{
+    if (position.x < TrackLayout::laneLeft)
+        return 0;
+    if (const auto midiHit = findMidiRegionAt (position))
+        return midiHit->region.id;
+    if (const auto hit = findRegionAt (position))
+        return hit->region.id;
+    return 0;
+}
+
+bool TracksComponent::groupMouseDown (const juce::MouseEvent& event)
+{
+    if (event.mods.isPopupMenu())
+        return false;
+
+    const int id = getRegionIdAt (event.getPosition());
+    if (id == 0)
+        return false;
+
+    if (event.mods.isShiftDown() || event.mods.isCtrlDown())
+    {
+        // Shift+click (or Ctrl+click): add this region to the selection, or take it out.
+        auto ids = selectedGroup;
+        if (ids.empty() && selectedRegionId != 0)
+            ids.insert (selectedRegionId);
+        if (ids.erase (id) == 0)
+            ids.insert (id);
+        selectGroup (std::move (ids));
+        return true;
+    }
+
+    if (! isInGroup (id))
+        return false;
+
+    // One of several selected regions: get ready to slide them all.
+    isDraggingRegion = isDraggingGroup = true;
+    draggingRegionId = id;
+    dragMode = DragMode::move;
+    snapshotBeforeDrag = takeSnapshot();
+    groupShift = 0.0;
+
+    const int audioTrack = getAudioTrackAt (event.y);
+    setRecordTrack (audioTrack >= 0 ? audioTrack : TrackLayout::instrumentTrack (getInstrumentTrackAt (event.y)));
+    repaint();
+    return true;
+}
+
+void TracksComponent::dragGroup (const juce::MouseEvent& event)
+{
+    const auto& before = snapshotBeforeDrag;
+
+    double earliest = std::numeric_limits<double>::max();
+    const auto findEarliest = [&] (const auto& tracks)
+    {
+        for (const auto& track : tracks)
+            for (const auto& region : track.regions)
+                if (isInGroup (region.id))
+                    earliest = juce::jmin (earliest, region.startBeat);
+    };
+    findEarliest (before.instruments);
+    findEarliest (before.tracks);
+
+    const double grid = event.mods.isAltDown() ? 0.0 : view.gridBeats (transport.getQuarterNotesPerClick());
+    const double shift = RegionGroup::getShift (event.getDistanceFromDragStartX() / view.pixelsPerBeat, earliest, grid);
+    if (shift == groupShift)
+        return;
+    groupShift = shift;
+
+    // Always worked out from how things were when the drag began.
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        const auto& track = before.instruments[(size_t) index];
+        std::vector<RegionGroup::Span> spans;
+        for (const auto& region : track.regions)
+            spans.push_back ({ region.startBeat, region.getEndBeat(), isInGroup (region.id) });
+
+        midiOf (index).setRegions (RegionGroup::slide (track.regions, selectedGroup, shift));
+        instrumentTracks[index].volumeAutomation.setPoints (RegionGroup::slideAutomation (track.volumeAutomation, spans, shift));
+    }
+
+    for (int i = 0; i < audioTracks.size(); ++i)
+    {
+        const auto& track = before.tracks[(size_t) i];
+        std::vector<RegionGroup::Span> spans;
+        for (const auto& region : track.regions)
+            spans.push_back ({ region.startBeat, region.getEndBeat (transport.getSamplesPerBeat (region.clip->sampleRate)), isInGroup (region.id) });
+
+        audioTracks[i].setRegions (RegionGroup::slide (track.regions, selectedGroup, shift));
+        audioTracks[i].volumeAutomation.setPoints (RegionGroup::slideAutomation (track.volumeAutomation, spans, shift));
+    }
+
+    repaint();
+}
+
+void TracksComponent::endGroupDrag (const juce::MouseEvent& event)
+{
+    if (groupShift != 0.0)
+    {
+        pushUndoSnapshot (snapshotBeforeDrag); // one Ctrl+Z puts everything back
+
+        for (int index = 0; index < instrumentTracks.size(); ++index)
+            midiOf (index).setRegions (RegionGroup::settle (midiOf (index).getRegions(), selectedGroup,
+                [] (const auto& regions, const auto& region) { return MidiTrack::placeOnTop (regions, region); }));
+
+        for (int track = 0; track < audioTracks.size(); ++track)
+            audioTracks[track].setRegions (RegionGroup::settle (audioTracks[track].getRegions(), selectedGroup,
+                [this] (const auto& regions, const auto& region) { return AudioTrack::placeOnTop (regions, region, transport.bpm); }));
+    }
+    else if (! event.mouseWasDraggedSinceMouseDown())
+    {
+        selectOnly (draggingRegionId); // just a click: back to that one region
+    }
+
+    isDraggingRegion = isDraggingGroup = false;
+    draggingRegionId = 0;
+    dragMode = DragMode::none;
+    groupShift = 0.0;
+    repaint();
+}
+
+void TracksComponent::splitGroupAtPlayhead (double playhead)
+{
+    // Cuts every selected region the playhead crosses, and leaves everything after the
+    // playhead selected: ready to slide along and open a gap in the middle of a song.
+    const auto before = takeSnapshot();
+    RegionGroup::Ids after;
+    bool cutSomething = false;
+
+    const auto split = [&] (auto regions, auto&& cutRegion)
+    {
+        auto result = regions;
+        result.clear();
+        for (auto& region : regions)
+        {
+            const bool inGroup = isInGroup (region.id);
+            auto right = decltype (cutRegion (region)) {};
+            if (inGroup)
+                right = cutRegion (region);
+
+            result.push_back (region);
+            if (right)
+            {
+                result.push_back (*right);
+                after.insert (right->id);
+                cutSomething = true;
+            }
+            else if (inGroup && region.startBeat >= playhead - RegionGroup::tiny)
+                after.insert (region.id);
+        }
+        return result;
+    };
+
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        midiOf (index).setRegions (split (midiOf (index).getRegions(),
+            [&] (MidiRegion& region) { return RegionGroup::cut (region, playhead); }));
+
+    for (int track = 0; track < audioTracks.size(); ++track)
+        audioTracks[track].setRegions (split (audioTracks[track].getRegions(),
+            [&] (AudioRegion& region) { return RegionGroup::cut (region, playhead, transport.getSamplesPerBeat (region.clip->sampleRate)); }));
+
+    if (! cutSomething)
+        return; // (nothing was under the playhead)
+
+    pushUndoSnapshot (before);
+    selectGroup (std::move (after));
 }
 
 //==============================================================================
@@ -2113,6 +2348,14 @@ void TracksComponent::placeLoopRepeats()
 
 void TracksComponent::mouseMove (const juce::MouseEvent& event)
 {
+    // Over one of several selected regions: a hand (a drag moves them all).
+    if (isInGroup (getRegionIdAt (event.getPosition())))
+    {
+        hoveredAutomationPoint = -1;
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        return;
+    }
+
     // Over a lane showing automation: a + pointer (click adds a point), or a hand over a point.
     if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack)
     {
@@ -2178,6 +2421,12 @@ void TracksComponent::splitAtPlayhead()
 
     const double playhead = transport.currentPosition.load();
 
+    if (hasGroup())
+    {
+        splitGroupAtPlayhead (playhead);
+        return;
+    }
+
     // A Piano region? (If one is selected and under the playhead, that's the one.)
     if (splitMidiRegionAtPlayhead (playhead))
         return;
@@ -2212,27 +2461,14 @@ void TracksComponent::splitAtPlayhead()
     auto& region = regions[(size_t) targetIndex];
     const double samplesPerBeat = transport.getSamplesPerBeat (region.clip->sampleRate);
 
-    // Where to cut, in samples from the start of the region.
-    const auto cut = (juce::int64) std::llround ((playhead - region.startBeat) * samplesPerBeat);
-    if (cut <= 0 || cut >= region.length)
+    const auto before = takeSnapshot();
+    const auto rightPiece = RegionGroup::cut (region, playhead, samplesPerBeat);
+    if (! rightPiece)
         return;
+    pushUndoSnapshot (before);
 
-    saveUndoState();
-
-    // The right-hand piece: a NEW region playing the same clip, from the cut onwards.
-    AudioRegion rightPiece = region;
-    rightPiece.id = AudioRegion::makeNewId();
-    rightPiece.startBeat = region.startBeat + cut / samplesPerBeat;
-    rightPiece.clipOffset = region.clipOffset + cut;
-    rightPiece.length = region.length - cut;
-    rightPiece.fadeIn = 0; // the fade-out stays at the very end, on this piece
-
-    // The left-hand piece: the original region, made shorter (its fade-in stays).
-    region.length = cut;
-    region.fadeOut = 0;
-
-    regions.insert (regions.begin() + targetIndex + 1, rightPiece);
-    selectedRegionId = rightPiece.id; // select the right half, ready to move or delete
+    regions.insert (regions.begin() + targetIndex + 1, *rightPiece);
+    selectOnly (rightPiece->id); // select the right half, ready to move or delete
 
     audioTracks[targetTrack].setRegions (std::move (regions));
     repaint();
@@ -2240,7 +2476,7 @@ void TracksComponent::splitAtPlayhead()
 
 void TracksComponent::copySelectedRegion()
 {
-    if (selectedRegionId == 0)
+    if (selectedRegionId == 0 || hasGroup()) // (copying is one region at a time)
         return;
 
     if (const auto midi = getSelectedMidiRegion())
@@ -2274,7 +2510,7 @@ void TracksComponent::placeCopy (int track, double startBeat)
         copy.id = AudioRegion::makeNewId(); // a copy is a new region with its own ID
         copy.startBeat = startBeat;
         midiOf (TrackLayout::instrumentIndex (track)).addRegionOnTop (copy);
-        selectedRegionId = copy.id;
+        selectOnly (copy.id);
     }
     else if (copiedAudioRegion && track >= 0 && track < audioTracks.size())
     {
@@ -2282,7 +2518,7 @@ void TracksComponent::placeCopy (int track, double startBeat)
         copy.id = AudioRegion::makeNewId();
         copy.startBeat = startBeat;
         audioTracks[track].addRegionOnTop (copy, transport.bpm);
-        selectedRegionId = copy.id;
+        selectOnly (copy.id);
     }
 
     repaint();
@@ -2303,7 +2539,7 @@ void TracksComponent::pasteAtPlayhead()
 
 void TracksComponent::duplicateSelectedRegion()
 {
-    if (selectedRegionId == 0)
+    if (selectedRegionId == 0 || hasGroup())
         return;
 
     // Remember what was on the clipboard, so Duplicate doesn't replace your copy.
@@ -2342,20 +2578,20 @@ void TracksComponent::deleteSelectedRegion()
     for (int index = 0; index < instrumentTracks.size(); ++index)
     {
         auto regions = midiOf (index).getRegions();
-        if (std::erase_if (regions, [this] (const MidiRegion& region) { return region.id == selectedRegionId; }) > 0)
+        if (std::erase_if (regions, [this] (const MidiRegion& region) { return isSelected (region.id); }) > 0)
             midiOf (index).setRegions (std::move (regions));
     }
 
     for (int track = 0; track < audioTracks.size(); ++track)
     {
         auto regions = audioTracks[track].getRegions();
-        const auto removed = std::erase_if (regions, [this] (const AudioRegion& region) { return region.id == selectedRegionId; });
+        const auto removed = std::erase_if (regions, [this] (const AudioRegion& region) { return isSelected (region.id); });
 
         if (removed > 0)
             audioTracks[track].setRegions (std::move (regions));
     }
 
-    selectedRegionId = 0;
+    selectOnly (0);
     repaint();
 }
 
@@ -2393,20 +2629,14 @@ bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
 
     auto regions = midiOf (targetTrack).getRegions();
 
-    saveUndoState();
+    const auto before = takeSnapshot();
+    const auto rightPiece = RegionGroup::cut (regions[(size_t) target], playhead);
+    if (! rightPiece)
+        return false;
+    pushUndoSnapshot (before);
 
-    auto& region = regions[(size_t) target];
-    const double cut = playhead - region.startBeat;
-
-    MidiRegion rightPiece = region;
-    rightPiece.id = AudioRegion::makeNewId();
-    rightPiece.startBeat = playhead;
-    rightPiece.contentOffset = region.contentOffset + cut;
-    rightPiece.length = region.length - cut;
-    region.length = cut;
-
-    regions.insert (regions.begin() + target + 1, rightPiece);
-    selectedRegionId = rightPiece.id;
+    regions.insert (regions.begin() + target + 1, *rightPiece);
+    selectOnly (rightPiece->id);
 
     midiOf (targetTrack).setRegions (std::move (regions));
     repaint();
@@ -2419,7 +2649,7 @@ bool TracksComponent::splitMidiRegionAtPlayhead (double playhead)
 void TracksComponent::drawMidiRegion (juce::Graphics& g, int index, const MidiRegion& region)
 {
     const auto box = getMidiRegionBounds (index, region);
-    const bool selected = region.id == selectedRegionId;
+    const bool selected = isSelected (region.id);
 
     const auto trackColour = instrumentTracks[index].colour; // (this track's colour)
     g.setColour (trackColour.withAlpha (selected ? 0.5f : 0.25f));
@@ -2518,6 +2748,9 @@ void TracksComponent::drawNotes (juce::Graphics& g, juce::Rectangle<float> box, 
 
 std::optional<MidiRegion> TracksComponent::getSelectedMidiRegion() const
 {
+    if (hasGroup())
+        return std::nullopt; // (its timing menus are for one region)
+
     if (const auto hit = findSelectedMidiRegion())
         return hit->region;
 
@@ -2550,6 +2783,9 @@ void TracksComponent::setSelectedRegionQuantize (double grid, float strength)
 
 void TracksComponent::mouseDoubleClick (const juce::MouseEvent& event)
 {
+    if (event.mods.isShiftDown() || event.mods.isCtrlDown())
+        return; // (two quick Shift+clicks)
+
     // Double-click an automation point: delete it.
     if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack)
     {

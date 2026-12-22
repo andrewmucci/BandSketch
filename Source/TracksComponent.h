@@ -20,6 +20,7 @@
 #include "AudioImport.h"
 #include "MidiImport.h"
 #include "InstrumentTrack.h"
+#include "RegionGroup.h"
 
 class TracksComponent : public juce::Component,
                         public juce::FileDragAndDropTarget // audio files can be dropped onto the tracks
@@ -84,7 +85,10 @@ public:
 
     // Editing (called by MainComponent's keyboard shortcuts)
     void splitAtPlayhead();      // Ctrl+T / S
-    void deleteSelectedRegion(); // Delete / Backspace
+    void deleteSelectedRegion(); // Delete / Backspace (all of them, if several are selected)
+    void selectAllRegions();     // Ctrl+A
+    void clearGroup();           // Esc: when several regions are selected, select none
+    bool hasGroup() const { return ! selectedGroup.empty(); }
     void copySelectedRegion();      // Ctrl+C
     void pasteAtPlayhead();         // Ctrl+V: onto the selected track (Piano regions: onto the Piano)
     void duplicateSelectedRegion(); // Ctrl+D: a copy straight after the original
@@ -358,7 +362,19 @@ private:
     std::optional<DropTarget> dropHighlight;
 
     // Selecting and dragging regions
-    int selectedRegionId = 0;            // 0 = none
+    int selectedRegionId = 0;            // 0 = none (change it with selectOnly or selectGroup)
+    RegionGroup::Ids selectedGroup;              // several selected regions (Ctrl+A, Shift+click): 2 or more, or empty
+    void selectOnly (int regionId);
+    void selectGroup (RegionGroup::Ids ids);
+    bool isInGroup (int regionId) const  { return selectedGroup.count (regionId) > 0; }
+    bool isSelected (int regionId) const { return regionId == selectedRegionId || isInGroup (regionId); }
+    int getRegionIdAt (juce::Point<int> position) const;      // 0 = no region there
+    bool groupMouseDown (const juce::MouseEvent& event);      // true = it was for the group
+    void dragGroup (const juce::MouseEvent& event);
+    void endGroupDrag (const juce::MouseEvent& event);
+    void splitGroupAtPlayhead (double playhead);
+    bool isDraggingGroup = false;
+    double groupShift = 0.0;             // how far the group has been dragged, in beats
     bool isDraggingRegion = false;
     int draggingTrack = 0;               // an audio track, or an instrument track (negative, see TrackLayout)
     int draggingRegionId = 0;

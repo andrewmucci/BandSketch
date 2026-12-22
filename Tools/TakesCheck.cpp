@@ -5,6 +5,7 @@
 
 #include "../Source/AudioTrack.h"
 #include "../Source/ClipPreview.h"
+#include "../Source/RegionGroup.h"
 #include "../Source/SongShape.h"
 #include "../Source/Transport.h"
 #include <iostream>
@@ -290,6 +291,58 @@ int main()
         check (t.getPreviousBar (0.0, false) == 0.0, "never before the start");
         t.timeSigNumerator = 6; t.timeSigDenominator = 8;
         check (t.getNextBar (0.0) == 3.0, "and in 6/8");
+    }
+
+    std::cout << "Sliding several regions at once:\n";
+    {
+        using namespace RegionGroup;
+        check (getShift (7.8, 0.0, 1.0) == 8.0 && getShift (7.8, 0.0, 0.0) == 7.8, "it moves by whole grid steps (or freely, with Alt)");
+        check (getShift (-9.0, 5.3, 1.0) == -5.0 && getShift (-9.0, 5.3, 0.0) == -5.3, "it stops at the start of the song");
+
+        AudioRegion first, b, c;
+        for (auto* region : { &first, &b, &c }) { region->clip = makeClip (4.0, 0); region->length = (juce::int64) (4 * spb); }
+        first.startBeat = 0.0; b.startBeat = 4.03; c.startBeat = 20.0;
+        const auto place = [] (const auto& regions, const auto& region) { return AudioTrack::placeOnTop (regions, region, bpm); };
+
+        auto moved = settle (slide (std::vector<AudioRegion> { first, b, c }, { first.id, b.id, c.id }, 8.0), { first.id, b.id, c.id }, place);
+        check (moved.size() == 3 && moved[0].startBeat == 8.0 && std::abs (moved[1].startBeat - 12.03) < 1e-9 && moved[2].startBeat == 28.0,
+               "everything: each region keeps its own timing");
+
+        // first and b slide onto c: c is trimmed, first and b aren't touched (even where they overlap a hair).
+        b.startBeat = 3.9999;
+        moved = settle (slide (std::vector<AudioRegion> { first, b, c }, { first.id, b.id }, 14.0), { first.id, b.id }, place);
+        bool whole = true;
+        double cStart = 0.0;
+        for (const auto& region : moved)
+            if (region.id == first.id || region.id == b.id) whole = whole && region.length == (juce::int64) (4 * spb);
+            else                                        cStart = region.startBeat;
+        check (moved.size() == 3 && whole && std::abs (cStart - 21.9999) < 1e-3, "some of them: what they land on is trimmed, never each other");
+
+        MidiRegion m, n;
+        m.startBeat = 0.0; n.startBeat = 4.0;
+        const auto notes = settle (slide (std::vector<MidiRegion> { m, n }, { m.id, n.id }, 8.0), { m.id, n.id },
+                                   [] (const auto& regions, const auto& region) { return MidiTrack::placeOnTop (regions, region); });
+        check (notes.size() == 2 && notes[0].startBeat == 8.0 && notes[1].startBeat == 12.0, "instrument regions too");
+
+        // The volume curve comes along.
+        const AutomationPoints points { { 2.0, 1.0f }, { 5.0, 0.5f }, { 30.0, 0.2f } };
+        auto curve = slideAutomation (points, { { 0.0, 4.0, true }, { 4.0, 8.0, true } }, 8.0);
+        check (curve.size() == 3 && curve[0].beat == 10.0 && curve[1].beat == 13.0 && curve[2].beat == 38.0, "every volume point moves with the song");
+        curve = slideAutomation (points, { { 0.0, 4.0, false }, { 4.0, 8.0, true } }, 8.0);
+        check (curve.size() == 3 && curve[0].beat == 2.0 && curve[1].beat == 13.0 && curve[2].beat == 38.0, "only part of it: points stay with their region");
+        curve = slideAutomation (points, { { 4.0, 8.0, true } }, -4.0);
+        check (curve.size() == 3 && curve[0].beat == 0.0 && std::abs (curve[0].value - AutomationCurve::valueAt (points, 4.0)) < 1e-6 && curve[1].beat == 1.0,
+               "sliding back to the start keeps the level it starts at");
+        check (slideAutomation (points, { { 0.0, 8.0, false } }, 8.0)[0].beat == 2.0, "a track that isn't moving keeps its curve");
+
+        // Cutting, then sliding the second half.
+        first.startBeat = 0.0; first.clipOffset = 0; first.fadeIn = 100; first.fadeOut = 200;
+        const auto right = cut (first, 1.5, spb);
+        check (right && first.length == 36000 && right->clipOffset == 36000 && right->length == 60000 && right->startBeat == 1.5
+                && first.fadeIn == 100 && first.fadeOut == 0 && right->fadeIn == 0 && right->fadeOut == 200, "a cut loses nothing, and the fades stay at the ends");
+        check (! cut (first, 1.5, spb) && ! cut (m, 0.0) && ! cut (m, 4.0), "no cut at a region's very edge");
+        const auto rest = cut (m, 1.0);
+        check (rest && m.length == 1.0 && rest->startBeat == 1.0 && rest->contentOffset == 1.0 && rest->length == 3.0, "instrument regions cut the same way");
     }
 
     std::cout << "Playing one moment of a recording by itself:\n";

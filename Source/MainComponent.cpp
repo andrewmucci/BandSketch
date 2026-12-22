@@ -1427,6 +1427,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (key == juce::KeyPress ('0', ctrlKey, 0))  { setInterfaceSize (1.0f); return true; }
     }
     if (key == juce::KeyPress::escapeKey && mixCheckPanel.isVisible()) { closeMixCheck(); return true; }
+    if (key == juce::KeyPress::escapeKey && tracksBody.hasGroup()) { tracksBody.clearGroup(); return true; }
     if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
     if (key == juce::KeyPress ('t'))              { showTuner (! tunerShown); return true; }
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
@@ -1460,6 +1461,14 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     const auto ctrl = juce::ModifierKeys::ctrlModifier;
     const auto ctrlShift = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier;
     if (key == juce::KeyPress ('z', ctrl, 0))     { tracksBody.undo(); return true; }
+
+    // Select everything (only where you can see it).
+    if (key == juce::KeyPress ('a', ctrl, 0))
+    {
+        if (! showingMixer)
+            tracksBody.selectAllRegions();
+        return true;
+    }
 
     // Copy / paste / duplicate the selected region.
     if (key == juce::KeyPress ('c', ctrl, 0))     { tracksBody.copySelectedRegion();      return true; }
@@ -2739,6 +2748,7 @@ void MainComponent::showMixer (bool shouldShow)
     {
         updateMixerStrips();
         mixer.refresh();
+        tracksBody.clearGroup(); // (so Delete can't remove a whole selection you can't see)
     }
 
     mixer.setVisible (showingMixer);
