@@ -89,6 +89,10 @@ public:
     void selectAllRegions();     // Ctrl+A
     void clearGroup();           // Esc: when several regions are selected, select none
     bool hasGroup() const { return ! selectedGroup.empty(); }
+
+    // The "All tracks" triangle: is every track compact, and make them all compact (or open).
+    bool areAllTracksFolded() const;
+    void setAllTracksFolded (bool shouldBeFolded);
     void copySelectedRegion();      // Ctrl+C
     void pasteAtPlayhead();         // Ctrl+V: onto the selected track (Piano regions: onto the Piano)
     void duplicateSelectedRegion(); // Ctrl+D: a copy straight after the original
@@ -399,6 +403,7 @@ private:
     float yToAutomationValue (juce::Rectangle<int> lane, float y) const;
     int findAutomationPointAt (int track, juce::Point<int> position) const; // or -1
     double automationBeatAt (const juce::MouseEvent& event) const;
+    bool isOnRegionEdgeOverAutomation (const juce::MouseEvent& event) const; // (edges can be dragged even there)
     bool automationMouseDown (const juce::MouseEvent& event); // true = it was for the automation
     void dragAutomationPoint (const juce::MouseEvent& event);
     void deleteAutomationPoint (int track, int pointIndex);

@@ -31,7 +31,7 @@ TrackHeaderComponent::TrackHeaderComponent()
     // Automation (a view, not a mix control, so it sits up by the name) and record-arm.
     addAndMakeVisible (automationButton);
     automationButton.setColours (Theme::warning, Theme::textMuted, juce::Colour (0xff1a1a1a));
-    automationButton.setTooltip ("Automation: draw how this track's volume changes over time");
+    automationButton.setTooltip ("Show or hide the volume line, to draw how this track's volume changes. Your changes play either way.");
     addAndMakeVisible (armButton);
     armButton.setColours (Theme::record, Theme::record.withAlpha (0.55f), juce::Colours::white);
     armButton.setTooltip ("Record on this track (or click anywhere on the header)");
@@ -264,6 +264,15 @@ void TrackHeaderComponent::finishRenaming (bool keepNewName)
 
     if (keepNewName && newName.isNotEmpty() && onRename)
         onRename (newName);
+}
+
+void TrackHeaderComponent::setHasAutomation (bool hasVolumeChanges)
+{
+    if (hasAutomation == hasVolumeChanges)
+        return;
+    hasAutomation = hasVolumeChanges;
+    automationButton.setColours (Theme::warning, hasAutomation ? Theme::warning : Theme::textMuted, juce::Colour (0xff1a1a1a));
+    automationButton.repaint();
 }
 
 void TrackHeaderComponent::setFolded (bool shouldBeFolded)

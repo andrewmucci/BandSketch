@@ -124,6 +124,12 @@ MainComponent::MainComponent()
 
     // --- Timeline: the ruler, and the tracks inside a scrolling viewport ---
     addAndMakeVisible (ruler);
+    addAndMakeVisible (foldAllButton);
+    foldAllButton.onClick = [this]
+    {
+        tracksBody.setAllTracksFolded (! tracksBody.areAllTracksFolded());
+        foldAllButton.setFolded (tracksBody.areAllTracksFolded());
+    };
     addAndMakeVisible (tracksViewport);
     tracksViewport.setViewedComponent (&tracksBody, false); // false = we own tracksBody, not the viewport
     tracksViewport.setScrollBarsShown (true, false);         // vertical scrolling only
@@ -1512,6 +1518,7 @@ void MainComponent::timerCallback()
         track.sfz.collectGarbage();
     tracksBody.updateInstrumentHeaders();
     tracksBody.updateHeaderStates();
+    foldAllButton.setFolded (tracksBody.areAllTracksFolded());
     liveInstrumentIndex = tracksBody.getLiveInstrumentIndex();
 
     // The meter and tuner listen to the record track's input.
@@ -2756,7 +2763,7 @@ void MainComponent::showMixer (bool shouldShow)
     updateQuantizeControls(); // (they give up their row to the song strip in a small window)
     if (showingMixer)
         updateSongStrip();
-    for (auto* timelinePart : std::initializer_list<juce::Component*> { &ruler, &tracksViewport, &timelineScrollBar, &zoomFitButton })
+    for (auto* timelinePart : std::initializer_list<juce::Component*> { &ruler, &foldAllButton, &tracksViewport, &timelineScrollBar, &zoomFitButton })
         timelinePart->setVisible (! showingMixer);
 }
 
@@ -3385,6 +3392,7 @@ void MainComponent::resized()
         mixer.setBounds (area);
     }
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
+    foldAllButton.setBounds (area.getX() + FoldAllButton::left, area.getY(), FoldAllButton::width, TrackLayout::rulerHeight);
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)
                          .withTrimmedLeft (TrackLayout::laneLeft)
                          .withWidth (tracksWidth - TrackLayout::laneLeft));

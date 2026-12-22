@@ -3,6 +3,25 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.14 (22 December 2026): Slide your whole song
+
+- **Select everything and slide it:** press Ctrl+A, then drag any region. Every track moves
+  together and stays lined up, volume automation included. Handy for making room for an
+  intro when a song starts right away.
+- **Pick just some regions:** Shift+click (or Ctrl+click) them, then drag or delete them
+  together. Esc clears the selection.
+- **Open a gap in the middle of a song:** press Ctrl+A, put the playhead where you want
+  the gap, press S, then drag everything after it to the right.
+- **All tracks triangle:** the new triangle above your track names makes every track
+  compact, so about twice as many fit on the screen. Click it again to open them all.
+- **Draw a lead-in:** drag the left edge of a drum or keyboard region to the left to add
+  empty space in front of it, ready for new notes. Region edges can now be dragged while
+  a track's volume line is showing, too.
+- **Clearer volume automation:** the automation button only shows or hides the volume line;
+  your changes always play. Its icon now stays yellow while a track has hidden changes, and
+  lines stay out of the way when you open a song.
+- **Fixed:** Ctrl+Z now undoes changes to volume automation.
+
 ## 1.13 (21 December 2026): Move through your song while you mix
 
 - **Song strip in the Mixer:** your whole song in one slim strip above the faders. Click

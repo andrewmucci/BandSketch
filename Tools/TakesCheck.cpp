@@ -345,6 +345,29 @@ int main()
         check (rest && m.length == 1.0 && rest->startBeat == 1.0 && rest->contentOffset == 1.0 && rest->length == 3.0, "instrument regions cut the same way");
     }
 
+    std::cout << "Stretching an instrument region to the left:\n";
+    {
+        MidiRegion region;
+        region.startBeat = 8.0; region.length = 8.0; region.contentOffset = 1.0;
+        region.notes = std::make_shared<const MidiNotes> (MidiNotes { { 36, 100, 1.0, 0.25 }, { 38, 100, 3.0, 0.25 } });
+        const auto original = region;
+        const auto sameNotes = [&]
+        {
+            for (size_t i = 0; i < region.notes->size(); ++i)
+                if (std::abs (region.getNoteStart ((*region.notes)[i]) - original.getNoteStart ((*original.notes)[i])) > 1e-9)
+                    return false;
+            return region.notes->size() == original.notes->size();
+        };
+        check (region.getFurthestLeft() == 8.0, "all the way to the start of the song");
+        region.moveLeftEdge (-8.0);
+        check (region.startBeat == 0.0 && region.length == 16.0 && region.contentOffset == 0.0 && sameNotes(), "empty space in front, and every note stays put");
+        region.moveLeftEdge (8.0);
+        check (region.startBeat == 8.0 && region.length == 8.0 && sameNotes(), "and back again");
+        check (original.notes->front().startBeat == 1.0, "the original (for undo, and copies) isn't changed");
+        region = original; region.numTakes = 2; region.takeSpacing = 8.0;
+        check (region.getFurthestLeft() == 1.0, "with several takes: only as far as the recording goes");
+    }
+
     std::cout << "Playing one moment of a recording by itself:\n";
     {
         ClipPreview preview;

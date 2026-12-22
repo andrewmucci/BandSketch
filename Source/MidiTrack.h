@@ -66,6 +66,27 @@ struct MidiRegion
 
     double getEndBeat() const { return startBeat + length; }
 
+    // Dragging the left edge: every note stays where it is in time. Past the start of
+    // the recording you get empty space, to draw a lead-in in. (Not with several takes:
+    // the space before a take is the end of the one before it.)
+    double getFurthestLeft() const { return numTakes > 1 ? juce::jmin (contentOffset, startBeat) : startBeat; } // in beats
+    void moveLeftEdge (double shift) // + = later (shorter), - = earlier (longer)
+    {
+        startBeat += shift;
+        length -= shift;
+        contentOffset += shift;
+        if (contentOffset < 0.0)
+        {
+            MidiNotes later;
+            if (notes != nullptr)
+                later = *notes;
+            for (auto& note : later)
+                note.startBeat -= contentOffset;
+            notes = std::make_shared<const MidiNotes> (std::move (later));
+            contentOffset = 0.0;
+        }
+    }
+
     // Where a note actually starts on the timeline, after quantizing.
     double getNoteStart (const MidiNote& note) const
     {

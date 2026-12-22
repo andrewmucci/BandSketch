@@ -616,6 +616,7 @@ void TracksComponent::updateHeaderStates()
         if (recording && track == recordTrackIndex && instrumentTracks[i].folded)
             setFolded (track, false); // recording on a folded track? Open it, so you can see the take
         header.setSilenced (isSilenced (track));
+        header.setHasAutomation (instrumentTracks[i].volumeAutomation.isActive());
     }
     for (int i = 0; i < audioTracks.size(); ++i)
     {
@@ -624,6 +625,7 @@ void TracksComponent::updateHeaderStates()
         if (recording && i == recordTrackIndex && audioTracks[i].folded)
             setFolded (i, false); // recording on a folded track? Open it, so you can see the take
         header.setSilenced (isSilenced (i));
+        header.setHasAutomation (audioTracks[i].volumeAutomation.isActive());
         header.setShowsHint (! audioTracks[i].hasRegions()); // (not getRegions: that would hold up the audio)
     }
 }
@@ -796,14 +798,14 @@ void TracksComponent::setSongTracks (const SongState& song)
     for (const auto& loaded : song.instrumentTracks)
         instruments.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                                  loaded.smartControls, loaded.instrument, loaded.regions, loaded.colour, loaded.pan,
-                                 loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.drummer, loaded.folded });
+                                 loaded.volumeAutomation, false /* its line starts hidden, but it plays */, loaded.drummer, loaded.folded });
     setAllInstrumentTracks (instruments);
 
     std::vector<TrackState> tracks;
     for (const auto& loaded : song.tracks)
         tracks.push_back ({ nextTrackId++, loaded.name, loaded.volume, loaded.muted, loaded.soloed,
                             loaded.smartControls, loaded.regions, loaded.colour, loaded.pan,
-                            loaded.volumeAutomation, ! loaded.volumeAutomation.empty(), loaded.inputChannel, loaded.folded,
+                            loaded.volumeAutomation, false /* its line starts hidden, but it plays */, loaded.inputChannel, loaded.folded,
                             loaded.pitchCorrection, loaded.pitchLimitToKey });
 
     if (tracks.empty()) // (a song always has at least one audio track)
@@ -1219,6 +1221,22 @@ void TracksComponent::setFolded (int track, bool shouldBeFolded)
     updateLayout();
     repaint();
     notifySongChanged(); // (saved with the song)
+}
+
+// (The track being recorded always stays open, so you can see the take: it doesn't count.)
+bool TracksComponent::areAllTracksFolded() const
+{
+    for (int row = 0; row < getNumRows(); ++row)
+        if (const int track = getTrackOnRow (row); ! isFolded (track) && ! (transport.isRecording && track == recordTrackIndex))
+            return false;
+    return true;
+}
+
+void TracksComponent::setAllTracksFolded (bool shouldBeFolded)
+{
+    for (int row = 0; row < getNumRows(); ++row)
+        if (const int track = getTrackOnRow (row); ! (transport.isRecording && track == recordTrackIndex))
+            setFolded (track, shouldBeFolded);
 }
 
 int TracksComponent::getRowOf (int track) const
@@ -1717,7 +1735,7 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     if (groupMouseDown (event))
         return; // (Shift+click, or a click on one of several selected regions)
 
-    if (automationMouseDown (event))
+    if (! isOnRegionEdgeOverAutomation (event) && automationMouseDown (event))
         return; // (a lane showing automation: clicks edit the curve, not the regions)
 
     // Right-click a loop-recorded region: pick one of its takes.
@@ -1797,7 +1815,8 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
         isDraggingRegion = true;
         draggingTrack = hit->track;
         draggingRegionId = hit->region.id;
-        const auto fadeHandle = getFadeHandleAt (hit->track, hit->region, event.getPosition());
+        const auto fadeHandle = isAutomationShown (hit->track) ? std::nullopt // (they're hidden then)
+                                                               : getFadeHandleAt (hit->track, hit->region, event.getPosition());
         dragMode = fadeHandle ? *fadeHandle : getDragModeAt (getRegionBounds (hit->track, hit->region), event.getPosition());
         regionBeforeDrag = hit->region;
         snapshotBeforeDrag = takeSnapshot();
@@ -1914,12 +1933,10 @@ void TracksComponent::dragMidiRegion (const juce::MouseEvent& event)
     else if (dragMode == DragMode::trimStart)
     {
         // Move the left edge, keeping every note where it is in time.
-        const double shift = juce::jlimit (-juce::jmin (before.contentOffset, before.startBeat), // not before the recording, or bar 1
+        const double shift = juce::jlimit (-before.getFurthestLeft(), // not before bar 1
                                            before.length - minimumLength,
                                            snapped (before.startBeat + dragBeats) - before.startBeat);
-        changed.startBeat = before.startBeat + shift;
-        changed.contentOffset = before.contentOffset + shift;
-        changed.length = before.length - shift;
+        changed.moveLeftEdge (shift);
     }
 
     if (changed.startBeat != before.startBeat || changed.length != before.length)
@@ -2357,7 +2374,8 @@ void TracksComponent::mouseMove (const juce::MouseEvent& event)
     }
 
     // Over a lane showing automation: a + pointer (click adds a point), or a hand over a point.
-    if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack)
+    // (At a region's edge: <->, because there a drag still trims or stretches it.)
+    if (const int track = getAutomationTrackAt (event.getPosition()); track != noTrack && ! isOnRegionEdgeOverAutomation (event))
     {
         const int point = findAutomationPointAt (track, event.getPosition());
         setMouseCursor (point >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::CrosshairCursor);
@@ -3133,6 +3151,25 @@ double TracksComponent::automationBeatAt (const juce::MouseEvent& event) const
     if (! event.mods.isAltDown())
         beat = view.snap (beat, transport.getQuarterNotesPerClick());
     return juce::jmax (0.0, beat);
+}
+
+bool TracksComponent::isOnRegionEdgeOverAutomation (const juce::MouseEvent& event) const
+{
+    const auto position = event.getPosition();
+    const int track = getAutomationTrackAt (position);
+    if (track == noTrack || event.mods.isPopupMenu() || findAutomationPointAt (track, position) >= 0)
+        return false; // (a volume point right on the edge wins)
+
+    std::optional<juce::Rectangle<float>> box;
+    if (const auto midiHit = findMidiRegionAt (position))
+        box = getMidiRegionBounds (midiHit->index, midiHit->region);
+    else if (const auto hit = findRegionAt (position))
+        box = getRegionBounds (hit->track, hit->region);
+    if (! box)
+        return false;
+
+    const auto mode = getDragModeAt (*box, position);
+    return mode == DragMode::trimStart || mode == DragMode::trimEnd;
 }
 
 bool TracksComponent::automationMouseDown (const juce::MouseEvent& event)

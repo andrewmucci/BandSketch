@@ -25,6 +25,7 @@
 #include "MidiExport.h"
 #include "MixerComponent.h"
 #include "SongStrip.h"
+#include "FoldAllButton.h"
 #include "RulerComponent.h"
 #include "TracksComponent.h"
 #include "TransportControls.h"
@@ -340,6 +341,7 @@ private:
     // --- UI ---
     TimelineView timelineView; // the zoom level, shared by the ruler and the tracks
     RulerComponent ruler { transport, timelineView };
+    FoldAllButton foldAllButton; // the "All tracks" triangle, left of the ruler
     TracksComponent tracksBody { transport, timelineView, audioTracks, recorder, instrumentTracks, midiRecorder };
     juce::Viewport tracksViewport; // scrolls tracksBody up and down
     juce::TooltipWindow tooltipWindow { this, 500 }; // shows the tooltips (after half a second's hover)

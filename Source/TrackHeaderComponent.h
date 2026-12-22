@@ -36,6 +36,10 @@ public:
     // Folding: the arrow next to the name folds the track to half height
     // (name, Mute, Solo and record only).
     void setFolded (bool shouldBeFolded);
+
+    // Does the track have volume automation? Then its button's icon is yellow even while
+    // the line is hidden, so you can tell the changes are still there (and playing).
+    void setHasAutomation (bool hasVolumeChanges);
     std::function<void()> onFoldClicked;
     void mouseDoubleClick (const juce::MouseEvent& event) override;
 
@@ -71,6 +75,7 @@ private:
     bool showsMeter = true;
     float meterLevel = 0.0f;
     bool folded = false;
+    bool hasAutomation = false;
     bool pressedFoldArrow = false; // (then dragging doesn't move the track)
     static constexpr int foldArrowWidth = 18; // the arrow sits between the meter and the name
     juce::Rectangle<int> foldArrowArea() const { return { contentLeft - 4, 8, foldArrowWidth + 4, 24 }; }
