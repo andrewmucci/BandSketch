@@ -237,6 +237,16 @@ void MixerComponent::refresh()
         masterStrip->refresh();
 }
 
+void MixerComponent::showStrip (int position)
+{
+    if (position < 0 || position >= (int) strips.size())
+        return;
+    const auto strip = strips[(size_t) position]->getBounds();
+    const int left = viewport.getViewPositionX(), width = viewport.getViewWidth();
+    if (strip.getX() < left || strip.getRight() > left + width)
+        viewport.setViewPosition (juce::jmax (0, strip.getX() - stripGap), 0);
+}
+
 void MixerComponent::paint (juce::Graphics& g)
 {
     g.setColour (Theme::surface);

@@ -3,7 +3,7 @@
 #include "MidiExport.h"
 #include "Loudness.h"
 #include "MixCheck.h"
-#include "MixCheckPanel.h"
+#include <optional>
 #include "Mp3Writer.h"
 
 MainComponent::MainComponent()
@@ -164,6 +164,12 @@ MainComponent::MainComponent()
     mixerButton.setWantsKeyboardFocus (false);
     mixerButton.setTooltip ("Switch between the tracks and the mixer (X)");
     mixerButton.onClick = [this] { showMixer (! showingMixer); };
+
+    // "Check my mix": a list beside the tracks (hidden until you ask for it).
+    addChildComponent (mixCheckPanel);
+    mixCheckPanel.onAction = [this] (const MixCheck::Finding& finding) { followMixCheckFinding (finding); };
+    mixCheckPanel.onCheckAgain = [this] { checkMyMix(); };
+    mixCheckPanel.onClose = [this] { closeMixCheck(); };
 
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
@@ -1052,6 +1058,7 @@ void MainComponent::markSongChanged()
         return;
 
     songChangedSinceAutosave = true;
+    changedSinceMixCheck = true;
     if (hasUnsavedChanges)
         return;
 
@@ -1135,6 +1142,7 @@ void MainComponent::newSong()
 
 void MainComponent::applySong (const SongState& song)
 {
+    closeMixCheck(); // (it was about the other song)
     fitWholeSong = true; // a song opens showing all of it
     // Setting the controls below triggers their "changed" callbacks, which would
     // mark the song as unsaved. Opening a song isn't a change, so we pause that.
@@ -1374,6 +1382,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
                                                       { step (-1); return true; }
         if (key == juce::KeyPress ('0', ctrlKey, 0))  { setInterfaceSize (1.0f); return true; }
     }
+    if (key == juce::KeyPress::escapeKey && mixCheckPanel.isVisible()) { closeMixCheck(); return true; }
     if (key == juce::KeyPress ('b'))              { showSmartControlsPanel (! smartControlsShown); return true; }
     if (key == juce::KeyPress ('t'))              { showTuner (! tunerShown); return true; }
     if (key == juce::KeyPress::spaceKey)          { togglePlay();   return true; } // true = "we handled this key"
@@ -1453,6 +1462,8 @@ void MainComponent::timerCallback()
     updateSmartControls();
     updatePitchCorrection();
     updateKeySuggestion();
+    if (mixCheckPanel.isVisible() && ++mixCheckTicks % 6 == 0) // (5 times a second)
+        mixCheckPanel.refresh (describeSongForMixCheck (nullptr), changedSinceMixCheck);
     drummerPanel.setFillsLoop (tracksBody.willFillLoop());
     if (pianoRoll.isVisible())
         pianoRoll.repaint(); // (the playhead, and any change to the notes)
@@ -1623,45 +1634,7 @@ void MainComponent::checkMyMix()
         std::vector<MixCheck::Finding> findings;
     };
     auto job = std::make_shared<Job>();
-    job->song.hasKey = SongKey::isSet (transport.songKey.load());
-    job->song.sampleRate = currentSampleRate;
-
-    for (int index = 0; index < instrumentTracks.size(); ++index)
-    {
-        auto& track = instrumentTracks[index];
-        MixCheck::Track info;
-        info.id = TrackLayout::instrumentTrack (index);
-        info.name = track.name;
-        info.hasParts = ! track.midi.getRegions().empty();
-        info.volume = track.volume.load();
-        info.hasVolumeAutomation = track.volumeAutomation.isActive();
-        info.muted = track.midi.muted.load();
-        info.soloed = track.midi.soloed.load();
-        job->song.tracks.push_back (info);
-    }
-    for (int index = 0; index < audioTracks.size(); ++index)
-    {
-        auto& track = audioTracks[index];
-        MixCheck::Track info;
-        info.id = index;
-        info.name = track.name;
-        info.isRecorded = true;
-        info.volume = track.volume.load();
-        info.hasVolumeAutomation = track.volumeAutomation.isActive();
-        info.muted = track.muted.load();
-        info.soloed = track.soloed.load();
-        info.pitchCorrection = track.pitchCorrection.load();
-        info.limitToKey = track.pitchLimitToKey.load();
-        for (const auto& region : track.getRegions())
-        {
-            if (region.clip == nullptr)
-                continue;
-            info.hasParts = true;
-            job->clips.push_back (region.clip);
-            info.recordings.push_back ({ region.name, &region.clip->audio, region.clipOffset, region.length });
-        }
-        job->song.tracks.push_back (info);
-    }
+    job->song = describeSongForMixCheck (&job->clips);
 
     juce::Component::SafePointer<MainComponent> safeThis (this);
     backgroundJob = std::make_unique<BackgroundJob> ("Checking your mix...",
@@ -1692,43 +1665,102 @@ void MainComponent::checkMyMix()
     backgroundJob->launchThread();
 }
 
+// The song's tracks and settings, for MixCheck. With `clips` it includes the
+// recordings (kept alive by `clips`); without, just the quick things.
+MixCheck::Song MainComponent::describeSongForMixCheck (std::vector<std::shared_ptr<const AudioClip>>* clips)
+{
+    MixCheck::Song song;
+    song.hasKey = SongKey::isSet (transport.songKey.load());
+    song.sampleRate = currentSampleRate;
+
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+    {
+        auto& track = instrumentTracks[index];
+        MixCheck::Track info;
+        info.id = track.id;
+        info.name = track.name;
+        info.hasParts = ! track.midi.getRegions().empty();
+        info.volume = track.volume.load();
+        info.hasVolumeAutomation = track.volumeAutomation.isActive();
+        info.muted = track.midi.muted.load();
+        info.soloed = track.midi.soloed.load();
+        song.tracks.push_back (info);
+    }
+    for (int index = 0; index < audioTracks.size(); ++index)
+    {
+        auto& track = audioTracks[index];
+        MixCheck::Track info;
+        info.id = track.id;
+        info.name = track.name;
+        info.isRecorded = true;
+        info.hasParts = track.hasRegions();
+        info.volume = track.volume.load();
+        info.hasVolumeAutomation = track.volumeAutomation.isActive();
+        info.muted = track.muted.load();
+        info.soloed = track.soloed.load();
+        info.pitchCorrection = track.pitchCorrection.load();
+        info.limitToKey = track.pitchLimitToKey.load();
+        if (clips != nullptr)
+            for (const auto& region : track.getRegions())
+            {
+                if (region.clip == nullptr)
+                    continue;
+                clips->push_back (region.clip);
+                info.recordings.push_back ({ region.name, &region.clip->audio, region.clipOffset, region.length });
+            }
+        song.tracks.push_back (info);
+    }
+    return song;
+}
+
 void MainComponent::showMixCheckResults (std::vector<MixCheck::Finding> findings)
 {
-    juce::Component::SafePointer<MainComponent> safeThis (this);
-    auto onAction = [safeThis] (const MixCheck::Finding& finding)
+    changedSinceMixCheck = false;
+    mixCheckPanel.setFindings (std::move (findings));
+    mixCheckPanel.setVisible (true);
+    resized(); // the tracks make room for it
+}
+
+void MainComponent::closeMixCheck()
+{
+    if (! mixCheckPanel.isVisible())
+        return;
+    mixCheckPanel.setVisible (false);
+    resized();
+    grabKeyboardFocus();
+}
+
+// A finding's button in the Check My Mix panel.
+void MainComponent::followMixCheckFinding (const MixCheck::Finding& finding)
+{
+    if (finding.aboutKey)
     {
-        if (safeThis == nullptr)
-            return;
-        if (finding.aboutKey)
-            safeThis->suggestSongKey();
-        else if (finding.trackId != -1)
-        {
-            const bool isAudio = ! TrackLayout::isInstrumentTrack (finding.trackId);
-            const bool stillThere = isAudio ? finding.trackId < safeThis->audioTracks.size()
-                                            : TrackLayout::instrumentIndex (finding.trackId) < safeThis->instrumentTracks.size();
-            if (stillThere)
-            {
-                safeThis->tracksBody.setRecordTrack (finding.trackId);
+        suggestSongKey();
+        return;
+    }
 
-                // Scrolled out of sight? Bring it into view.
-                auto& viewport = safeThis->tracksViewport;
-                const auto row = safeThis->tracksBody.getTrackRowBounds (finding.trackId);
-                const int top = viewport.getViewPositionY(), height = viewport.getViewHeight();
-                if (row.getY() < top || row.getBottom() > top + height)
-                    viewport.setViewPosition (viewport.getViewPositionX(), juce::jmax (0, row.getY() - 12));
-            }
-        }
-    };
+    // Where is that track now? (Tracks may have come or gone since the check.)
+    std::optional<int> trackNumber;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        if (instrumentTracks[index].id == finding.trackId)
+            trackNumber = TrackLayout::instrumentTrack (index);
+    for (int index = 0; index < audioTracks.size(); ++index)
+        if (audioTracks[index].id == finding.trackId)
+            trackNumber = index;
+    if (! trackNumber.has_value())
+        return;
 
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (new MixCheckPanel (std::move (findings), std::move (onAction)));
-    options.dialogTitle = "Check My Mix";
-    options.dialogBackgroundColour = Theme::background;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.componentToCentreAround = this;
-    options.launchAsync();
+    tracksBody.setRecordTrack (*trackNumber);
+
+    // Out of sight? Scroll to it, in the mixer...
+    const auto order = tracksBody.getTrackOrder();
+    mixer.showStrip ((int) std::distance (order.begin(), std::find (order.begin(), order.end(), *trackNumber)));
+
+    // ...and in the tracks.
+    const auto row = tracksBody.getTrackRowBounds (*trackNumber);
+    const int top = tracksViewport.getViewPositionY(), height = tracksViewport.getViewHeight();
+    if (row.getY() < top || row.getBottom() > top + height)
+        tracksViewport.setViewPosition (tracksViewport.getViewPositionX(), juce::jmax (0, row.getY() - 12));
 }
 
 void MainComponent::chooseMidiFileAndWrite (const juce::String& title, const juce::String& suggestedName,
@@ -3051,6 +3083,12 @@ void MainComponent::resized()
     regionRow.removeFromLeft (8);
     strengthMenu.setBounds (regionRow.removeFromLeft (150));
     area.removeFromTop (8);
+    if (mixCheckPanel.isVisible()) // Check My Mix: down the right side
+    {
+        const int panelWidth = juce::jlimit (MixCheckPanel::minimumWidth, MixCheckPanel::preferredWidth, area.getWidth() / 3);
+        mixCheckPanel.setBounds (area.removeFromRight (panelWidth));
+        area.removeFromRight (12);
+    }
     mixer.setBounds (area); // (the mixer takes the whole timeline area when it's showing)
     const int tracksWidth = area.getWidth() - tracksViewport.getScrollBarThickness(); // leave room for the scrollbar
     ruler.setBounds (area.removeFromTop (TrackLayout::rulerHeight)

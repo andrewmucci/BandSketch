@@ -164,6 +164,43 @@ int main (int argc, char* argv[])
         check (findings.front().kind == Kind::problem, "problems come first");
         check (find (findings, "Nothing to fix") == nullptr, "not \"Nothing to fix\" when there is");
 
+        // Working through the list: things are ticked off as they're fixed.
+        const auto isFixed = [&findings] (const juce::String& title, const MixCheck::Song& now)
+        {
+            const auto* finding = find (findings, title);
+            return finding != nullptr && MixCheck::getStatus (*finding, now).fixed;
+        };
+        MixCheck::Song now = song;
+        now.mix = nullptr;
+        for (auto& t : now.tracks)
+            t.recordings.clear(); // (the quick look has no audio)
+        bool noneFixed = true;
+        for (const auto& f : findings)
+            noneFixed = noneFixed && ! MixCheck::getStatus (f, now).fixed;
+        check (noneFixed, "nothing changed yet: nothing is ticked off");
+
+        now.tracks[3].volume = 0.02f; // Keys: up a bit, but still very low
+        check (! isFixed ("\"Keys\" is turned almost", now)
+                   && MixCheck::getStatus (*find (findings, "\"Keys\" is turned almost"), now).detail.contains ("-34.0 dB"),
+               "a fader moved, but still too low: not ticked off, and it shows the new level");
+        now.tracks[3].muted = true;
+        check (! isFixed ("\"Keys\" is turned almost", now), "muting it doesn't count as fixing it");
+        now.tracks[3].muted = false;
+        now.tracks[3].volume = 0.5f;
+        now.tracks[4].muted = false;
+        check (isFixed ("\"Keys\" is turned almost", now) && isFixed ("\"Guitar\" is muted", now), "turned up and unmuted: both ticked off");
+        check (MixCheck::getStatus (*find (findings, "\"Keys\" is turned almost"), now).detail.contains ("now at -6.0 dB"), "...and it says where the fader is now");
+        check (! isFixed ("Set your song's key", now), "the key isn't ticked off yet...");
+        now.hasKey = true;
+        check (isFixed ("Set your song's key", now), "...until the song has one");
+        check (! isFixed ("was recorded too loud", now) && ! isFixed ("quieter than songs on Spotify", now),
+               "recordings and loudness wait for another listen");
+        std::swap (now.tracks[0], now.tracks[4]);
+        now.tracks[0].muted = true; // Guitar, now first
+        check (! isFixed ("\"Guitar\" is muted", now), "undone (and the tracks moved): back on the list, on the right track");
+        now.tracks.erase (now.tracks.begin());
+        check (isFixed ("\"Guitar\" is muted", now), "a deleted track's finding is ticked off");
+
         // The same song with a key, nothing muted, loud and clean.
         auto loudMix = tones (10.0, { { 80.0, 0.3f }, { 300.0, 0.3f }, { 1000.0, 0.25f }, { 5000.0, 0.08f } });
         song.mix = &loudMix;
@@ -181,6 +218,9 @@ int main (int argc, char* argv[])
         song.tracks[1].soloed = true;
         const auto solo = MixCheck::check (song);
         check (find (solo, "Solo is on") != nullptr && find (solo, "Solo is on")->kind == Kind::problem, "solo on: a problem");
+        const bool openWhileOn = ! MixCheck::getStatus (*find (solo, "Solo is on"), song).fixed;
+        song.tracks[1].soloed = false;
+        check (openWhileOn && MixCheck::getStatus (*find (solo, "Solo is on"), song).fixed, "...ticked off when it's turned off");
 
         // Over the top.
         auto hot = tones (4.0, { { 100.0, 0.9f }, { 500.0, 0.6f } });

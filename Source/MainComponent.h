@@ -32,6 +32,7 @@
 #include "SongFile.h"
 #include "KeyFinder.h"
 #include "MixCheck.h"
+#include "MixCheckPanel.h"
 #include <thread>
 
 class MainComponent : public juce::AudioAppComponent,   // a Component that also owns an audio device
@@ -286,8 +287,15 @@ private:
     bool renderSong (juce::AudioBuffer<float>& song, ExportResult& result, juce::ThreadWithProgressWindow& job, double progressShare);
     // "Check my mix" (Ctrl+M): renders the song like an export (nothing is saved),
     // looks for clipped recordings, quiet tracks, a missing key and an unbalanced
-    // mix (see MixCheck.h), and lists what to fix.
+    // mix (see MixCheck.h), and lists what to fix in a panel beside the tracks. The
+    // panel stays open while you work, and ticks things off as you fix them.
     void checkMyMix();
+    MixCheck::Song describeSongForMixCheck (std::vector<std::shared_ptr<const AudioClip>>* clips);
+    void followMixCheckFinding (const MixCheck::Finding& finding);
+    void closeMixCheck();
+    MixCheckPanel mixCheckPanel;
+    bool changedSinceMixCheck = false; // the song was edited since the last check
+    int mixCheckTicks = 0;
     void showMixCheckResults (std::vector<MixCheck::Finding> findings);
     juce::SpinLock engineLock; // Export holds it; the audio thread plays silence meanwhile
     void mixTracks (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,

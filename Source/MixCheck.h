@@ -12,7 +12,8 @@
 //
 // It's measurements, not guesswork or AI, and it all happens on your computer.
 // It only reads: nothing is changed. MainComponent fills in a Song (the mix is
-// rendered exactly like an export) and shows the findings.
+// rendered exactly like an export) and shows the findings in a panel beside the
+// tracks, which ticks them off as you fix them (see getStatus).
 //
 // Only needs JUCE's audio basics, so Tools/MixCheckCheck can test it.
 
@@ -32,7 +33,7 @@ namespace MixCheck
 
     struct Track
     {
-        int id = 0;                    // handed back in a Finding, so the window can show the track
+        int id = 0;                    // the track's own ID, handed back in a Finding (never its position, which can change)
         juce::String name;
         bool isRecorded = false;       // an audio track (voice, guitar...) rather than an instrument
         bool hasParts = false;         // has regions to play
@@ -59,11 +60,22 @@ namespace MixCheck
         juce::String title;   // one short line: what's wrong (or right)
         juce::String detail;  // why it matters and what to do
         int trackId = -1;     // the track it's about (-1 = the whole song)
-        bool aboutKey = false; // "set the song's key": the window can point at KEY
+        bool aboutKey = false; // "set the song's key": the panel can suggest one
+
+        // What it depends on, for what can be ticked off without listening again.
+        enum class Topic { needsAnotherListen, muted, soloed, faderDown, key };
+        Topic topic = Topic::needsAnotherListen;
     };
 
     // Problems first, then tips, then what's good.
     std::vector<Finding> check (const Song& song);
+
+    // Is a finding still true for the song as it is now? Quick (it only looks at
+    // faders, buttons and the key), so the panel can ask while you work. Recordings
+    // and the mix need another check(), so those stay as they are.
+    // `songNow` needs no recordings or mix.
+    struct Status { bool fixed = false; juce::String detail; }; // detail: brought up to date
+    Status getStatus (const Finding& finding, const Song& songNow);
 
     // The measurements, for the check tool and for tuning the thresholds.
     struct Clipping { int places = 0; float peak = 0.0f; }; // places: separate moments that hit the top

@@ -35,6 +35,8 @@ public:
 
     void refresh(); // show the current settings and levels
 
+    void showStrip (int position); // scrolls the position-th track's strip into view
+
     std::function<void()> onChanged; // you moved a fader, knob or button
 
     void paint (juce::Graphics& g) override;

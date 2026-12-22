@@ -20,6 +20,29 @@ namespace
             return names.joinIntoString ({});
         return names.joinIntoString (", ", 0, names.size() - 1) + " and " + names[names.size() - 1];
     }
+
+    double getFaderDb (const MixCheck::Track& track) { return juce::Decibels::gainToDecibels (track.volume, -100.0f); }
+
+    bool isFaderDown (const MixCheck::Track& track)
+    {
+        return track.hasParts && ! track.muted && ! track.hasVolumeAutomation && getFaderDb (track) < MixCheck::quietFaderDb;
+    }
+
+    juce::String faderDownDetail (const MixCheck::Track& track)
+    {
+        const auto level = getFaderDb (track) <= -100.0 ? juce::String ("all the way down") : "at " + db (getFaderDb (track));
+        return "Its fader is " + level + ", so it's very hard to hear. If that's not on purpose, turn it up.";
+    }
+
+    // Tracks whose Pitch Correction follows the song's key (once it has one).
+    juce::StringArray getTracksFollowingKey (const MixCheck::Song& song)
+    {
+        juce::StringArray names;
+        for (const auto& track : song.tracks)
+            if (track.isRecorded && track.hasParts && track.pitchCorrection > 0.01f && track.limitToKey)
+                names.add (quoted (track.name));
+        return names;
+    }
 }
 
 MixCheck::Clipping MixCheck::findClipping (const Recording& recording)
@@ -123,9 +146,10 @@ MixCheck::Balance MixCheck::measureBalance (const juce::AudioBuffer<float>& mix,
 std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
 {
     std::vector<Finding> findings;
-    const auto add = [&findings] (Kind kind, const juce::String& title, const juce::String& detail, int trackId = -1)
+    const auto add = [&findings] (Kind kind, const juce::String& title, const juce::String& detail, int trackId = -1,
+                                 Finding::Topic topic = Finding::Topic::needsAnotherListen)
     {
-        findings.push_back ({ kind, title, detail, trackId });
+        findings.push_back ({ kind, title, detail, trackId, false, topic });
     };
 
     const bool anyParts = std::any_of (song.tracks.begin(), song.tracks.end(), [] (const Track& t) { return t.hasParts; });
@@ -143,12 +167,12 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
     if (! soloed.isEmpty())
         add (Kind::problem, "Solo is on",
              "Only " + nameList (soloed) + (soloed.size() == 1 ? " is" : " are") + " heard, so the rest of your song is left out of the "
-             "export. Click S again to turn Solo off.");
+             "export. Click S again to turn Solo off.", -1, Finding::Topic::soloed);
 
     for (const auto& track : song.tracks)
         if (track.muted && track.hasParts && soloed.isEmpty())
             add (Kind::tip, quoted (track.name) + " is muted",
-                 "It won't be in your export. If that's not on purpose, click M on the track to bring it back.", track.id);
+                 "It won't be in your export. If that's not on purpose, click M on the track to bring it back.", track.id, Finding::Topic::muted);
 
     // ---- Each recording: too loud (clipped) or very quiet ----
     for (const auto& track : song.tracks)
@@ -172,8 +196,7 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
             }
         }
 
-        const auto faderDb = juce::Decibels::gainToDecibels (track.volume, -100.0f);
-        const bool faderLow = ! track.muted && ! track.hasVolumeAutomation && faderDb < quietFaderDb;
+        const bool faderLow = isFaderDown (track);
 
         if (places >= clippedPlacesForProblem)
         {
@@ -198,25 +221,19 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
 
         if (faderLow && places < clippedPlacesForProblem)
             add (Kind::tip, quoted (track.name) + " is turned almost all the way down",
-                 "Its fader is at " + db (faderDb) + ", so it's very hard to hear. If that's not on purpose, move it up in the Mixer.", track.id);
+                 faderDownDetail (track), track.id, Finding::Topic::faderDown);
     }
 
     // Instrument tracks turned almost all the way down.
     for (const auto& track : song.tracks)
     {
-        if (track.isRecorded || ! track.hasParts || track.muted || track.hasVolumeAutomation)
-            continue;
-        const auto faderDb = juce::Decibels::gainToDecibels (track.volume, -100.0f);
-        if (faderDb < quietFaderDb)
+        if (! track.isRecorded && isFaderDown (track))
             add (Kind::tip, quoted (track.name) + " is turned almost all the way down",
-                 "Its fader is at " + db (faderDb) + ", so it's very hard to hear. If that's not on purpose, move it up in the Mixer.", track.id);
+                 faderDownDetail (track), track.id, Finding::Topic::faderDown);
     }
 
     // ---- Pitch Correction and the song's key ----
-    juce::StringArray correcting;
-    for (const auto& track : song.tracks)
-        if (track.isRecorded && track.hasParts && track.pitchCorrection > 0.01f && track.limitToKey)
-            correcting.add (quoted (track.name));
+    const auto correcting = getTracksFollowingKey (song);
     if (! correcting.isEmpty())
     {
         if (! song.hasKey)
@@ -226,6 +243,7 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
                               "the nearest of all 12 notes, sharps and flats included. Click KEY at the top and pick your key (or let "
                               "BandSketch suggest it), and it'll only use the notes that belong in your song." };
             finding.aboutKey = true;
+            finding.topic = Finding::Topic::key;
             findings.push_back (finding);
         }
         else
@@ -293,4 +311,52 @@ std::vector<MixCheck::Finding> MixCheck::check (const Song& song)
 
     std::stable_sort (findings.begin(), findings.end(), [] (const Finding& a, const Finding& b) { return (int) a.kind < (int) b.kind; });
     return findings;
+}
+
+MixCheck::Status MixCheck::getStatus (const Finding& finding, const Song& songNow)
+{
+    Status status { false, finding.detail };
+
+    const Track* track = nullptr;
+    if (finding.trackId != -1)
+    {
+        for (const auto& t : songNow.tracks)
+            if (t.id == finding.trackId)
+                track = &t;
+        if (track == nullptr) // you deleted the track (undo brings it, and the finding, back)
+        {
+            status.fixed = true;
+            return status;
+        }
+    }
+
+    switch (finding.topic)
+    {
+        case Finding::Topic::needsAnotherListen:
+            break;
+
+        case Finding::Topic::muted:
+            status.fixed = track != nullptr && (! track->muted || ! track->hasParts);
+            if (status.fixed && track->hasParts)
+                status.detail = "It's back in your song.";
+            break;
+
+        case Finding::Topic::soloed:
+            status.fixed = std::none_of (songNow.tracks.begin(), songNow.tracks.end(), [] (const Track& t) { return t.soloed; });
+            break;
+
+        case Finding::Topic::faderDown:
+            // (Muting it doesn't count: that's not turning it up.)
+            status.fixed = track != nullptr && (! track->hasParts || track->hasVolumeAutomation || getFaderDb (*track) >= quietFaderDb);
+            if (track != nullptr && ! status.fixed)
+                status.detail = faderDownDetail (*track);
+            else if (track != nullptr && track->hasParts && ! track->hasVolumeAutomation)
+                status.detail = "Its fader is now at " + db (getFaderDb (*track)) + ".";
+            break;
+
+        case Finding::Topic::key:
+            status.fixed = songNow.hasKey || getTracksFollowingKey (songNow).isEmpty();
+            break;
+    }
+    return status;
 }
