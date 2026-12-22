@@ -102,7 +102,8 @@ void DrumMachine808::allNotesOff()
         voice.active = false;
 }
 
-void DrumMachine808::render (juce::AudioBuffer<float>& output, int startSample, int numSamples, const juce::MidiBuffer& midi)
+void DrumMachine808::render (juce::AudioBuffer<float>& output, int startSample, int numSamples, const juce::MidiBuffer& midi,
+                             int onlyDrum, float level)
 {
     // Each drum starts on the exact sample its key was hit.
     auto nextEvent = midi.begin();
@@ -114,7 +115,7 @@ void DrumMachine808::render (juce::AudioBuffer<float>& output, int startSample, 
         {
             const auto message = (*nextEvent).getMessage();
             if (message.isNoteOn())
-                if (const int drum = drumForNote (message.getNoteNumber()); drum >= 0)
+                if (const int drum = drumForNote (message.getNoteNumber()); drum >= 0 && (onlyDrum < 0 || drum == onlyDrum))
                     hit (drum, message.getVelocity());
             ++nextEvent;
         }
@@ -149,7 +150,7 @@ void DrumMachine808::render (juce::AudioBuffer<float>& output, int startSample, 
         // snare and crash together) are rounded off instead of clipping harshly.
         sample = std::tanh (sample * 0.8f * sound.gain);
         for (int channel = 0; channel < numChannels; ++channel)
-            output.addSample (channel, startSample + i, sample);
+            output.addSample (channel, startSample + i, sample * level);
     }
     // (Drums are "one-shots": letting go of a key doesn't stop them.)
 }

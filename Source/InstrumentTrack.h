@@ -77,6 +77,10 @@ struct InstrumentTrack
     enum BuiltIn { simpleKeysSound, bass808Sound, drumsSound, sfzSound };
     std::atomic<int> builtIn { simpleKeysSound };
 
+    // The Acoustic Kit has no recorded cowbell, so it borrows the drum machine's.
+    std::atomic<bool> borrowsCowbell { false };
+    static constexpr float borrowedCowbellLevel = 0.42f; // just under the recorded snare, like on the 808 kit (see KitCheck)
+
     std::atomic<float> volume { 0.8f };
     std::atomic<float> pan { 0.0f }; // -1 = left, 0 = centre, +1 = right
     TrackAutomation volumeAutomation; // the volume curve (see Automation.h)

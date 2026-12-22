@@ -555,6 +555,7 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
     const bool isDrums = InstrumentTrack::isDrumKit (choice);
     if (isDrums)
         track.drums.setKit (InstrumentTrack::drumKitOf (choice));
+    track.borrowsCowbell = choice == InstrumentTrack::builtInAcousticKit;
     track.builtIn = choice == InstrumentTrack::builtIn808 ? InstrumentTrack::bass808Sound
                   : isDrums                               ? InstrumentTrack::drumsSound
                                                           : InstrumentTrack::simpleKeysSound;

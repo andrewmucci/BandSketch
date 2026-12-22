@@ -29,7 +29,9 @@ class DrumMachine808
 {
 public:
     void prepare (double newSampleRate);
-    void render (juce::AudioBuffer<float>& output, int startSample, int numSamples, const juce::MidiBuffer& midi);
+    // onlyDrum: play just that drum and ignore the others (-1 = all of them), at this level.
+    void render (juce::AudioBuffer<float>& output, int startSample, int numSamples, const juce::MidiBuffer& midi,
+                 int onlyDrum = -1, float level = 1.0f);
     void allNotesOff();
 
     enum Kit { kit808, kitDance, kitLoFi, kitTrap, numKits };

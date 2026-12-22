@@ -64,11 +64,12 @@ KeyboardPanel::Drum KeyboardPanel::getDrum (int key) const
             case 'j': return { 59, "Ride 2", DrumPicture::ride2 };
             case 'k': return { 52, "China", DrumPicture::china };
             case 'l': return { 57, "Crash 2", DrumPicture::crash2 };
-            case 'e': return { 51, "Ride", DrumPicture::ride };
+            case 'e': if (sound == Sound::acousticKit) break; // (its Ride is on the first page, so here's the Cowbell)
+                      return { 51, "Ride", DrumPicture::ride };
             default:  break;
         }
 
-    if (sound == Sound::acousticKit)
+    if (sound == Sound::acousticKit && ! (moreDrums && k.letter == 'e'))
         switch (k.letter)
         {
             case 'd': return { 40, "Snare 2", DrumPicture::snare2 };

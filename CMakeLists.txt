@@ -295,6 +295,25 @@ target_link_libraries(SongFileCheck
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# KitCheck: a developer tool (not shipped). Plays every drum on every kit and checks
+# that none is silent. Build and run it with:
+#   cmake --build build --config Release --target KitCheck
+juce_add_console_app(KitCheck PRODUCT_NAME "KitCheck")
+set_target_properties(KitCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(KitCheck PRIVATE Tools/KitCheck.cpp Source/MidiTrack.cpp Source/TrackEffects.cpp Source/DrumGroove.cpp
+    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/DrumMachine808.cpp)
+target_compile_features(KitCheck PRIVATE cxx_std_20)
+target_compile_definitions(KitCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(KitCheck
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_audio_utils
+        juce::juce_dsp
+        sfizz::static
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # ExportCheck: a developer tool (not shipped). Checks the loudness meter,
 # "Make it louder", and MP3 writing. Build and run it with:
 #   cmake --build build --config Release --target ExportCheck

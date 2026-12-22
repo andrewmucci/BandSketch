@@ -778,6 +778,10 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
             else
                 track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
         }
+        else if (track.borrowsCowbell.load())
+            track.drums.render (trackBuffer, 0, numSamples, trackMidi, DrumMachine808::cowbell, InstrumentTrack::borrowedCowbellLevel);
+        else
+            track.drums.allNotesOff(); // (you changed kits: don't leave half a cowbell for later)
 
         if (engine != track.lastEngine)
         {

@@ -21,7 +21,7 @@ class KeyboardPanel : public juce::Component
 public:
     enum class Sound { none, keys, bass,
                        drums,        // the built-in electronic kits: 11 sounds, all on the keys at once
-                       acousticKit,  // the recorded kit: no clap or cowbell, but more cymbals and toms
+                       acousticKit,  // the recorded kit: no clap, but a second snare and more cymbals and toms
                        otherKit };   // a kit you added: the standard drum notes
 
     KeyboardPanel();
