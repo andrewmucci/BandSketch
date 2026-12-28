@@ -19,8 +19,7 @@ const std::array<KeyboardPanel::Key, 17> KeyboardPanel::keys {{
 
 KeyboardPanel::KeyboardPanel()
 {
-    sounding.fill (-1);
-    for (auto* b : { &doneButton, &octaveDown, &octaveUp })
+    for (auto* b : { &doneButton, &octaveDown, &octaveUp, &notesButton, &chordsButton })
     {
         addAndMakeVisible (b);
         b->setWantsKeyboardFocus (false);
@@ -29,7 +28,36 @@ KeyboardPanel::KeyboardPanel()
     doneButton.onClick = [this] { if (onClose) onClose(); };
     octaveDown.onClick = [this] { moveOctave (-1); };
     octaveUp.onClick = [this] { moveOctave (1); };
+    notesButton.setTooltip ("Every key plays one note");
+    chordsButton.setTooltip ("Every key plays a whole chord that fits your song's key");
+    notesButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+    chordsButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    for (auto* b : { &notesButton, &chordsButton })
+        b->setColour (juce::TextButton::buttonOnColourId, Theme::accent);
+    notesButton.setToggleState (true, juce::dontSendNotification);
+    notesButton.onClick = [this] { setChordMode (false); };
+    chordsButton.onClick = [this] { setChordMode (true); };
     setTrack (Sound::keys, {});
+}
+
+void KeyboardPanel::setChordMode (bool shouldPlayChords)
+{
+    releaseAll();
+    chordMode = shouldPlayChords;
+    notesButton.setToggleState (! chordMode, juce::dontSendNotification);
+    chordsButton.setToggleState (chordMode, juce::dontSendNotification);
+    moveOctave (0); // (chords have fewer octaves)
+}
+
+void KeyboardPanel::setSongKey (int key)
+{
+    if (key == songKey)
+        return;
+    if (showsChords())
+        releaseAll();
+    songKey = key;
+    chords = ChordPads::getChords (key);
+    repaint();
 }
 
 void KeyboardPanel::setTrack (Sound newSound, const juce::String& name)
@@ -47,6 +75,8 @@ void KeyboardPanel::setTrack (Sound newSound, const juce::String& name)
     const bool canMove = sound == Sound::keys || sound == Sound::bass || hasMoreDrums();
     octaveDown.setVisible (canMove);
     octaveUp.setVisible (canMove);
+    notesButton.setVisible (canPlayChords());
+    chordsButton.setVisible (canPlayChords());
     octaveDown.setTooltip (isDrums() ? "The main drum sounds (Z)" : "Lower notes (Z)");
     octaveUp.setTooltip (isDrums() ? "More drum sounds (X)" : "Higher notes (X)");
     repaint();
@@ -81,11 +111,25 @@ KeyboardPanel::Drum KeyboardPanel::getDrum (int key) const
     return { k.drumNote, k.drumName, k.picture };
 }
 
-int KeyboardPanel::getNote (int key) const
+int KeyboardPanel::getChordPad (int key) const
+{
+    static const juce::String letters ("asdfgh");
+    return letters.indexOfChar (keys[(size_t) key].letter);
+}
+
+std::vector<int> KeyboardPanel::getNotes (int key) const
 {
     if (sound == Sound::none)
-        return -1;
-    return isDrums() ? getDrum (key).note : baseNote + keys[(size_t) key].semitone;
+        return {};
+    if (showsChords())
+    {
+        const int pad = getChordPad (key);
+        return pad < 0                 ? std::vector<int>()
+             : sound == Sound::bass    ? ChordPads::getBassNote (chords[(size_t) pad], baseNote)
+                                       : ChordPads::getNotes (chords[(size_t) pad], baseNote);
+    }
+    const int note = isDrums() ? getDrum (key).note : baseNote + keys[(size_t) key].semitone;
+    return note < 0 ? std::vector<int>() : std::vector<int> { note };
 }
 
 //==============================================================================
@@ -142,16 +186,14 @@ void KeyboardPanel::playWithMouse (int key)
 
 void KeyboardPanel::refresh (int key)
 {
-    auto& playing = sounding[(size_t) key];
     const bool held = typed[(size_t) key] || mouseKey == key;
-    if (held == (playing >= 0))
+    if (held == sounding.isDown (key))
         return;
 
-    // (Let go of the note it's really playing, even if the octave has changed since.)
-    const int note = held ? getNote (key) : playing;
-    playing = held ? note : -1;
-    if (note >= 0 && onNote)
-        onNote (note, held ? velocity : 0);
+    // (It lets go of the notes it's really playing, even if the octave has changed since.)
+    const auto send = [this] (int note, bool on) { if (onNote) onNote (note, on ? velocity : 0); };
+    if (held) sounding.press (key, getNotes (key), send);
+    else      sounding.release (key, send);
     repaint();
 }
 
@@ -165,7 +207,8 @@ void KeyboardPanel::moveOctave (int direction)
     }
     if (sound == Sound::none)
         return;
-    baseNote = juce::jlimit (24, 96, baseNote + 12 * direction);
+    baseNote = showsChords() ? juce::jlimit (ChordPads::lowestBase, ChordPads::highestBase, baseNote + 12 * direction)
+                             : juce::jlimit (24, 96, baseNote + 12 * direction);
     repaint();
 }
 
@@ -176,6 +219,13 @@ juce::Rectangle<float> KeyboardPanel::getKeyBounds (int key) const
 {
     auto area = getLocalBounds().withTrimmedLeft (titleWidth).withTrimmedRight (buttonWidth).reduced (0, 14).toFloat();
     const auto& k = keys[(size_t) key];
+
+    if (showsChords())
+    {
+        const int pad = getChordPad (key);
+        const float width = area.getWidth() / (float) ChordPads::numPads;
+        return pad < 0 ? juce::Rectangle<float>() : area.withX (area.getX() + (float) pad * width).withWidth (width).reduced (3.0f, 2.0f);
+    }
 
     if (isDrums())
     {
@@ -203,7 +253,7 @@ int KeyboardPanel::findKeyAt (juce::Point<float> position) const
 {
     for (const bool black : { true, false }) // (the black keys are on top)
         for (int i = 0; i < (int) keys.size(); ++i)
-            if (keys[(size_t) i].black == black && getNote (i) >= 0 && getKeyBounds (i).contains (position))
+            if (keys[(size_t) i].black == black && ! getNotes (i).empty() && getKeyBounds (i).contains (position))
                 return i;
     return -1;
 }
@@ -213,6 +263,9 @@ void KeyboardPanel::resized()
     doneButton.setBounds (getLocalBounds().removeFromRight (buttonWidth).withSizeKeepingCentre (90, 32));
     octaveDown.setBounds (20, getHeight() - 44, 34, 28);
     octaveUp.setBounds (titleWidth - 64, getHeight() - 44, 34, 28);
+    auto modes = juce::Rectangle<int> (20, 64, titleWidth - 50, 28);
+    notesButton.setBounds (modes.removeFromLeft (modes.getWidth() / 2));
+    chordsButton.setBounds (modes);
 }
 
 void KeyboardPanel::paint (juce::Graphics& g)
@@ -224,7 +277,10 @@ void KeyboardPanel::paint (juce::Graphics& g)
     title.removeFromTop (14);
     g.setColour (Theme::textMuted);
     g.setFont (juce::FontOptions (Theme::textCaption));
-    g.drawText ("COMPUTER KEYBOARD", title.removeFromTop (18), juce::Justification::centredLeft);
+    const auto caption = ! showsChords()            ? juce::String ("COMPUTER KEYBOARD")
+                       : SongKey::isSet (songKey)   ? "CHORDS IN " + SongKey::rootName (songKey) + (SongKey::isMinor (songKey) ? " MINOR" : " MAJOR")
+                                                    : juce::String ("CHORDS IN C (NO KEY SET)");
+    g.drawText (caption, title.removeFromTop (18), juce::Justification::centredLeft);
     g.setColour (Theme::text);
     g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
     g.drawText (sound == Sound::none ? "Add a drum or keyboard track" : trackName, title.removeFromTop (26), juce::Justification::centredLeft);
@@ -241,20 +297,32 @@ void KeyboardPanel::paint (juce::Graphics& g)
         for (int i = 0; i < (int) keys.size(); ++i)
         {
             const auto& k = keys[(size_t) i];
-            if (k.black != black || getNote (i) < 0)
+            if (k.black != black || getNotes (i).empty())
                 continue;
 
             const auto box = getKeyBounds (i);
-            const bool down = sounding[(size_t) i] >= 0;
-            const bool dark = drums || black;
-            g.setColour (down ? Theme::accent : drums ? Theme::raised : black ? Theme::well : juce::Colour (0xffd9dbe0));
+            const bool down = sounding.isDown (i);
+            const bool dark = drums || showsChords() || black;
+            g.setColour (down ? Theme::accent : drums || showsChords() ? Theme::raised : black ? Theme::well : juce::Colour (0xffd9dbe0));
             g.fillRoundedRectangle (box, Theme::radiusSmall);
 
             const auto letter = juce::String::charToString ((juce::juce_wchar) k.letter).toUpperCase();
             g.setColour (down || dark ? Theme::text : juce::Colour (0xff1a1a1a));
             g.setFont (juce::FontOptions (Theme::textTitle, juce::Font::bold));
             auto text = box.toNearestInt().reduced (2, 6);
-            if (drums)
+            if (showsChords())
+            {
+                const auto& chord = chords[(size_t) getChordPad (i)];
+                g.drawText (letter, text.removeFromBottom (24), juce::Justification::centred);
+                g.setColour (down ? Theme::text : Theme::textMuted);
+                g.setFont (juce::FontOptions (Theme::textSmall));
+                g.drawText (sound == Sound::bass ? chord.noteNames[0] // (just the root: see getNotes)
+                                                 : chord.noteNames[0] + "   " + chord.noteNames[1] + "   " + chord.noteNames[2], text.removeFromBottom (24), juce::Justification::centred);
+                g.setColour (Theme::text);
+                g.setFont (juce::FontOptions (30.0f, juce::Font::bold));
+                g.drawText (chord.name, text, juce::Justification::centred);
+            }
+            else if (drums)
             {
                 const auto drum = getDrum (i);
                 auto name = text.removeFromBottom (18), letterRow = text.removeFromBottom (20);

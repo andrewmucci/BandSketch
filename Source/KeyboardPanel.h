@@ -4,6 +4,8 @@
 //
 //   Keyboard tracks: A S D F... are the white keys, W E T Y U... the black ones.
 //                    Z and X go an octave down or up.
+//                    Or switch to Chords: A to H each play a whole chord that fits the
+//                    song's key (see ChordPads.h).
 //   Drum tracks:     A = kick, S = snare, F and G = hi-hats... X shows more sounds, on
 //                    kits that have them (Z goes back).
 //
@@ -14,6 +16,7 @@
 #include <array>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "ChordPads.h"
 #include "DrumPictures.h"
 
 class KeyboardPanel : public juce::Component
@@ -30,6 +33,7 @@ public:
     std::function<void()> onClose;
 
     void setTrack (Sound sound, const juce::String& trackName); // the track you're playing (cheap if it's the same)
+    void setSongKey (int key); // for the chords (as in KeyFinder.h; cheap if it's the same)
 
     // From the window's keyPressed: true = this key belongs to the panel, so it mustn't
     // also be a shortcut (S would split a region...).
@@ -56,7 +60,11 @@ private:
     Drum getDrum (int key) const;                    // what this key plays on a drum track (note -1 = nothing)
     bool isDrums() const        { return sound == Sound::drums || sound == Sound::acousticKit || sound == Sound::otherKit; }
     bool hasMoreDrums() const   { return sound == Sound::acousticKit || sound == Sound::otherKit; }
-    int getNote (int key) const;                     // -1 = does nothing on this track
+    bool canPlayChords() const  { return sound == Sound::keys || sound == Sound::bass; }
+    bool showsChords() const    { return chordMode && canPlayChords(); }
+    void setChordMode (bool shouldPlayChords);
+    int getChordPad (int key) const;                 // which chord this key plays (-1 = none)
+    std::vector<int> getNotes (int key) const;       // empty = does nothing on this track
     juce::Rectangle<float> getKeyBounds (int key) const;
     int findKeyAt (juce::Point<float> position) const;
     void playWithMouse (int key);
@@ -66,10 +74,14 @@ private:
     Sound sound = Sound::none;
     juce::String trackName;
     int baseNote = 60;                               // what A plays (60 = middle C)
+    bool chordMode = false;                          // Chords, not Notes (kept while you go to other tracks)
+    int songKey = SongKey::notSet;
+    std::array<ChordPads::Chord, ChordPads::numPads> chords = ChordPads::getChords (SongKey::notSet);
     bool moreDrums = false;                          // showing the second set of drum sounds
     std::array<bool, 17> typed {};                   // held on the keyboard
-    std::array<int, 17> sounding;                    // the note each key is playing, or -1
+    ChordPads::HeldNotes sounding;                   // the notes each key is playing
     int mouseKey = -1;
 
     juce::TextButton doneButton { "Done" }, octaveDown { "-" }, octaveUp { "+" };
+    juce::TextButton notesButton { "Notes" }, chordsButton { "Chords" };
 };

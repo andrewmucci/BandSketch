@@ -295,6 +295,21 @@ target_link_libraries(SongFileCheck
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# ChordPadsCheck: a developer tool (not shipped). Checks the Keyboard panel's chord
+# pads in every key. Build and run it with:
+#   cmake --build build --config Release --target ChordPadsCheck
+juce_add_console_app(ChordPadsCheck PRODUCT_NAME "ChordPadsCheck")
+set_target_properties(ChordPadsCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(ChordPadsCheck PRIVATE Tools/ChordPadsCheck.cpp)
+target_compile_features(ChordPadsCheck PRIVATE cxx_std_20)
+target_compile_definitions(ChordPadsCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ChordPadsCheck
+    PRIVATE
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # KitCheck: a developer tool (not shipped). Plays every drum on every kit and checks
 # that none is silent. Build and run it with:
 #   cmake --build build --config Release --target KitCheck

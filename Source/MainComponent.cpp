@@ -1640,6 +1640,7 @@ void MainComponent::updateKeyboardPanel()
         return;
     if (! hasKeyboardFocus (true))
         keyboardPanel.releaseAll(); // (another window is in front: we won't hear you let go)
+    keyboardPanel.setSongKey (transport.songKey.load());
 
     const int index = tracksBody.getLiveInstrumentIndex();
     if (index < 0 || index >= instrumentTracks.size())
