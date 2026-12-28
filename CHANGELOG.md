@@ -3,6 +3,19 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.18 (28 December 2026): Play whole chords with one key
+
+- **Chord pads:** click **Play keys** (or press K), then **Chords**, and six of your letter
+  keys (A S D F G H) each play a whole chord. Set your song's key and the chords are ones
+  that fit it, so you don't need to know any music theory. With no key set, you get the
+  chords in C. On a bass, each pad plays the chord's low note.
+- **Three new instruments:** **Electric Piano**, **Soft Pad** (long, warm chords that sit
+  behind a song) and **Synth Bass**. Pick them from the instrument menu on a keyboard track.
+  They're made by BandSketch itself, so they hardly add to the download.
+- **Fixed:** the Cowbell on the Acoustic Kit was silent. Now you can hear it.
+- **Good to know:** the new instruments are louder than the recorded piano. If you use them
+  together, turn them down with their volume sliders.
+
 ## 1.17 (22 December 2026): Add harmonies to your singing
 
 - **Add Harmony:** right-click a vocal recording and choose **Add Harmony**, then High, Low,

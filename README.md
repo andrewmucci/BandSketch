@@ -25,9 +25,11 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Built-in tuner:** click **Tuner** (or press T), pluck a string, and it turns green
   when you're in tune.
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
-  Simple Keys or an 808 bass, then fix the notes in the **Piano Roll**.
+  Electric Piano, Soft Pad, Simple Keys, Synth Bass or an 808 bass, then fix the notes in the **Piano Roll**.
 - **No MIDI keyboard?** Click **Play drums** or **Play keys** (or press K) and use your
   computer's letter keys. Every drum has its own little picture.
+- **Chord pads:** switch the on-screen keys to **Chords** and one letter key plays a whole
+  chord that fits your song's key.
 - **Build a beat in layers:** turn the loop on, and each time around adds to your drums or
   keys instead of replacing them. Then right-click and **Repeat to End of Song**.
 - **The Drummer:** pick a style (Rock, Pop, Hip-Hop, Funk, Ballad, Dance, Shuffle)
