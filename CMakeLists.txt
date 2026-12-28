@@ -71,6 +71,7 @@ target_sources(BandSketch PRIVATE
     Source/SmartControlsPanel.cpp
     Source/AudioImport.cpp
     Source/Bass808.cpp
+    Source/ElectronicSynths.cpp
     Source/DrumMachine808.cpp
     Source/DrumGroove.cpp
     Source/DrummerPanel.cpp
@@ -282,7 +283,7 @@ juce_add_console_app(SongFileCheck PRODUCT_NAME "SongFileCheck")
 set_target_properties(SongFileCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
 target_sources(SongFileCheck PRIVATE Tools/SongFileCheck.cpp Source/SongFile.cpp Source/AudioTrack.cpp Source/MidiTrack.cpp
     Source/KeyFinder.cpp Source/TrackEffects.cpp Source/PitchCorrector.cpp Source/PitchDetector.cpp Source/DrumGroove.cpp
-    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/DrumMachine808.cpp)
+    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/ElectronicSynths.cpp Source/DrumMachine808.cpp)
 target_compile_features(SongFileCheck PRIVATE cxx_std_20)
 target_compile_definitions(SongFileCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(SongFileCheck
@@ -316,10 +317,29 @@ target_link_libraries(ChordPadsCheck
 juce_add_console_app(KitCheck PRODUCT_NAME "KitCheck")
 set_target_properties(KitCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
 target_sources(KitCheck PRIVATE Tools/KitCheck.cpp Source/MidiTrack.cpp Source/TrackEffects.cpp Source/DrumGroove.cpp
-    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/DrumMachine808.cpp)
+    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/ElectronicSynths.cpp Source/DrumMachine808.cpp)
 target_compile_features(KitCheck PRIVATE cxx_std_20)
 target_compile_definitions(KitCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(KitCheck
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_audio_utils
+        juce::juce_dsp
+        sfizz::static
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# SynthCheck: a developer tool (not shipped). Plays the built-in synths and checks
+# that they're in tune, clean and evenly loud. Build and run it with:
+#   cmake --build build --config Release --target SynthCheck
+juce_add_console_app(SynthCheck PRODUCT_NAME "SynthCheck")
+set_target_properties(SynthCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(SynthCheck PRIVATE Tools/SynthCheck.cpp Source/MidiTrack.cpp Source/TrackEffects.cpp Source/DrumGroove.cpp
+    Source/SfzInstrument.cpp Source/SimpleKeysSynth.cpp Source/Bass808.cpp Source/ElectronicSynths.cpp Source/DrumMachine808.cpp)
+target_compile_features(SynthCheck PRIVATE cxx_std_20)
+target_compile_definitions(SynthCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(SynthCheck
     PRIVATE
         juce::juce_audio_formats
         juce::juce_audio_utils

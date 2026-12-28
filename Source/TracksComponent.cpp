@@ -401,7 +401,11 @@ void TracksComponent::refreshInstrumentMenus()
     const auto heading = [] (const juce::String& text) { return Entry { text, {}, true }; };
 
     // --- Keyboard instruments ---
-    std::vector<Entry> keyboard { { "Simple Keys (built-in)", {} }, { "808 Bass (built-in)", InstrumentTrack::builtIn808 } };
+    std::vector<Entry> keyboard { { "Simple Keys (built-in)", {} },
+                                  { "Electric Piano (built-in)", InstrumentTrack::builtInElectricPiano },
+                                  { "Soft Pad (built-in)", InstrumentTrack::builtInSoftPad },
+                                  { "808 Bass (built-in)", InstrumentTrack::builtIn808 },
+                                  { "Synth Bass (built-in)", InstrumentTrack::builtInSynthBass } };
     std::map<juce::String, std::pair<juce::String, juce::File>> groups; // group -> (its name in the menu, the file listed)
     const auto groupOf = [] (const juce::File& file)
     {
@@ -535,7 +539,7 @@ juce::File TracksComponent::getInstrumentFile (const juce::String& choice) const
     if (choice.startsWith (InstrumentTrack::songSamplerPrefix))
         return getSongSamplersFolder ? getSongSamplersFolder().getChildFile (choice.fromFirstOccurrenceOf (":", false, false))
                                      : juce::File();
-    if (choice == InstrumentTrack::builtIn808 || InstrumentTrack::isDrumKit (choice))
+    if (InstrumentTrack::builtInOf (choice) != InstrumentTrack::simpleKeysSound)
         return {};
     return SongFile::instrumentFromText (choice);
 }
@@ -556,11 +560,9 @@ void TracksComponent::chooseInstrument (int index, const juce::String& choice, b
     if (isDrums)
         track.drums.setKit (InstrumentTrack::drumKitOf (choice));
     track.borrowsCowbell = choice == InstrumentTrack::builtInAcousticKit;
-    track.builtIn = choice == InstrumentTrack::builtIn808 ? InstrumentTrack::bass808Sound
-                  : isDrums                               ? InstrumentTrack::drumsSound
-                                                          : InstrumentTrack::simpleKeysSound;
+    track.builtIn = InstrumentTrack::builtInOf (choice);
 
-    // An .sfz file? (Simple Keys, the 808 and the synthesized drums are built in: no file.)
+    // An .sfz file? (Simple Keys, the other synths and the synthesized drums are built in: no file.)
     const auto sfzFile = getInstrumentFile (choice);
 
     if (sfzFile != sfz.getFile() || sfz.getState() == SfzInstrument::State::failed)

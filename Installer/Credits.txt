@@ -39,5 +39,5 @@ Built with
     (https://www.gnu.org/licenses/gpl-3.0.html). ASIO is a trademark and
     software of Steinberg Media Technologies GmbH.
 
-The built-in Simple Keys synth, 808 Bass and the electronic drum kits
+The built-in Simple Keys, Electric Piano, Soft Pad, 808 Bass, Synth Bass and the electronic drum kits
 (808, Dance, Lo-Fi, Trap) are synthesized by BandSketch itself (no samples).

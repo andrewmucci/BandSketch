@@ -5,6 +5,7 @@
 //   midi        - its regions (the notes on the timeline), plus mute and solo
 //   sfz         - the SFZ instrument chosen in its header menu (if any)
 //   simpleKeys  - the built-in synth, which plays when no SFZ instrument is loaded
+//   electricPiano, softPad, synthBass - more built-in synths (see ElectronicSynths.h)
 //   bass808     - the built-in 808 bass   } (when chosen instead
 //   drums       - the built-in drum machine } of Simple Keys)
 //   effects     - its Smart Controls
@@ -14,6 +15,7 @@
 #include "SfzInstrument.h"
 #include "SimpleKeysSynth.h"
 #include "Bass808.h"
+#include "ElectronicSynths.h"
 #include "DrumMachine808.h"
 #include "TrackEffects.h"
 #include "DrumGroove.h"
@@ -27,17 +29,24 @@ struct InstrumentTrack
     SfzInstrument sfz;
     SimpleKeysSynth simpleKeys;
     Bass808 bass808;
+    ElectricPiano electricPiano;
+    SoftPad softPad;
+    SynthBass synthBass;
     DrumMachine808 drums;
     TrackEffects effects;
 
     // Which instrument is chosen, as text (this is also how songs store it):
     //   ""            = Simple Keys
     //   "builtin:808"   = the 808 bass
+    //   "builtin:epiano", "builtin:pad", "builtin:synthbass" = Electric Piano, Soft Pad, Synth Bass
     //   "builtin:drums" = the drum machine
     //   "drumkit:<path>" = an .sfz drum kit you added to Documents\BandSketch\Drum Kits
     //   "song:<path>"   = a sampler made in this song (kept in the song's Samplers folder)
     //   anything else   = an .sfz file (see SongFile::instrumentToText)
     static inline const juce::String builtIn808 = "builtin:808";
+    static inline const juce::String builtInElectricPiano = "builtin:epiano";
+    static inline const juce::String builtInSoftPad = "builtin:pad";
+    static inline const juce::String builtInSynthBass = "builtin:synthbass";
     static inline const juce::String builtInDrums = "builtin:drums";            // the 808 kit
     static inline const juce::String builtInDanceKit = "builtin:drums:dance";   // the other built-in kits
     static inline const juce::String builtInLoFiKit = "builtin:drums:lofi";     // (the same drum machine,
@@ -74,8 +83,52 @@ struct InstrumentTrack
     juce::String instrumentChoice; // (UI thread only)
 
     // Which built-in sound plays (when no SFZ instrument is loaded).
-    enum BuiltIn { simpleKeysSound, bass808Sound, drumsSound, sfzSound };
+    enum BuiltIn { simpleKeysSound, bass808Sound, drumsSound, sfzSound, electricPianoSound, softPadSound, synthBassSound };
     std::atomic<int> builtIn { simpleKeysSound };
+
+    static int builtInOf (const juce::String& choice)
+    {
+        return choice == builtIn808           ? bass808Sound
+             : choice == builtInElectricPiano ? electricPianoSound
+             : choice == builtInSoftPad       ? softPadSound
+             : choice == builtInSynthBass     ? synthBassSound
+             : isDrumKit (choice)             ? drumsSound
+                                              : simpleKeysSound;
+    }
+    bool isBass() const { const int sound = builtIn.load(); return sound == bass808Sound || sound == synthBassSound; }
+
+    // --- The built-in sounds (audio thread, or while it's stopped) ---
+    void prepareBuiltIns (double sampleRate)
+    {
+        simpleKeys.setCurrentPlaybackSampleRate (sampleRate);
+        bass808.prepare (sampleRate);
+        electricPiano.prepare (sampleRate);
+        softPad.prepare (sampleRate);
+        synthBass.prepare (sampleRate);
+        drums.prepare (sampleRate);
+    }
+    // Plays the notes with one of them (`sound` is a BuiltIn). The buffer should be empty.
+    void renderBuiltIn (int sound, juce::AudioBuffer<float>& buffer, int numSamples, const juce::MidiBuffer& notes)
+    {
+        switch (sound)
+        {
+            case bass808Sound:       bass808.render (buffer, 0, numSamples, notes); break;
+            case drumsSound:         drums.render (buffer, 0, numSamples, notes); break;
+            case electricPianoSound: electricPiano.render (buffer, 0, numSamples, notes); break;
+            case softPadSound:       softPad.render (buffer, 0, numSamples, notes); break;
+            case synthBassSound:     synthBass.render (buffer, 0, numSamples, notes); break;
+            default:                 simpleKeys.renderNextBlock (buffer, notes, 0, numSamples); break;
+        }
+    }
+    void silenceBuiltIns()
+    {
+        simpleKeys.allNotesOff (0, false);
+        bass808.allNotesOff();
+        electricPiano.allNotesOff();
+        softPad.allNotesOff();
+        synthBass.allNotesOff();
+        drums.allNotesOff();
+    }
 
     // The Acoustic Kit has no recorded cowbell, so it borrows the drum machine's.
     std::atomic<bool> borrowsCowbell { false };

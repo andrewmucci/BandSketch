@@ -464,9 +464,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     trackBuffer.setSize (2, maxBlock);
     for (auto& track : instrumentTracks.tracks)
     {
-        track.simpleKeys.setCurrentPlaybackSampleRate (sampleRate);
-        track.bass808.prepare (sampleRate);
-        track.drums.prepare (sampleRate);
+        track.prepareBuiltIns (sampleRate);
         track.sfz.prepare (sampleRate, samplesPerBlockExpected);
         track.effects.prepare (sampleRate, maxBlock);
     }
@@ -765,18 +763,13 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
                                                                                              : std::numeric_limits<double>::max());
 
         // The chosen SFZ instrument plays the notes; if none is loaded, the
-        // built-in sound does (the 808, or Simple Keys).
+        // chosen built-in sound does (Simple Keys, the 808...).
         trackBuffer.clear (0, numSamples);
         int engine = InstrumentTrack::sfzSound;
         if (! track.sfz.render (trackBuffer, 0, numSamples, trackMidi))
         {
             engine = track.builtIn.load();
-            if (engine == InstrumentTrack::bass808Sound)
-                track.bass808.render (trackBuffer, 0, numSamples, trackMidi);
-            else if (engine == InstrumentTrack::drumsSound)
-                track.drums.render (trackBuffer, 0, numSamples, trackMidi);
-            else
-                track.simpleKeys.renderNextBlock (trackBuffer, trackMidi, 0, numSamples);
+            track.renderBuiltIn (engine, trackBuffer, numSamples, trackMidi);
         }
         else if (track.borrowsCowbell.load())
             track.drums.render (trackBuffer, 0, numSamples, trackMidi, DrumMachine808::cowbell, InstrumentTrack::borrowedCowbellLevel);
@@ -786,9 +779,7 @@ void MainComponent::mixTracks (juce::AudioBuffer<float>& buffer, int startSample
         if (engine != track.lastEngine)
         {
             // Switched instruments: silence any notes left on the built-in ones.
-            track.simpleKeys.allNotesOff (0, false);
-            track.bass808.allNotesOff();
-            track.drums.allNotesOff();
+            track.silenceBuiltIns();
             track.lastEngine = engine;
         }
 
@@ -1652,8 +1643,8 @@ void MainComponent::updateKeyboardPanel()
                          : kit.startsWith (InstrumentTrack::userDrumKitPrefix)     ? KeyboardPanel::Sound::otherKit
                                                                                    : KeyboardPanel::Sound::drums;
         keyboardPanel.setTrack (tracksBody.isDrumTrack (index) ? drums
-                                : instrumentTracks[index].builtIn.load() == InstrumentTrack::bass808Sound ? KeyboardPanel::Sound::bass
-                                                                                                          : KeyboardPanel::Sound::keys,
+                                : instrumentTracks[index].isBass() ? KeyboardPanel::Sound::bass
+                                                                 : KeyboardPanel::Sound::keys,
                                 instrumentTracks[index].name);
     }
 }
@@ -2294,9 +2285,7 @@ bool MainComponent::renderSong (juce::AudioBuffer<float>& song, ExportResult& re
         {
             juce::MidiBuffer releaseKeys;
             instrumentTracks[index].midi.releaseAllNotes (releaseKeys);
-            instrumentTracks[index].simpleKeys.allNotesOff (0, false);
-            instrumentTracks[index].bass808.allNotesOff();
-            instrumentTracks[index].drums.allNotesOff();
+            instrumentTracks[index].silenceBuiltIns();
             instrumentTracks[index].effects.reset();
         }
         for (int track = 0; track < audioTracks.size(); ++track)
