@@ -22,6 +22,9 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Record audio:** vocals, guitar, anything from your microphone or audio interface,
   with a count-in (come in early and your first word is still there) and loop recording. **Takes:** record over a part and the old one is
   kept; pick the best take from the right-click menu.
+- **Just a laptop?** That's enough to start. BandSketch records the plain sound of a built-in
+  mic where Windows allows it, and shows big beat numbers to follow, so the click stays out
+  of your recording.
 - **Built-in tuner:** click **Tuner** (or press T), pluck a string, and it turns green
   when you're in tune.
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
@@ -64,13 +67,15 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Arrange your tracks:** drag a track by its name to move it up or down (its
   recordings go with it; the Mixer follows). Click the arrow next to a name to fold
   the track to half height, so the whole song fits on screen.
+- **Select several recordings:** drag a box around them, then move or delete them together.
 - **Add Harmony:** right-click a vocal and BandSketch sings a high part, a low part or both
   along with it, in your own voice, following your song's chords.
 - **Song sections:** name the parts of your song (Intro, Verse, Chorus...), then drag a
   part to move it on every track at once, or right-click to copy, loop or delete it.
 - **Works on any speakers:** recordings keep their timing and pitch even when your
   speakers run at a different sample rate (e.g. 48 kHz laptop speakers), and the sound
-  reconnects by itself when your computer wakes from sleep.
+  reconnects by itself when your computer wakes from sleep, or when another program takes
+  over your sound device for a while.
 - **Export MIDI** to take your parts into another music app.
 - **Add your own sounds:** drop SFZ instruments into `Documents\BandSketch\Instruments`
   (and drum kits into `Documents\BandSketch\Drum Kits`).

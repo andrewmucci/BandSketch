@@ -3,6 +3,24 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.19 (28 December 2026): Record a song with just your laptop
+
+- **A more natural laptop mic:** Windows cleans up the sound of a built-in mic for video
+  calls, which is bad for music. If your laptop allows it, BandSketch now records the plain
+  sound instead. There's nothing to switch on.
+- **Big beat numbers:** record with your laptop's own mic and speakers, and a big 1, 2, 3, 4
+  lights up on the beat. The click counts you in, then goes silent so it doesn't end up in
+  your recording. With a USB mic or an audio interface, nothing changes. Right-click
+  **CLICK** to show the numbers always, or never.
+- **Drag to select:** hold the mouse button on an empty spot and drag a box around the
+  recordings you want, like on your desktop. Then move or delete them together.
+- **Sound that comes back:** if another program takes over your sound device, BandSketch
+  tells you, keeps what you'd recorded so far, and reconnects by itself.
+- **Fixed:** in a small window, the buttons at the top no longer cover each other.
+- **Good to know:** your drums and other tracks still play out of the laptop's speakers, so
+  its mic hears them. For a clean recording, mute them and follow the numbers, or use
+  headphones.
+
 ## 1.18 (28 December 2026): Play whole chords with one key
 
 - **Chord pads:** click **Play keys** (or press K), then **Chords**, and six of your letter
