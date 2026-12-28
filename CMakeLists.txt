@@ -23,6 +23,7 @@ project(BandSketch VERSION 1.18.0 LANGUAGES C CXX)
 # Where JUCE lives on this PC. (Can be overridden with -DJUCE_DIR=... later.)
 set(JUCE_DIR "C:/dev/JUCE" CACHE PATH "Path to the JUCE framework")
 add_subdirectory(${JUCE_DIR} JUCE)
+include(CMake/PlainMicSound.cmake) # built-in mics: no video-call noise cancelling
 
 # sfizz: plays SFZ sampled instruments (the Piano track's real sounds).
 # We build only its core library, as a static library linked into our app.

@@ -425,6 +425,19 @@ private:
     void splitGroupAtPlayhead (double playhead);
     bool isDraggingGroup = false;
     double groupShift = 0.0;             // how far the group has been dragged, in beats
+
+    // Dragging a box from an empty spot selects every region it touches, like on the Windows desktop.
+    struct SelectionBox
+    {
+        double startBeat;                // where the drag began (in beats, so it stays put if the timeline scrolls)
+        int startY;
+        RegionGroup::Ids alreadySelected; // Shift+drag or Ctrl+drag adds to these
+        bool visible = false;            // not until the mouse has really moved: a plain click is still a click
+        juce::Rectangle<float> area {};
+    };
+    std::optional<SelectionBox> selectionBox;
+    void beginSelectionBox (const juce::MouseEvent& event, RegionGroup::Ids alreadySelected);
+    void dragSelectionBox (const juce::MouseEvent& event);
     bool isDraggingRegion = false;
     int draggingTrack = 0;               // an audio track, or an instrument track (negative, see TrackLayout)
     int draggingRegionId = 0;

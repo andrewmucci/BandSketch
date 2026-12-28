@@ -1515,6 +1515,15 @@ void TracksComponent::paintOverChildren (juce::Graphics& g)
             g.fillRect (x - 1.5f, 0.0f, 3.0f, lanesBottom);
         }
 
+    // The box you're selecting with.
+    if (selectionBox && selectionBox->visible)
+    {
+        g.setColour (Theme::accent.withAlpha (0.2f));
+        g.fillRect (selectionBox->area);
+        g.setColour (Theme::accent.brighter (0.4f));
+        g.drawRect (selectionBox->area, 1.0f);
+    }
+
     if (! movingTrack.has_value() || moveToGap < 0)
         return;
 
@@ -1980,8 +1989,16 @@ void TracksComponent::mouseDown (const juce::MouseEvent& event)
     else
     {
         // Clicked an empty spot: clear the selection. Clicking a lane also
-        // makes that track the record track.
-        selectOnly (0);
+        // makes that track the record track. A drag from here selects with a box.
+        auto keep = selectedGroup;
+        if (keep.empty() && selectedRegionId != 0)
+            keep.insert (selectedRegionId);
+        if (! event.mods.isShiftDown() && ! event.mods.isCtrlDown())
+            keep.clear();
+
+        if (keep.empty()) // (with Shift or Ctrl, what's selected stays selected)
+            selectOnly (0);
+        beginSelectionBox (event, std::move (keep));
 
         if (const int track = getAudioTrackAt (event.y); track >= 0)
             setRecordTrack (track);
@@ -2028,6 +2045,12 @@ void TracksComponent::mouseDrag (const juce::MouseEvent& event)
     if (isDraggingAutomation)
     {
         dragAutomationPoint (event);
+        return;
+    }
+
+    if (selectionBox)
+    {
+        dragSelectionBox (event);
         return;
     }
 
@@ -2185,6 +2208,13 @@ void TracksComponent::dragAudioRegion (const juce::MouseEvent& event)
 
 void TracksComponent::mouseUp (const juce::MouseEvent& event)
 {
+    if (selectionBox)
+    {
+        selectionBox.reset(); // (what it touched is already selected)
+        repaint();
+        return;
+    }
+
     if (isDraggingGroup)
     {
         endGroupDrag (event);
@@ -2270,6 +2300,59 @@ void TracksComponent::selectGroup (RegionGroup::Ids ids)
         selectedSectionId = 0;
     }
     repaint();
+}
+
+void TracksComponent::beginSelectionBox (const juce::MouseEvent& event, RegionGroup::Ids alreadySelected)
+{
+    if (event.mods.isPopupMenu() || event.x < TrackLayout::laneLeft)
+        return;
+
+    selectionBox = SelectionBox { view.xToBeat ((float) (event.x - TrackLayout::laneLeft)), event.y, std::move (alreadySelected) };
+}
+
+void TracksComponent::dragSelectionBox (const juce::MouseEvent& event)
+{
+    if (transport.isRecording)
+    {
+        selectionBox.reset(); // (you pressed R in the middle of it)
+        repaint();
+        return;
+    }
+
+    if (! selectionBox->visible)
+    {
+        if (event.getDistanceFromDragStart() < 5)
+            return;
+        selectionBox->visible = true;
+        beginDragAutoRepeat (50); // (keeps scrolling while you hold it near the top or bottom)
+    }
+
+    // Near the top or bottom of the view? Scroll, to reach tracks you can't see yet.
+    if (auto* viewport = findParentComponentOfClass<juce::Viewport>())
+    {
+        const auto inViewport = viewport->getLocalPoint (this, event.position).toInt();
+        viewport->autoScroll (viewport->getWidth() / 2, inViewport.y, 40, 12);
+    }
+
+    // The box never reaches over the track headers. (1 pixel at least, so a straight line counts too.)
+    const float left = (float) TrackLayout::laneLeft, right = (float) getWidth();
+    const float x1 = juce::jlimit (left, right, beatToX (selectionBox->startBeat)), x2 = juce::jlimit (left, right, event.position.x);
+    const float y1 = (float) selectionBox->startY, y2 = juce::jlimit (0.0f, (float) getHeight(), event.position.y);
+    selectionBox->area = { juce::jmin (x1, x2), juce::jmin (y1, y2),
+                           juce::jmax (1.0f, std::abs (x2 - x1)), juce::jmax (1.0f, std::abs (y2 - y1)) };
+
+    // Everything it touches, plus whatever was selected already if you're holding Shift or Ctrl.
+    auto ids = selectionBox->alreadySelected;
+    for (int index = 0; index < instrumentTracks.size(); ++index)
+        for (const auto& region : midiOf (index).getRegions())
+            if (getMidiRegionBounds (index, region).intersects (selectionBox->area))
+                ids.insert (region.id);
+    for (int track = 0; track < audioTracks.size(); ++track)
+        for (const auto& region : audioTracks[track].getRegions())
+            if (getRegionBounds (track, region).intersects (selectionBox->area))
+                ids.insert (region.id);
+
+    selectGroup (std::move (ids));
 }
 
 void TracksComponent::selectAllRegions()

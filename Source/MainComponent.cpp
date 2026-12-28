@@ -3785,7 +3785,8 @@ void MainComponent::resized()
                                                            .withWidth (ruler.getWidth()));
     area.removeFromBottom (4);
     tracksViewport.setBounds (area);
-    tracksBody.setSize (tracksWidth, tracksBody.getRequiredHeight());
+    // At least as tall as the space for it: a drag from the empty part under the tracks selects too.
+    tracksBody.setSize (tracksWidth, juce::jmax (area.getHeight(), tracksBody.getRequiredHeight()));
 
     updateZoom();
 }
