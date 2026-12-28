@@ -1,0 +1,64 @@
+# publish-guide.yml - puts one new guide on the website every Monday morning.
+#
+# The guides wait in guides/waiting; guides/publish_next.py does the work. When none are
+# left, this does nothing. To post the next one right away: Actions tab > Publish a guide >
+# Run workflow. If something goes wrong, GitHub emails you.
+#
+# It adds a commit, so run "git pull origin main" on your computer before you push again.
+
+name: Publish a guide
+
+on:
+  schedule:
+    - cron: '17 14 * * 1' # Mondays, 14:17 UTC (9:17 in New York, 10:17 in summer)
+  workflow_dispatch:
+
+permissions:
+  contents: write # to add the page
+  pages: write    # to rebuild the website
+
+concurrency: publish-guide
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Move the next guide onto the website
+        id: guide
+        run: python3 guides/publish_next.py
+
+      - name: Save it
+        if: steps.guide.outputs.slug
+        env:
+          TITLE: ${{ steps.guide.outputs.title }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs guides
+          git commit -m "New guide: $TITLE"
+          git push origin main
+
+      # GitHub doesn't rebuild the website by itself for a commit made by a workflow.
+      - name: Rebuild the website
+        if: steps.guide.outputs.slug
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+
+      - name: Check the page is really online
+        if: steps.guide.outputs.slug
+        env:
+          SLUG: ${{ steps.guide.outputs.slug }}
+        run: |
+          for i in $(seq 40); do
+            if curl -sfo /dev/null "https://andrewmucci.github.io/BandSketch/$SLUG/"; then
+              echo "It's online."; exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::The page isn't online after 10 minutes."; exit 1
