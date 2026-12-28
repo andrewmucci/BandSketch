@@ -80,6 +80,8 @@ target_sources(BandSketch PRIVATE
     Source/PitchCorrector.cpp
     Source/KeyFinder.cpp
     Source/TunerPanel.cpp
+    Source/BeatPanel.cpp
+    Source/SpeakerCheck.cpp
     Source/KeyboardPanel.cpp
     Source/DrumPictures.cpp
     Source/SectionStrip.cpp
@@ -308,6 +310,21 @@ target_compile_definitions(ChordPadsCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CU
 target_link_libraries(ChordPadsCheck
     PRIVATE
         juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# BeatNumbersCheck: a developer tool (not shipped). Checks when the big beat numbers
+# show, and that the click stops after the count-in. Build and run it with:
+#   cmake --build build --config Release --target BeatNumbersCheck
+juce_add_console_app(BeatNumbersCheck PRODUCT_NAME "BeatNumbersCheck")
+set_target_properties(BeatNumbersCheck PROPERTIES EXCLUDE_FROM_ALL TRUE EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+target_sources(BeatNumbersCheck PRIVATE Tools/BeatNumbersCheck.cpp Source/Metronome.cpp Source/SpeakerCheck.cpp)
+target_compile_features(BeatNumbersCheck PRIVATE cxx_std_20)
+target_compile_definitions(BeatNumbersCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(BeatNumbersCheck
+    PRIVATE
+        juce::juce_audio_basics
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

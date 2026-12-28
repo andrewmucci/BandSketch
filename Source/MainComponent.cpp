@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "SpeakerCheck.h"
 #include "Theme.h"
 #include "MidiExport.h"
 #include "LeadIn.h"
@@ -98,6 +99,15 @@ MainComponent::MainComponent()
     tunerButton.onClick = [this] { showTuner (tunerButton.getToggleState()); };
     addChildComponent (tunerPanel);
     tunerPanel.onClose = [this] { showTuner (false); };
+
+    addChildComponent (beatPanel);
+    positionDisplay.getBeatNumbersMode = [this] { return (int) beatNumbersMode; };
+    positionDisplay.onBeatNumbersModeChosen = [this] (int mode)
+    {
+        beatNumbersMode = BeatNumbers::modeFrom (mode);
+        appSettings->setValue ("beatNumbers", mode);
+        updateBeatPanel();
+    };
 
     // --- Quantize (for the selected Piano region) ---
     // Each menu item's ID is the grid size in 1/1000ths of a beat (0 = Off),
@@ -336,6 +346,7 @@ MainComponent::MainComponent()
     appSettings = std::make_unique<juce::PropertiesFile> (options);
     countInToggle.setToggleState (appSettings->getBoolValue ("countIn", true), juce::dontSendNotification);
     smartControlsShown = appSettings->getBoolValue ("showSmartControls", true);
+    beatNumbersMode = BeatNumbers::modeFrom (appSettings->getIntValue ("beatNumbers", 0));
     // Interface size: yours if you've picked one. Otherwise 125% on a big screen
     // (where 100% looks small), 100% on smaller ones (laptops, where Windows
     // usually enlarges everything already).
@@ -667,7 +678,8 @@ void MainComponent::processBlock (const juce::AudioSourceChannelInfo& bufferToFi
     // --- 4. The metronome (no effects on it) ---
     if (transport.clickEnabled)
         metronome.render (buffer, startSample, numSamples, songPositionInBeats, beatsPerSample,
-                          transport.timeSigNumerator.load(), transport.timeSigDenominator.load());
+                          transport.timeSigNumerator.load(), transport.timeSigDenominator.load(),
+                          recording && quietClick ? transport.recordStartPosition.load() : std::numeric_limits<double>::infinity());
 
     // Move the song forward by the length of this block.
     songPositionInBeats += beatsPerSample * numSamples;
@@ -943,6 +955,13 @@ void MainComponent::toggleRecord()
     transport.loopPass = 0;
     transport.recordStartPosition = transport.startPosition.load();
 
+    // Recording with just the computer? Then the mic hears its speakers: the click only
+    // counts you in, and the big beat numbers take over.
+    const auto devices = deviceManager.getAudioDeviceSetup();
+    const bool recordingAudio = ! TrackLayout::isInstrumentTrack (recordingTrackIndex);
+    noHeadphones = recordingAudio && SpeakerCheck::isRecordingWithoutHeadphones (devices.inputDeviceName, devices.outputDeviceName);
+    quietClick = BeatNumbers::shouldQuietClick (beatNumbersMode, { true, recordingAudio, noHeadphones });
+
     // Order matters: set isRecording BEFORE isPlaying, so the audio thread never
     // sees "playing" without also seeing "recording".
     transport.isRecording = true;
@@ -976,6 +995,24 @@ void MainComponent::updateTransportButtons()
     playButton.setTooltip (playing ? "Stop (Space)" : "Play (Space)");
     recordButton.setToggleState (recording, juce::dontSendNotification);
     updateTopBar();
+    updateBeatPanel();
+}
+
+void MainComponent::updateBeatPanel()
+{
+    const bool recordingAudio = transport.isRecording && ! TrackLayout::isInstrumentTrack (recordingTrackIndex);
+    const BeatNumbers::Situation now { transport.isPlaying, recordingAudio, noHeadphones };
+    quietClick = BeatNumbers::shouldQuietClick (beatNumbersMode, now);
+
+    if (transport.isRecording)
+        beatPanel.setTrackName (recordingAudio ? audioTracks[recordingTrackIndex].name
+                                               : instrumentTracks[TrackLayout::instrumentIndex (recordingTrackIndex)].name);
+
+    if (const bool show = BeatNumbers::shouldShow (beatNumbersMode, now); show != beatPanelShown)
+    {
+        beatPanelShown = show;
+        resized();
+    }
 }
 
 void MainComponent::addFinishedTakeToTimeline()
@@ -1671,6 +1708,7 @@ void MainComponent::timerCallback()
     addFinishedMidiTakeToTimeline();
     updateLayers();
     updateKeyboardPanel();
+    updateBeatPanel();
     for (auto& track : instrumentTracks.tracks)
         track.sfz.collectGarbage();
     tracksBody.updateInstrumentHeaders();
@@ -3707,7 +3745,9 @@ void MainComponent::resized()
     // (The tuner, while it's showing, takes their place.)
     // (So does the computer keyboard, but an open editor stays, just above it.)
     const bool editorOpen = pianoRoll.isVisible() || stepSequencer.isVisible();
-    const bool controlsShown = smartControlsShown && ! editorOpen && ! tunerShown && ! keyboardShown;
+    // (And so do the big beat numbers, which go under an open editor or the keyboard too.)
+    const bool tunerVisible = tunerShown && ! beatPanelShown;
+    const bool controlsShown = smartControlsShown && ! editorOpen && ! tunerShown && ! keyboardShown && ! beatPanelShown;
     smartControls.setVisible (controlsShown && ! drummerShown);
     drummerPanel.setVisible (controlsShown && drummerShown);
     keyboardPanel.setVisible (keyboardShown);
@@ -3716,13 +3756,20 @@ void MainComponent::resized()
         keyboardPanel.setBounds (area.removeFromBottom (KeyboardPanel::preferredHeight));
         area.removeFromBottom (12);
     }
-    tunerPanel.setVisible (tunerShown);
+    beatPanel.setVisible (beatPanelShown);
+    if (beatPanelShown)
+    {
+        const bool inPlaceOfDrummer = drummerShown && smartControlsShown && ! editorOpen && ! keyboardShown; // (then as tall, so the tracks stay put)
+        beatPanel.setBounds (area.removeFromBottom (inPlaceOfDrummer ? DrummerPanel::preferredHeight : BeatPanel::preferredHeight));
+        area.removeFromBottom (12);
+    }
+    tunerPanel.setVisible (tunerVisible);
     tunerPanel.setBounds (area.withTop (area.getBottom() - TunerPanel::preferredHeight));
     pianoRoll.setBounds (area.withTop (area.getBottom() - juce::jmin (320, area.getHeight() / 2)));
     stepSequencer.setBounds (pianoRoll.getBounds());
     smartControls.setBounds (area.withTop (area.getBottom() - 130));
     drummerPanel.setBounds (area.withTop (area.getBottom() - DrummerPanel::preferredHeight));
-    if (tunerShown)
+    if (tunerVisible)
         area.removeFromBottom (tunerPanel.getHeight() + 12);
     else if (editorOpen)
         area.removeFromBottom (pianoRoll.getHeight() + 12);

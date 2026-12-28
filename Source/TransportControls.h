@@ -45,6 +45,8 @@ public:
     std::function<void (int, int)> onTimeSignatureChanged; // numerator, denominator (already set too)
     std::function<void()> onEditingFinished;               // hand the keyboard back to the main window
     std::function<void()> onClickToggled;                  // the metronome was switched (already set too)
+    std::function<int()> getBeatNumbersMode;               // the big beat numbers: 0 automatic, 1 always, 2 off (see BeatNumbers.h)
+    std::function<void (int)> onBeatNumbersModeChosen;     // (right-click CLICK)
     std::function<void()> onKeyChanged;                    // the song's key was picked (already set too)
     std::function<void()> onSuggestKey;                    // "Suggest a key from my song" was chosen
 
@@ -78,6 +80,7 @@ private:
     void finishTypingTempo (bool keep);
     void showTimeSignatureMenu();
     void showKeyMenu();
+    void showBeatNumbersMenu();
     bool tempoLocked() const { return isTempoLocked && isTempoLocked(); }
     void askToChangeLockedTempo();
     bool askingAboutTempo = false;

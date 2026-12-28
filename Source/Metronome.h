@@ -20,7 +20,8 @@ public:
     // clicks (every quarter for x/4, every eighth for x/8) and where the accent goes.
     void render (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
                  double startBeat, double beatsPerSample,
-                 int timeSigNumerator, int timeSigDenominator);
+                 int timeSigNumerator, int timeSigDenominator,
+                 double silentFromBeat); // no new clicks from here on (infinity = never stop)
 
     void setVolume (float newVolume) { volume = newVolume; }
 

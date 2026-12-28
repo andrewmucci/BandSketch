@@ -331,7 +331,7 @@ void PositionDisplay::mouseMove (const juce::MouseEvent& e)
                 : part == Part::key ? (SongKey::isSet (transport.songKey.load())
                                            ? "Song key: " + SongKey::name (transport.songKey.load()) + ". Pitch Correction keeps sung notes in this key. Click to change it"
                                            : juce::String ("Song key: not set. Click to pick it, or let BandSketch suggest one from your recordings"))
-                : part == Part::click ? "The metronome click: click to turn it on or off"
+                : part == Part::click ? "The metronome click: click to turn it on or off. Right-click for the big beat numbers"
                                               : "Where the playhead is: bar and beat");
     repaint();
 }
@@ -363,6 +363,10 @@ void PositionDisplay::mouseDown (const juce::MouseEvent& e)
     else if (part == Part::key)
     {
         showKeyMenu();
+    }
+    else if (part == Part::click && e.mods.isPopupMenu())
+    {
+        showBeatNumbersMenu();
     }
     else if (part == Part::click)
     {
@@ -463,6 +467,25 @@ void PositionDisplay::finishTypingTempo (bool keep)
         setTempo (std::round (tempoEditor.getText().getDoubleValue()));
     if (onEditingFinished)
         onEditingFinished();
+}
+
+void PositionDisplay::showBeatNumbersMenu()
+{
+    const int current = getBeatNumbersMode ? getBeatNumbersMode() : 0;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Big beat numbers");
+    const char* names[] = { "Automatic: when you record with the computer's own mic and speakers",
+                            "Always: whenever you play or record",
+                            "Off" };
+    for (int mode = 0; mode < 3; ++mode)
+        menu.addItem (names[mode], true, mode == current, [this, mode]
+        {
+            if (onBeatNumbersModeChosen)
+                onBeatNumbersModeChosen (mode);
+        });
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (clickArea)));
 }
 
 void PositionDisplay::showTimeSignatureMenu()

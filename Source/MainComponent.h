@@ -18,6 +18,8 @@
 #include "SmartControlsPanel.h"
 #include "DrummerPanel.h"
 #include "TunerPanel.h"
+#include "BeatNumbers.h"
+#include "BeatPanel.h"
 #include "KeyboardPanel.h"
 #include "LayerRecording.h"
 #include "LatencyMeasurer.h"
@@ -337,6 +339,14 @@ private:
     TunerPanel tunerPanel { pitchDetector };
     juce::TextButton tunerButton { "Tuner" };
     bool tunerShown = false;
+
+    // The big beat numbers, for recording without headphones (see BeatNumbers.h).
+    BeatPanel beatPanel { transport };
+    BeatNumbers::Mode beatNumbersMode = BeatNumbers::Mode::automatic;
+    bool beatPanelShown = false;
+    bool noHeadphones = false;              // found out each time recording starts
+    std::atomic<bool> quietClick { false }; // no click after the count-in: the mic would hear it
+    void updateBeatPanel();
     std::atomic<bool> tunerListening { false }; // (read by the audio thread)
     void showTuner (bool shouldShow);
 

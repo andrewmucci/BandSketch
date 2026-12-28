@@ -28,13 +28,14 @@ void Metronome::startClick (bool isFirstBeatOfBar)
 
 void Metronome::render (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
                         double startBeat, double beatsPerSample,
-                        int timeSigNumerator, int timeSigDenominator)
+                        int timeSigNumerator, int timeSigDenominator, double silentFromBeat)
 {
     // Convert from quarter notes into "clicks". In x/4 a click is a quarter note (1.0).
     // In x/8 a click is an eighth note (0.5 quarter notes), so it clicks twice as often.
     const double quarterNotesPerClick = 4.0 / timeSigDenominator;
     const double startClickPos = startBeat / quarterNotesPerClick;
     const double clicksPerSample = beatsPerSample / quarterNotesPerClick;
+    const double silentFromClick = silentFromBeat / quarterNotesPerClick - 1.0e-6;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -42,7 +43,7 @@ void Metronome::render (juce::AudioBuffer<float>& buffer, int startSample, int n
         const double clickPosNow = startClickPos + i * clicksPerSample;
         const double nextWholeClick = std::ceil (clickPosNow);
 
-        if (nextWholeClick < clickPosNow + clicksPerSample)
+        if (nextWholeClick < clickPosNow + clicksPerSample && nextWholeClick < silentFromClick)
             startClick ((juce::int64) nextWholeClick % timeSigNumerator == 0); // accent on the bar's first click
 
         // Generate one sample of the ringing click, if there is one.
