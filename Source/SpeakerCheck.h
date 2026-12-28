@@ -28,4 +28,8 @@ namespace SpeakerCheck
     }
 
     bool isRecordingWithoutHeadphones (const juce::String& inputDevice, const juce::String& outputDevice);
+
+    // False if another program is keeping one of these to itself. (True for a device Windows
+    // doesn't list: we can't tell.) Windows can take seconds to answer: use a background thread.
+    bool areFree (const juce::String& inputDevice, const juce::String& outputDevice);
 }

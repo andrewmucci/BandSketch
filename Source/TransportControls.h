@@ -70,8 +70,6 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
-    static constexpr int preferredWidth = 420;
-
 private:
     enum class Part { none, position, tempo, timeSignature, key, click };
     Part partAt (juce::Point<int>) const;
@@ -87,6 +85,7 @@ private:
 
     Transport& transport;
     juce::Rectangle<int> positionArea, tempoArea, timeSignatureArea, keyArea, clickArea;
+    int padding = 12; // (inside each of those)
     Part hovered = Part::none;
     bool draggingTempo = false;
     double dragStartTempo = 120.0;

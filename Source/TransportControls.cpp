@@ -187,9 +187,11 @@ void PositionDisplay::resized()
 {
     auto area = getLocalBounds();
     const float width = (float) area.getWidth();
-    positionArea = area.removeFromLeft (juce::roundToInt (width * 0.22f));
+    const bool small = width < 400.0f; // (a small window: see TopBarLayout.h)
+    padding = small ? 8 : 12;
+    positionArea = area.removeFromLeft (juce::roundToInt (width * (small ? 0.232f : 0.22f)));
     tempoArea = area.removeFromLeft (juce::roundToInt (width * 0.18f));
-    timeSignatureArea = area.removeFromLeft (juce::roundToInt (width * 0.155f));
+    timeSignatureArea = area.removeFromLeft (juce::roundToInt (width * (small ? 0.147f : 0.155f)));
     keyArea = area.removeFromLeft (juce::roundToInt (width * 0.17f));
     clickArea = area;
     tempoEditor.setBounds (tempoArea.reduced (6, 8));
@@ -247,7 +249,7 @@ void PositionDisplay::paint (juce::Graphics& g)
             g.setColour (Theme::raised.withAlpha (0.6f));
             g.fillRoundedRectangle (area.toFloat().reduced (3.0f), Theme::radiusSmall);
         }
-        auto inner = area.reduced (12, 5);
+        auto inner = area.reduced (padding, 5);
         g.setFont (captionFont);
         g.setColour (valueColour == Theme::text ? Theme::textFaint : valueColour.withAlpha (0.8f));
         g.drawText (caption, inner.removeFromTop (13), juce::Justification::centredLeft, false);
@@ -290,7 +292,7 @@ void PositionDisplay::paint (juce::Graphics& g)
                              : Theme::raised.withAlpha (hovered == Part::click ? 0.8f : 0.0f));
         g.fillRoundedRectangle (section, Theme::radiusSmall);
 
-        auto inner = clickArea.reduced (12, 5);
+        auto inner = clickArea.reduced (padding, 5);
         g.setFont (captionFont);
         g.setColour (clickOn ? Theme::accent.brighter (0.5f) : Theme::textFaint);
         g.drawText (clickOn ? "CLICK" : "CLICK OFF", inner.removeFromTop (13), juce::Justification::centredLeft, false);

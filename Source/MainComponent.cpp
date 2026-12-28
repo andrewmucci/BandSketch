@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "SpeakerCheck.h"
+#include "TopBarLayout.h"
 #include "Theme.h"
 #include "MidiExport.h"
 #include "LeadIn.h"
@@ -485,6 +486,8 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
 {
+    ++audioBlocks; // (the device is working: see SoundWatch.h)
+
     // Export is using the instruments and effects right now? Then play silence
     // (TRY to lock: the audio thread must never wait).
     const juce::SpinLock::ScopedTryLockType engine (engineLock);
@@ -897,6 +900,12 @@ void MainComponent::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mid
 
 void MainComponent::togglePlay()
 {
+    if (! transport.isPlaying && soundWatch.isLost())
+    {
+        showStatusMessage ("No sound right now. BandSketch is reconnecting...");
+        return;
+    }
+
     transport.isRecording = false;
     transport.isPlaying = ! transport.isPlaying;
     updateTransportButtons();
@@ -907,6 +916,12 @@ void MainComponent::toggleRecord()
     if (transport.isPlaying)
     {
         togglePlay(); // pressing Record while playing/recording stops everything
+        return;
+    }
+
+    if (soundWatch.isLost())
+    {
+        showStatusMessage ("Can't record right now. BandSketch is reconnecting the sound...");
         return;
     }
 
@@ -1697,8 +1712,13 @@ void MainComponent::timerCallback()
     // step: playback then stutters and the song sounds out of time.
     const auto now = juce::Time::currentTimeMillis();
     if (lastTimerTickMs != 0 && now - lastTimerTickMs > 20000)
+    {
         restartAudioAfterSleep();
+        if (! soundWatch.isLost())
+            soundWatch.leaveAloneUntil (now + 15000); // (that takes a few seconds)
+    }
     lastTimerTickMs = now;
+    watchTheSound (now);
 
     tracksBody.updateInputButtons(); // (devices come and go; cheap when nothing changed)
     autosaveIfDue();
@@ -3298,7 +3318,9 @@ void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
         // Otherwise we deliberately do NOT save here: if your USB mic is unplugged, Windows
         // falls back to the laptop's speakers and mic, and saving that would forget your
         // choice. Instead, go back to your device if it's here again.
-        if (! switchToNewlyPluggedInDevice())
+        // (If the sound stopped, watchTheSound() is already on it, without rushing. Trying here
+        // too would go round and round: every try brings us back here.)
+        if (! switchToNewlyPluggedInDevice() && ! soundWatch.isLost())
             reconnectPreferredAudioDevice();
     }
     updateStatusText();
@@ -3371,7 +3393,13 @@ void MainComponent::updateStatusText()
     // Two dots: the audio device and the MIDI keyboard. The details go in the tooltip.
     juce::String details;
 
-    if (auto* device = deviceManager.getCurrentAudioDevice())
+    if (soundWatch.isLost())
+    {
+        deviceStatus.setAudio (false, "Sound stopped - reconnecting...");
+        details << "Lost the connection to " << (lostSetup.outputDeviceName.isNotEmpty() ? lostSetup.outputDeviceName : lostSetup.inputDeviceName)
+                << ".\nAnother program may be using it. BandSketch keeps trying to get it back.";
+    }
+    else if (auto* device = deviceManager.getCurrentAudioDevice())
     {
         const auto setup = deviceManager.getAudioDeviceSetup();
         const auto sampleRate = device->getCurrentSampleRate();
@@ -3715,22 +3743,23 @@ void MainComponent::resized()
     fileButton.setBounds (topBar.removeFromLeft (92).reduced (0, 5));
     settingsButton.setBounds (topBar.removeFromRight (44).reduced (0, 5));
 
-    constexpr int button = 46, gap = 6;
-    const int groupWidth = 4 * button + 3 * gap + 14 + PositionDisplay::preferredWidth + 8 + 88 + 8 + 76;
-    auto group = topBar.withSizeKeepingCentre (groupWidth, topBar.getHeight());
-    group.setX (juce::jlimit (topBar.getX() + 12, juce::jmax (topBar.getX() + 12, topBar.getRight() - 12 - groupWidth), group.getX()));
+    constexpr int margin = 8; // at least this much space next to File and the gear
+    const auto layout = TopBarLayout::forWidth (topBar.getWidth() - 2 * margin);
+    auto group = topBar.withSizeKeepingCentre (layout.total(), topBar.getHeight());
+    group.setX (juce::jlimit (topBar.getX() + margin, juce::jmax (topBar.getX() + margin, topBar.getRight() - margin - layout.total()), group.getX()));
     for (auto* b : { (juce::Component*) &toStartButton, (juce::Component*) &playButton,
                      (juce::Component*) &recordButton, (juce::Component*) &cycleButton })
     {
-        b->setBounds (group.removeFromLeft (button).reduced (0, 4));
-        group.removeFromLeft (gap);
+        b->setBounds (group.removeFromLeft (layout.button).reduced (0, 4));
+        group.removeFromLeft (layout.gap);
     }
-    group.removeFromLeft (14 - gap);
-    positionDisplay.setBounds (group.removeFromLeft (PositionDisplay::preferredWidth));
-    group.removeFromLeft (8);
-    countInToggle.setBounds (group.removeFromLeft (88).reduced (0, 8));
-    group.removeFromLeft (8);
-    tunerButton.setBounds (group.removeFromLeft (76).reduced (0, 8));
+    group.removeFromLeft (layout.beforeDisplay - layout.gap);
+    positionDisplay.setBounds (group.removeFromLeft (layout.display));
+    group.removeFromLeft (layout.afterDisplay);
+    countInToggle.setBounds (group.removeFromLeft (layout.countIn).reduced (0, 8));
+    group.removeFromLeft (layout.beforeTuner);
+    tunerButton.setVisible (layout.showTuner);
+    tunerButton.setBounds (group.removeFromLeft (layout.tuner).reduced (0, 8));
 
     // Status bar along the bottom: device info on the left, last note on the right.
     auto statusRow = area.removeFromBottom (24);
@@ -4158,6 +4187,94 @@ void MainComponent::showStatusMessage (const juce::String& message)
     });
 }
 
+void MainComponent::watchTheSound (juce::int64 now)
+{
+    // You're picking devices, or measuring the delay? Then leave them alone.
+    const bool deviceOpen = deviceManager.getCurrentAudioDevice() != nullptr;
+    if (audioSettingsOpen || latencyMeasurer.isActive())
+    {
+        if (deviceOpen || ! soundWatch.isLost()) // (still lost when you close the settings? Then we go on trying)
+            soundWatch.leaveAloneUntil (now);
+        return;
+    }
+
+    if (soundWatch.isLost() && lostDeviceAnswer != nullptr && *lostDeviceAnswer == DeviceAnswer::free)
+        reopenLostDevice();
+
+    switch (soundWatch.update (now, audioBlocks, deviceOpen))
+    {
+        case SoundWatch::Action::nothing:
+            break;
+
+        case SoundWatch::Action::stopped:
+        {
+            lostSetup = deviceManager.getAudioDeviceSetup();
+            const bool wasRecording = transport.isRecording;
+            if (transport.isPlaying)
+                togglePlay();
+
+            // Close it, so the audio thread is really finished. Then keep what was recorded:
+            // normally the audio thread rounds off a take, but it isn't there to do it.
+            deviceManager.closeAudioDevice();
+            recorder.finishRecording();
+            midiRecorder.finishRecording();
+            addFinishedTakeToTimeline();
+            addFinishedMidiTakeToTimeline();
+
+            updateStatusText();
+            askIfLostDeviceIsFree();
+
+            if (wasRecording)
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Recording stopped",
+                    "The sound device stopped working, so BandSketch stopped recording. Another program may have taken it over.\n\n"
+                    "Anything recorded before that is on your track.");
+            break;
+        }
+
+        case SoundWatch::Action::tryAgain:
+            askIfLostDeviceIsFree();
+            break;
+
+        case SoundWatch::Action::back:
+            updateStatusText();
+            showStatusMessage ("Sound reconnected");
+            break;
+    }
+}
+
+void MainComponent::askIfLostDeviceIsFree()
+{
+    if (lostDeviceAnswer != nullptr && *lostDeviceAnswer == DeviceAnswer::waiting)
+        return;
+
+    lostDeviceAnswer = std::make_shared<std::atomic<DeviceAnswer>> (DeviceAnswer::waiting);
+    juce::Thread::launch ([answer = lostDeviceAnswer, input = lostSetup.inputDeviceName, output = lostSetup.outputDeviceName]
+    {
+        *answer = SpeakerCheck::areFree (input, output) ? DeviceAnswer::free : DeviceAnswer::busy;
+    });
+}
+
+void MainComponent::reopenLostDevice()
+{
+    // Exporting? It's using the instruments, and opening a device sets them up again. Next time, then.
+    {
+        const juce::SpinLock::ScopedTryLockType engine (engineLock);
+        if (! engine.isLocked())
+            return;
+    }
+
+    *lostDeviceAnswer = DeviceAnswer::none; // (used up)
+    deviceManager.closeAudioDevice();
+    if (deviceManager.setAudioDeviceSetup (lostSetup, true).isEmpty())
+        return; // (it's open. SoundWatch checks that it really works.)
+
+    // Unplugged in the meantime? Use the computer's own, like when you unplug it normally.
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+        if ((lostSetup.outputDeviceName.isNotEmpty() && ! type->getDeviceNames (false).contains (lostSetup.outputDeviceName))
+             || (lostSetup.inputDeviceName.isNotEmpty() && ! type->getDeviceNames (true).contains (lostSetup.inputDeviceName)))
+            deviceManager.initialise (2, 2, nullptr, true);
+}
+
 void MainComponent::restartAudioAfterSleep()
 {
     // Stop first (a take in progress is kept, as if you'd pressed Stop).
@@ -4169,7 +4286,8 @@ void MainComponent::restartAudioAfterSleep()
     // again with the same devices: just like closing and reopening BandSketch.
     juce::Timer::callAfterDelay (3000, [safeThis = juce::Component::SafePointer<MainComponent> (this)]
     {
-        if (safeThis == nullptr || safeThis->audioSettingsOpen || safeThis->latencyMeasurer.isActive())
+        if (safeThis == nullptr || safeThis->audioSettingsOpen || safeThis->latencyMeasurer.isActive()
+             || safeThis->soundWatch.isLost()) // (watchTheSound() is on it)
             return;
 
         auto& manager = safeThis->deviceManager;

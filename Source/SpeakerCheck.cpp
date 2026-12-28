@@ -3,6 +3,7 @@
 #if JUCE_WINDOWS
  #include <windows.h>
  #include <mmdeviceapi.h>
+ #include <audioclient.h>
  #include <propidl.h>
  #pragma comment (lib, "ole32.lib")
 
@@ -40,12 +41,14 @@ namespace
         return number;
     }
 
-    SpeakerCheck::Device findDevice (IMMDeviceEnumerator& devices, EDataFlow direction, const juce::String& name)
+    // Calls use (device, properties) with the device of that name, if Windows has it.
+    template <typename Use>
+    void withDevice (IMMDeviceEnumerator& devices, EDataFlow direction, const juce::String& name, Use use)
     {
         ComPointer<IMMDeviceCollection> all;
         UINT count = 0;
         if (FAILED (devices.EnumAudioEndpoints (direction, DEVICE_STATE_ACTIVE, &all.object)) || FAILED (all->GetCount (&count)))
-            return {};
+            return;
 
         for (UINT i = 0; i < count; ++i)
         {
@@ -53,9 +56,37 @@ namespace
             ComPointer<IPropertyStore> properties;
             if (SUCCEEDED (all->Item (i, &device.object)) && SUCCEEDED (device->OpenPropertyStore (STGM_READ, &properties.object))
                  && readText (*properties.object, nameKey).trim() == name.trim())
-                return { readNumber (*properties.object, kindKey), readText (*properties.object, busKey) };
+            {
+                use (*device.object, *properties.object);
+                return;
+            }
         }
-        return {}; // (not a Windows device: an ASIO driver, say)
+    }
+
+    SpeakerCheck::Device findDevice (IMMDeviceEnumerator& devices, EDataFlow direction, const juce::String& name)
+    {
+        SpeakerCheck::Device found; // (stays empty if it's not a Windows device: an ASIO driver, say)
+        withDevice (devices, direction, name, [&] (IMMDevice&, IPropertyStore& properties)
+        {
+            found = { readNumber (properties, kindKey), readText (properties, busKey) };
+        });
+        return found;
+    }
+
+    bool isFree (IMMDeviceEnumerator& devices, EDataFlow direction, const juce::String& name)
+    {
+        bool free = true;
+        withDevice (devices, direction, name, [&] (IMMDevice& device, IPropertyStore&)
+        {
+            // Open it like any program would, but never start it.
+            ComPointer<IAudioClient> client;
+            WAVEFORMATEX* format = nullptr;
+            free = SUCCEEDED (device.Activate (__uuidof (IAudioClient), CLSCTX_ALL, nullptr, (void**) &client.object))
+                    && SUCCEEDED (client->GetMixFormat (&format))
+                    && SUCCEEDED (client->Initialize (AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, format, nullptr));
+            CoTaskMemFree (format);
+        });
+        return free;
     }
 }
 
@@ -69,8 +100,23 @@ bool SpeakerCheck::isRecordingWithoutHeadphones (const juce::String& inputDevice
                               findDevice (*devices.object, eRender, outputDevice));
 }
 
+bool SpeakerCheck::areFree (const juce::String& inputDevice, const juce::String& outputDevice)
+{
+    const bool started = SUCCEEDED (CoInitializeEx (nullptr, COINIT_MULTITHREADED));
+    bool free = true;
+    {
+        ComPointer<IMMDeviceEnumerator> devices;
+        if (SUCCEEDED (CoCreateInstance (__uuidof (MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof (IMMDeviceEnumerator), (void**) &devices.object)))
+            free = isFree (*devices.object, eRender, outputDevice) && isFree (*devices.object, eCapture, inputDevice);
+    }
+    if (started)
+        CoUninitialize();
+    return free;
+}
+
 #else
 
+bool SpeakerCheck::areFree (const juce::String&, const juce::String&) { return true; }
 bool SpeakerCheck::isRecordingWithoutHeadphones (const juce::String&, const juce::String&) { return false; }
 
 #endif

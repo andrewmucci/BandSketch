@@ -1,10 +1,12 @@
 // LatencyCheck - a small developer tool (not part of the app): runs the recording-
 // delay measurement through a pretend audio device with a delay we know, and
 // checks it finds that delay. The device runs block by block, like the real one.
+// Also checks that we notice when a device stops working (SoundWatch.h).
 //
 //   LatencyCheck.exe     (prints each check; exits 1 if any fails)
 
 #include "../Source/LatencyMeasurer.h"
+#include "../Source/SoundWatch.h"
 #include <cmath>
 #include <deque>
 #include <iostream>
@@ -119,6 +121,50 @@ int main()
         const Path nothing { "nothing", 0.0f, false, 0.003f, 0.02f, false };
         const auto r = run (48000.0, 480, 2400, nothing);
         check (! r.ok, "Nothing comes back: no answer (" + (r.ok ? juce::String ("said ") + juce::String (r.roundTripMs, 1) + " ms" : r.problem) + ")");
+    }
+
+    // --- A device that stops working ---
+    std::cout << "\nNoticing that the sound stopped\n";
+    {
+        using Action = SoundWatch::Action;
+        SoundWatch watch;
+        juce::int64 now = 1000000;
+        juce::uint32 blocks = 0;
+        int stopped = 0, tries = 0, back = 0;
+        juce::int64 stoppedAt = 0;
+        const auto runFor = [&] (int ms, bool working, bool open)
+        {
+            stopped = tries = back = 0;
+            for (const auto end = now + ms; now < end; now += 33)
+            {
+                if (working)
+                    blocks += 3;
+                const auto action = watch.update (now, blocks, open);
+                if (action == Action::stopped) { ++stopped; stoppedAt = now; }
+                if (action == Action::tryAgain) ++tries;
+                if (action == Action::back) ++back;
+            }
+        };
+        runFor (60000, true, true);
+        check (stopped + tries + back == 0, "Working: left alone");
+        runFor (1500, false, true); runFor (1000, true, true);
+        check (stopped + tries + back == 0, "A short hiccup: left alone");
+        runFor (60000, false, false);
+        check (stopped + tries + back == 0, "No device: left alone");
+        runFor (1000, true, true);
+        const auto from = now;
+        runFor (32000, false, true);
+        check (stopped == 1 && stoppedAt - from >= 1900 && stoppedAt - from <= 2100, "It stopped: noticed once, after 2 seconds");
+        check (tries >= 9 && tries <= 10, "Then a try every 3 seconds (" + juce::String (tries) + ")");
+        runFor (9000, false, false);
+        check (watch.isLost() && tries == 3, "It couldn't be opened: keeps trying");
+        runFor (10000, true, true);
+        check (back == 1 && stopped + tries == 0 && ! watch.isLost(), "It's back: noticed once");
+        now += 60000; watch.leaveAloneUntil (now + 15000);
+        runFor (14000, false, true);
+        check (stopped == 0, "Just woke up: given time");
+        runFor (5000, false, true);
+        check (stopped == 1, "Still nothing after that: noticed");
     }
 
     std::cout << (failures == 0 ? "\nAll checks passed.\n" : "\nSome checks FAILED.\n");

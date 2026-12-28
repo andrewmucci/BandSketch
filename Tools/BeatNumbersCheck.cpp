@@ -1,9 +1,11 @@
 // BeatNumbersCheck: a developer tool (not shipped). Checks when the big beat numbers
 // show, which number is lit, and that the click really stops after the count-in.
+// Also that the top bar fits in a window of any width.
 
 #include "../Source/BeatNumbers.h"
 #include "../Source/Metronome.h"
 #include "../Source/SpeakerCheck.h"
+#include "../Source/TopBarLayout.h"
 #include <iostream>
 #include <limits>
 #include <objbase.h>
@@ -99,6 +101,16 @@ int main (int argc, char* argv[])
                             + juce::String (blockSize) + (quiet ? ", quiet" : "") + ", beat " + juce::String (beat) + ": " + juce::String (loudest, 4));
                 }
             }
+
+    // --- The top bar never runs over the edge, and grows smoothly with the window ---
+    for (int width = 620; width <= 2000; ++width)
+    {
+        const auto bar = TopBarLayout::forWidth (width);
+        check (bar.total() <= width, "top bar in " + juce::String (width) + ": " + juce::String (bar.total()));
+        check (bar.showTuner == (width >= 696), "Tuner button in " + juce::String (width));
+        check (bar.display >= 340 && bar.display <= TopBarLayout::forWidth (width + 1).display, "display in " + juce::String (width));
+    }
+    check (TopBarLayout::forWidth (816).total() == 816 && TopBarLayout::forWidth (2000).total() == 816, "full size when there's room");
 
     std::cout << (problems == 0 ? "All checks passed." : juce::String (problems) + " problems") << std::endl;
     return problems == 0 ? 0 : 1;

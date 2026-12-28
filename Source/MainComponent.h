@@ -20,6 +20,7 @@
 #include "TunerPanel.h"
 #include "BeatNumbers.h"
 #include "BeatPanel.h"
+#include "SoundWatch.h"
 #include "KeyboardPanel.h"
 #include "LayerRecording.h"
 #include "LatencyMeasurer.h"
@@ -123,6 +124,17 @@ private:
     void showStatusMessage (const juce::String& message);  // in the status bar for a few seconds
     void restartAudioAfterSleep();  // the computer woke up: reconnect the sound, like reopening the app
     juce::int64 lastTimerTickMs = 0; // (to notice that the computer slept)
+
+    // The device stopped working, though it still looks open? Open it again (see SoundWatch.h).
+    void watchTheSound (juce::int64 now);
+    void askIfLostDeviceIsFree();  // (on a background thread: Windows can take seconds to answer)
+    void reopenLostDevice();
+    enum class DeviceAnswer { none, waiting, free, busy };
+    std::shared_ptr<std::atomic<DeviceAnswer>> lostDeviceAnswer; // (shared with that thread)
+    SoundWatch soundWatch;
+    std::atomic<juce::uint32> audioBlocks { 0 };             // counts up while the device is working
+    juce::AudioDeviceManager::AudioDeviceSetup lostSetup;    // the devices to go back to
+
     // The first recording with devices we know nothing about: offer to measure first.
     bool offerToMeasureBeforeRecording(); // true: we asked (don't record yet)
     LatencyMeasurer latencyMeasurer;          // while it's measuring, it plays instead of the song
