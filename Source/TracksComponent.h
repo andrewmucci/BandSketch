@@ -212,6 +212,10 @@ public:
     void undo();          // Ctrl+Z
     void redo();          // Ctrl+Y
 
+    // The tracks from top to bottom, as they are on the screen.
+    int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
+    int getTrackOnRow (int row) const;
+
 private:
     // A snapshot of every track: everything undo needs to put things back.
     // It's cheap: regions only point at clips (shared_ptr), so no audio is copied.
@@ -323,12 +327,10 @@ private:
 
     juce::Rectangle<int> getLaneArea (int row) const;
     int getRowOf (int track) const; // which row a track is on (see rowOrder)
-    int getNumRows() const { return instrumentTracks.size() + audioTracks.size(); }
     int getRowTop (int row) const;    // rows can be different heights (folded tracks are half height)
     int getRowHeight (int row) const;
     bool isFolded (int track) const;
     void setFolded (int track, bool shouldBeFolded);
-    int getTrackOnRow (int row) const;
     bool isSilenced (int track) const; // muted, or another track is soloed
     int getInstrumentTrackAt (int y) const; // its index, or -1 if not over an instrument lane
     float beatToX (double beat) const { return (float) TrackLayout::laneLeft + view.beatToX (beat); }

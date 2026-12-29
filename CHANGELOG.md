@@ -3,6 +3,19 @@
 Every version of BandSketch, newest first. Download the latest from the
 [Releases page](https://github.com/andrewmucci/BandSketch/releases/latest).
 
+## 1.20 (29 December 2026): See the notes on your keys
+
+- **Note names on the keys:** when you play with your computer's keyboard (**Play keys**, or
+  press K), each key now shows its note in big letters, with the letter to press under it. No
+  more working out that D plays an E. The black keys follow your song's key: Bb in F major,
+  A# with no key set.
+- **Copy the sound of another track:** in Smart Controls, open **Presets**, then
+  **Copy from another track**, and pick one. All six knobs jump to match. Between two voice
+  or guitar tracks, Pitch Correction and "Limit to key" are copied too. Your recording, the
+  instrument, the volume and the pan stay as they are, and the two tracks aren't linked
+  afterwards.
+- **Good to know:** like presets, copying can't be undone with Ctrl+Z.
+
 ## 1.19 (28 December 2026): Record a song with just your laptop
 
 - **A more natural laptop mic:** Windows cleans up the sound of a built-in mic for video

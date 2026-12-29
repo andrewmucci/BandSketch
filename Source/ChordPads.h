@@ -25,28 +25,50 @@ namespace ChordPads
         std::array<juce::String, 3> noteNames; // "D", "F", "A"
     };
 
+    // The name of a note of the key's scale (step 0 = the key's own note), as in KeyFinder.h.
+    // Spelling: a scale uses each letter once, so F major has Bb, not A#.
+    inline int getScaleNote (int key, int step)
+    {
+        static constexpr int majorScale[] = { 0, 2, 4, 5, 7, 9, 11 }, minorScale[] = { 0, 2, 3, 5, 7, 8, 10 };
+        return (SongKey::root (key) + (SongKey::isMinor (key) ? minorScale : majorScale)[step % 7]) % 12;
+    }
+    inline juce::String getScaleNoteName (int key, int step)
+    {
+        static constexpr int letterNotes[] = { 0, 2, 4, 5, 7, 9, 11 }; // C D E F G A B
+        const int note = getScaleNote (key, step);
+        for (int i = 0; i < 7; ++i)
+            if (letterNotes[i] == note) // (a white key: say B, not Cb)
+                return juce::String::charToString ("CDEFGAB"[i]);
+        const auto homeLetter = juce::String ("CDEFGAB").indexOfChar (SongKey::rootName (key)[0]);
+        const int letter = (homeLetter + step) % 7;
+        const int shift = (note - letterNotes[letter] + 18) % 12 - 6; // -1 = flat, 1 = sharp
+        return juce::String::charToString ("CDEFGAB"[letter]) + (shift < 0 ? "b" : "#");
+    }
+
+    // What to call all 12 notes (0 = C ... 11 = B) in a song in this key: Bb in F major, A# in
+    // B major. The notes outside the scale follow the rest; no key set: sharps.
+    inline std::array<juce::String, 12> getNoteNames (int key)
+    {
+        std::array<juce::String, 12> names { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        if (! SongKey::isSet (key))
+            return names;
+        bool flats = false;
+        for (int step = 0; step < 7; ++step)
+            flats = flats || getScaleNoteName (key, step).endsWithChar ('b');
+        if (flats)
+            names = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+        for (int step = 0; step < 7; ++step)
+            names[(size_t) getScaleNote (key, step)] = getScaleNoteName (key, step);
+        return names;
+    }
+
     // The six chords of a key (as in KeyFinder.h). No key set: C major's.
     inline std::array<Chord, numPads> getChords (int key)
     {
         if (! SongKey::isSet (key))
             key = 0;
         const bool minorKey = SongKey::isMinor (key);
-        static constexpr int majorScale[] = { 0, 2, 4, 5, 7, 9, 11 }, minorScale[] = { 0, 2, 3, 5, 7, 8, 10 };
         static constexpr int majorSteps[] = { 0, 1, 2, 3, 4, 5 }, minorSteps[] = { 0, 2, 3, 4, 5, 6 };
-        const int* scale = minorKey ? minorScale : majorScale;
-
-        // Spelling: a scale uses each letter once, so F major has Bb, not A#.
-        static constexpr int letterNotes[] = { 0, 2, 4, 5, 7, 9, 11 }; // C D E F G A B
-        const auto homeLetter = juce::String ("CDEFGAB").indexOfChar (SongKey::rootName (key)[0]);
-        const auto nameOf = [&] (int step)
-        {
-            const int note = (SongKey::root (key) + scale[step % 7]) % 12, letter = (homeLetter + step) % 7;
-            const int shift = (note - letterNotes[letter] + 18) % 12 - 6; // -1 = flat, 1 = sharp
-            for (int i = 0; i < 7; ++i)
-                if (letterNotes[i] == note) // (a white key: say B, not Cb)
-                    return juce::String::charToString ("CDEFGAB"[i]);
-            return juce::String::charToString ("CDEFGAB"[letter]) + (shift < 0 ? "b" : "#");
-        };
 
         std::array<Chord, numPads> chords;
         for (size_t pad = 0; pad < chords.size(); ++pad)
@@ -55,8 +77,8 @@ namespace ChordPads
             const int step = (minorKey ? minorSteps : majorSteps)[pad];
             for (int i = 0; i < 3; ++i) // every other note of the scale
             {
-                chord.notes[(size_t) i] = (SongKey::root (key) + scale[(step + 2 * i) % 7]) % 12;
-                chord.noteNames[(size_t) i] = nameOf (step + 2 * i);
+                chord.notes[(size_t) i] = getScaleNote (key, step + 2 * i);
+                chord.noteNames[(size_t) i] = getScaleNoteName (key, step + 2 * i);
             }
             chord.minor = (chord.notes[1] - chord.notes[0] + 12) % 12 == 3;
             chord.name = chord.noteNames[0] + (chord.minor ? "m" : "");

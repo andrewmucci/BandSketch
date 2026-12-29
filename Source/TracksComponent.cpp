@@ -3347,15 +3347,8 @@ void TracksComponent::addColourMenu (juce::PopupMenu& menu, juce::Colour current
         const auto colour = TrackColours::get (i);
 
         // A little square of the colour next to its name.
-        juce::Image swatch (juce::Image::ARGB, 14, 14, true);
-        {
-            juce::Graphics g (swatch);
-            g.setColour (colour);
-            g.fillRoundedRectangle (1.0f, 1.0f, 12.0f, 12.0f, 3.0f);
-        }
-
         juce::PopupMenu::Item item (TrackColours::palette[i].name);
-        item.setImage (std::make_unique<juce::DrawableImage> (swatch));
+        item.setImage (std::make_unique<juce::DrawableImage> (TrackColours::makeSwatch (colour)));
         item.setTicked (colour == current);
         item.setAction ([this, choose, colour]
         {

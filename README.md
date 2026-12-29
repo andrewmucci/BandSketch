@@ -30,7 +30,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
 - **Keyboard tracks:** play and record from a MIDI keyboard with a recorded piano,
   Electric Piano, Soft Pad, Simple Keys, Synth Bass or an 808 bass, then fix the notes in the **Piano Roll**.
 - **No MIDI keyboard?** Click **Play drums** or **Play keys** (or press K) and use your
-  computer's letter keys. Every drum has its own little picture.
+  computer's letter keys. The keys show each note and the letter to press, and every drum
+  has its own little picture.
 - **Chord pads:** switch the on-screen keys to **Chords** and one letter key plays a whole
   chord that fits your song's key.
 - **Build a beat in layers:** turn the loop on, and each time around adds to your drums or
@@ -43,7 +44,8 @@ Needs Windows 10 or 11 (64-bit). Installs just for you: no admin password needed
   Draw beats in the **Step Sequencer**.
 - **Sampler:** turn any recorded sound into an instrument you can play on the keyboard.
 - **Smart Controls, Mixer and volume automation** to shape the sound, with presets
-  for vocals, piano, acoustic guitar and drums. A strip above the Mixer's faders shows
+  for vocals, piano, acoustic guitar and drums. Like how one track sounds? Copy its
+  Smart Controls to another. A strip above the Mixer's faders shows
   the whole song: drag along it to move through the song while you mix.
 - **Pitch Correction:** one knob on any recorded track pulls the notes you sing to the
   nearest note. A little sounds natural and keeps your vibrato; all the way gives the

@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "TrackEffects.h"
 #include <atomic>
+#include <vector>
 
 class SmartControlsPanel : public juce::Component
 {
@@ -20,6 +21,19 @@ public:
     // The song's key, shown under "Limit to key" (-1 = not set). Cheap to call often.
     void setSongKey (int key);
     TrackEffects* getShownEffects() const { return shownEffects; }
+
+    // "Copy from another track" in the Presets menu: the other tracks' knobs, as they
+    // are when you open the menu. (It copies once: the tracks don't stay linked.)
+    struct TrackSound
+    {
+        juce::String name;
+        juce::Colour colour;
+        TrackEffects::KnobValues knobs {};
+        bool hasPitch = false; // audio tracks: Pitch Correction and "Limit to key" too
+        float pitchCorrection = 0.0f;
+        bool limitToKey = true;
+    };
+    std::function<std::vector<TrackSound>()> getOtherTracks;
 
     std::function<void()> onKnobChanged; // so MainComponent can mark the song as changed
 
@@ -45,7 +59,16 @@ private:
     juce::TextButton resetButton { "Reset" };
     juce::TextButton drummerButton { "Drummer" };
     juce::TextButton playButton;
-    juce::ComboBox presetMenu;
+    // (A menu that's filled just before it opens, because the tracks change.)
+    struct PresetMenu : juce::ComboBox
+    {
+        std::function<void()> onOpen;
+        void showPopup() override { if (onOpen) onOpen(); juce::ComboBox::showPopup(); }
+    };
+    PresetMenu presetMenu;
+    std::vector<TrackSound> otherTracks; // what's in the menu's "Copy from another track"
+    void fillPresetMenu();
+    void copySound (const TrackSound& from);
     void setAllKnobs (const TrackEffects::KnobValues& values); // turns the knobs (the track's effects follow)
 
     juce::String trackName;

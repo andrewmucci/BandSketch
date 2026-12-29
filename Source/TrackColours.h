@@ -22,6 +22,16 @@ namespace TrackColours
 
     inline juce::Colour get (size_t index) { return juce::Colour (palette[index % palette.size()].argb); }
 
+    // A little square of the colour, to go next to a name in a menu.
+    inline juce::Image makeSwatch (juce::Colour colour)
+    {
+        juce::Image swatch (juce::Image::ARGB, 14, 14, true);
+        juce::Graphics g (swatch);
+        g.setColour (colour);
+        g.fillRoundedRectangle (1.0f, 1.0f, 12.0f, 12.0f, 3.0f);
+        return swatch;
+    }
+
     inline const juce::Colour defaultInstrument { palette[0].argb };
     inline const juce::Colour defaultAudio { palette[1].argb };
 

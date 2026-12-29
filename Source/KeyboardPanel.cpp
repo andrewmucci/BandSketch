@@ -57,6 +57,7 @@ void KeyboardPanel::setSongKey (int key)
         releaseAll();
     songKey = key;
     chords = ChordPads::getChords (key);
+    noteNames = ChordPads::getNoteNames (key);
     repaint();
 }
 
@@ -333,6 +334,17 @@ void KeyboardPanel::paint (juce::Graphics& g)
                 drawDrumPicture (g, drum.picture, text.toFloat().reduced (0.0f, 1.0f));
             }
             else
-                g.drawText (letter, text.removeFromBottom (24), juce::Justification::centred);
+            {
+                // The note is what matters; the letter to press is a little key cap under it.
+                const auto cap = text.removeFromBottom (18).withSizeKeepingCentre (20, 18).toFloat();
+                g.setFont (juce::FontOptions (black ? Theme::textTitle : 26.0f, juce::Font::bold));
+                g.drawText (noteNames[(size_t) (k.semitone % 12)], text.removeFromBottom (black ? 24 : 28), juce::Justification::centred);
+
+                g.setColour (down ? juce::Colours::white.withAlpha (0.25f) : black ? Theme::raisedHover : juce::Colour (0xffc4c7cf));
+                g.fillRoundedRectangle (cap, 4.0f);
+                g.setColour (down ? Theme::text : black ? Theme::textMuted : juce::Colour (0xff464a54));
+                g.setFont (juce::FontOptions (Theme::textCaption, juce::Font::bold));
+                g.drawText (letter, cap, juce::Justification::centred);
+            }
         }
 }

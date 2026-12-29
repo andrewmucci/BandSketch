@@ -234,6 +234,7 @@ private:
     void previewNoteOn (MidiTrack* track, int noteNumber, int velocity);
     int shownSmartControlsTrack = -2;     // which track the panel shows (-2 = needs refreshing)
     void updateSmartControls();
+    std::vector<SmartControlsPanel::TrackSound> getOtherTrackSounds() const; // for "Copy from another track"
 
     // Pitch correction: recordings are corrected one at a time on this thread
     // (see updatePitchCorrection), never on the audio thread.

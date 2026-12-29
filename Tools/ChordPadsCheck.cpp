@@ -37,6 +37,29 @@ int main()
     check (names (key ("Eb minor")) == "Ebm Gb Abm Bbm B Db", "Eb minor: " + names (key ("Eb minor")));
     check (getChords (key ("D major"))[4].noteNames == std::array<juce::String, 3> { "A", "C#", "E" }, "A in D major is A C# E");
 
+    std::cout << "Note names on the piano keys\n";
+    {
+        const auto all = [] (int k) { juce::StringArray list; for (const auto& n : getNoteNames (k)) list.add (n); return list.joinIntoString (" "); };
+        check (all (SongKey::notSet) == "C C# D D# E F F# G G# A A# B", "no key set: sharps");
+        check (all (key ("F major")) == "C Db D Eb E F Gb G Ab A Bb B", "F major: " + all (key ("F major")));
+        check (all (key ("E major")) == "C C# D D# E F F# G G# A A# B", "E major: " + all (key ("E major")));
+        bool right = true, sameAsChords = true;
+        for (int k = 0; k < 24; ++k)
+        {
+            const auto noteNames = getNoteNames (k);
+            for (int i = 0; i < 12; ++i)
+            {
+                const auto& n = noteNames[(size_t) i];
+                right &= (juce::String ("C D EF G A B").indexOfChar (n[0]) + (n.endsWith ("#") ? 1 : n.length() == 2 ? -1 : 0) + 12) % 12 == i;
+            }
+            for (const auto& c : getChords (k))
+                for (size_t i = 0; i < 3; ++i)
+                    sameAsChords &= noteNames[(size_t) c.notes[i]] == c.noteNames[i];
+        }
+        check (right, "in every key, every name is the right note");
+        check (sameAsChords, "in every key, the chords call their notes the same");
+    }
+
     std::cout << "Every key, every octave\n";
     bool inKey = true, triads = true, rightNotes = true, ordered = true, smooth = true, spelled = true, bass = true;
     for (int k = 0; k < 24; ++k)

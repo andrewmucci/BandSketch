@@ -9,7 +9,7 @@
 //   Drum tracks:     A = kick, S = snare, F and G = hi-hats... X shows more sounds, on
 //                    kits that have them (Z goes back).
 //
-// It shows at the bottom of the window, with the letters on it. You can click the
+// It shows at the bottom of the window: the notes, with the letter to press under each. You can click the
 // keys too. The notes go wherever a MIDI keyboard's notes go, so recording,
 // layering and everything else works the same.
 
@@ -33,7 +33,7 @@ public:
     std::function<void()> onClose;
 
     void setTrack (Sound sound, const juce::String& trackName); // the track you're playing (cheap if it's the same)
-    void setSongKey (int key); // for the chords (as in KeyFinder.h; cheap if it's the same)
+    void setSongKey (int key); // for the chords and the notes' names (as in KeyFinder.h; cheap if it's the same)
 
     // From the window's keyPressed: true = this key belongs to the panel, so it mustn't
     // also be a shortcut (S would split a region...).
@@ -77,6 +77,7 @@ private:
     bool chordMode = false;                          // Chords, not Notes (kept while you go to other tracks)
     int songKey = SongKey::notSet;
     std::array<ChordPads::Chord, ChordPads::numPads> chords = ChordPads::getChords (SongKey::notSet);
+    std::array<juce::String, 12> noteNames = ChordPads::getNoteNames (SongKey::notSet);
     bool moreDrums = false;                          // showing the second set of drum sounds
     std::array<bool, 17> typed {};                   // held on the keyboard
     ChordPads::HeldNotes sounding;                   // the notes each key is playing

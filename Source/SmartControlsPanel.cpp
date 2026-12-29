@@ -1,9 +1,11 @@
 #include "SmartControlsPanel.h"
 #include "Theme.h"
 #include "KeyFinder.h"
+#include "TrackColours.h"
 
 namespace
 {
+    constexpr int firstTrackId = 1000; // in the Presets menu
     constexpr int titleWidth = 300;   // lines up with the track headers above
 
     // Starting points. Knob order: Warmth, Brightness, Punch, Drive, Echo, Space.
@@ -121,16 +123,13 @@ SmartControlsPanel::SmartControlsPanel()
     drummerButton.setTooltip ("Back to the Drummer (styles, Simple/Busy, fills)");
     drummerButton.onClick = [this] { if (onShowDrummer) onShowDrummer(); };
 
-    // The preset menu. Item IDs: 1, 2, 3... in the order below (0 means "nothing chosen").
+    // The preset menu.
     addAndMakeVisible (presetMenu);
     presetMenu.setWantsKeyboardFocus (false);
     presetMenu.setTextWhenNothingSelected ("Presets...");
-    presetMenu.addSectionHeading ("Vocals");
-    for (int i = 0; i < numVocalPresets; ++i)
-        presetMenu.addItem (vocalPresets[i].name, 1 + i);
-    presetMenu.addSectionHeading ("Instruments");
-    for (int i = 0; i < (int) std::size (instrumentPresets); ++i)
-        presetMenu.addItem (instrumentPresets[i].name, 1 + numVocalPresets + i);
+    presetMenu.setTooltip ("Ready-made sounds, or copy the knobs from another track");
+    presetMenu.onOpen = [this] { fillPresetMenu(); };
+    fillPresetMenu();
 
     presetMenu.onChange = [this]
     {
@@ -138,13 +137,58 @@ SmartControlsPanel::SmartControlsPanel()
         if (index < 0)
             return;
 
-        setAllKnobs (index < numVocalPresets ? vocalPresets[index].knobs
-                                             : instrumentPresets[index - numVocalPresets].knobs);
+        if (const int other = index + 1 - firstTrackId; other >= 0)
+        {
+            if (other < (int) otherTracks.size())
+                copySound (otherTracks[(size_t) other]);
+        }
+        else
+            setAllKnobs (index < numVocalPresets ? vocalPresets[index].knobs
+                                                 : instrumentPresets[index - numVocalPresets].knobs);
 
         // A preset is just a starting point: the menu goes back to "Presets..."
         // so it doesn't look stuck on a name after you've turned a knob.
         presetMenu.setSelectedId (0, juce::dontSendNotification);
     };
+}
+
+void SmartControlsPanel::fillPresetMenu()
+{
+    // Item IDs: 1, 2, 3... for the presets, in this order (0 means "nothing chosen"),
+    // and firstTrackId, +1, +2... for the other tracks.
+    presetMenu.clear (juce::dontSendNotification);
+    otherTracks = getOtherTracks != nullptr ? getOtherTracks() : std::vector<TrackSound>();
+
+    juce::PopupMenu tracks;
+    for (int i = 0; i < (int) otherTracks.size(); ++i)
+    {
+        juce::PopupMenu::Item item (otherTracks[(size_t) i].name);
+        item.setID (firstTrackId + i);
+        item.setImage (std::make_unique<juce::DrawableImage> (TrackColours::makeSwatch (otherTracks[(size_t) i].colour)));
+        tracks.addItem (std::move (item));
+    }
+    presetMenu.getRootMenu()->addSubMenu ("Copy from another track", tracks, ! otherTracks.empty());
+
+    presetMenu.addSectionHeading ("Vocals");
+    for (int i = 0; i < numVocalPresets; ++i)
+        presetMenu.addItem (vocalPresets[i].name, 1 + i);
+    presetMenu.addSectionHeading ("Instruments");
+    for (int i = 0; i < (int) std::size (instrumentPresets); ++i)
+        presetMenu.addItem (instrumentPresets[i].name, 1 + numVocalPresets + i);
+}
+
+void SmartControlsPanel::copySound (const TrackSound& from)
+{
+    setAllKnobs (from.knobs);
+    if (! from.hasPitch || shownPitchCorrection == nullptr || shownLimitToKey == nullptr)
+        return;
+
+    // (The switch first: it can be greyed out, when the song has no key, but it's still the track's setting.)
+    shownLimitToKey->store (from.limitToKey);
+    limitToKeyButton.setToggleState (from.limitToKey, juce::dontSendNotification);
+    pitchKnob.setValue (from.pitchCorrection);
+    if (onKnobChanged)
+        onKnobChanged();
 }
 
 void SmartControlsPanel::setAllKnobs (const TrackEffects::KnobValues& values)

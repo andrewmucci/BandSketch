@@ -215,6 +215,7 @@ MainComponent::MainComponent()
     // --- Smart Controls ---
     addAndMakeVisible (smartControls);
     smartControls.onKnobChanged = [this] { markSongChanged(); };
+    smartControls.getOtherTracks = [this] { return getOtherTrackSounds(); };
     smartControls.onShowDrummer = [this] { drumsShowSound = false; shownSmartControlsTrack = -2; };
 
     // --- The Drummer ---
@@ -2988,6 +2989,29 @@ void MainComponent::updateSmartControls()
                                  &audioTracks[track].pitchCorrection, &audioTracks[track].pitchLimitToKey);
     else
         smartControls.showTrack ({}, Theme::textMuted, nullptr);
+}
+
+std::vector<SmartControlsPanel::TrackSound> MainComponent::getOtherTrackSounds() const
+{
+    // From top to bottom, like on the screen.
+    std::vector<SmartControlsPanel::TrackSound> sounds;
+    for (int row = 0; row < tracksBody.getNumRows(); ++row)
+    {
+        const int track = tracksBody.getTrackOnRow (row);
+        if (track == tracksBody.getRecordTrackIndex())
+            continue;
+        if (TrackLayout::isInstrumentTrack (track))
+        {
+            const auto& t = instrumentTracks[TrackLayout::instrumentIndex (track)];
+            sounds.push_back ({ t.name, t.colour, t.effects.getAllKnobs() });
+        }
+        else
+        {
+            const auto& t = audioTracks[track];
+            sounds.push_back ({ t.name, t.colour, t.effects.getAllKnobs(), true, t.pitchCorrection.load(), t.pitchLimitToKey.load() });
+        }
+    }
+    return sounds;
 }
 
 int MainComponent::getSelectedDrumTrack() const
